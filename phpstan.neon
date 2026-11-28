@@ -28,6 +28,7 @@ parameters:
         - bin/check-plugin.php
         - bin/check-plugin-distribution.php
         - bin/check-extension-compatibility.php
+        - bin/inventory-extension-surface.php
         - bin/install-commerce-skeleton.php
         - bin/docs
         - bin/inspect-wordpress-acf.php
