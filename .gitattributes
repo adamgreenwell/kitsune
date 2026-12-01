@@ -1,0 +1,2 @@
+# The upstream Code Editor build includes indentation inside a completion template.
+packages/core/resources/filament/code-editor-5.12.3.js whitespace=-blank-at-eol

@@ -66,8 +66,8 @@ use Kitsune\Core\Database\EntryWriteReads;
 use Kitsune\Core\Entitlements\EntitlementCheck;
 use Kitsune\Core\Entitlements\EntitlementWriter;
 use Kitsune\Core\Fields\FieldTypeRegistry;
-use Kitsune\Core\Filament\MarkdownEditorComponent;
 use Kitsune\Core\Filament\MediaReaderBulk;
+use Kitsune\Core\Filament\PatchedEditorComponent;
 use Kitsune\Core\Filament\Resources\Entries\Pages\ListEntries;
 use Kitsune\Core\Filament\RichText\BlockDirectionPlugin;
 use Kitsune\Core\Http\Api\SiteTokens;
@@ -92,9 +92,9 @@ final class KitsuneServiceProvider extends ServiceProvider
         // Beneath the host's own `config/kitsune.php`, so a host overrides a key by declaring it there.
         $this->mergeConfigFrom(__DIR__.'/../config/kitsune.php', 'kitsune');
 
-        // Filament constructs this component during boot. Extend it before registration so the
-        // publisher and the Blade field use the same asset path and cache version.
-        $this->app->extend(AlpineComponent::class, MarkdownEditorComponent::replace(...));
+        // Filament constructs these components during boot. Extend them before registration so the
+        // publisher and the Blade fields use the same asset paths and cache versions.
+        $this->app->extend(AlpineComponent::class, PatchedEditorComponent::replace(...));
 
         // Filament strips tabindex from notification body HTML. Allow this one Blade view when it rebuilds a notice.
         $this->app->resolving(Notification::class, static fn (Notification $notification): Notification => $notification->safeViews(MediaReaderBulk::RESULTS_VIEW));
