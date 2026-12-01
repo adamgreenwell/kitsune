@@ -27,6 +27,17 @@ it('surveys declared symbols, command signatures, configuration and host imports
         ->and($report['configuration'])->toContain('kitsune.readers.guard')
         ->and(array_column($report['commands'], 'owner'))->toContain('Kitsune\Core\Console\SiteThemeCommand');
 
+    $manifest = array_column($report['symbols']['Kitsune\Core\Modules\ModuleManifest']['members'], null, 'name');
+    $credential = array_column($report['symbols']['Kitsune\Core\Credentials\CredentialUnavailable']['members'], null, 'name');
+    $withdrawal = array_column($report['symbols']['Kitsune\Core\Media\MediaWithdrawalRefused']['members'], null, 'name');
+    expect($manifest)->toHaveKeys(['package', 'provider', 'scoping', 'psr4'])
+        ->not->toHaveKey('__construct')
+        ->and($manifest['package'])->toMatchArray(['kind' => 'property', 'visibility' => 'public'])
+        ->and($credential['reason'])->toMatchArray(['kind' => 'property', 'classification' => 'internal'])
+        ->and($withdrawal['entryId'])->toMatchArray(['kind' => 'property', 'visibility' => 'public'])
+        ->and($withdrawal['__construct']['parameters'])->toContain('operation', 'entryId')
+        ->and($withdrawal)->not->toHaveKey('operation');
+
     $imports = array_values(array_filter($report['core_imports'], fn (array $row): bool => $row['path'] === 'skeleton/app/Models/Reader.php'));
     expect(array_column($imports, 'symbol'))->toContain(
         'Kitsune\Core\Readers\Contracts\ReaderAccount',

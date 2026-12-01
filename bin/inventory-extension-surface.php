@@ -37,8 +37,8 @@ try {
             $members = [];
             $internal = extensionInternal($class);
             foreach ($class->stmts as $statement) {
-                if ($statement instanceof Node\Stmt\ClassMethod && ! $statement->isPrivate()) {
-                    $members[] = extensionMethod($statement, $internal);
+                if ($statement instanceof Node\Stmt\ClassMethod) {
+                    array_push($members, ...extensionMethodMembers($statement, $internal));
                 } elseif ($statement instanceof Node\Stmt\Property) {
                     foreach ($statement->props as $property) {
                         if ($property->name->toString() === 'signature' && $property->default instanceof Node\Scalar\String_) {
@@ -168,23 +168,27 @@ function extensionMember(string $kind, string $name, Node $node, bool $protected
 }
 
 /**
- * @return array{kind:string, name:string, line:int, visibility:string, classification:string, parameters:list<string>, promoted:list<array{kind:string, name:string, line:int, visibility:string, classification:string}>}
+ * @return list<array{kind:string, name:string, line:int, visibility:string, classification:string, parameters?:list<string>}>
  */
-function extensionMethod(Node\Stmt\ClassMethod $method, bool $internal): array
+function extensionMethodMembers(Node\Stmt\ClassMethod $method, bool $internal): array
 {
     $parameters = [];
-    $promoted = [];
+    $members = [];
     foreach ($method->params as $param) {
         if ($param->var instanceof Node\Expr\Variable && is_string($param->var->name)) {
             $parameters[] = $param->var->name;
             if ($param->isPromoted() && ! $param->isPrivate()) {
-                $promoted[] = extensionMember('property', $param->var->name, $param, $param->isProtected(), $internal);
+                $members[] = extensionMember('property', $param->var->name, $param, $param->isProtected(), $internal);
             }
         }
     }
 
-    return extensionMember('method', $method->name->toString(), $method, $method->isProtected(), $internal)
-        + ['parameters' => $parameters, 'promoted' => $promoted];
+    if (! $method->isPrivate()) {
+        array_unshift($members, extensionMember('method', $method->name->toString(), $method, $method->isProtected(), $internal)
+            + ['parameters' => $parameters]);
+    }
+
+    return $members;
 }
 
 /** @param list<string> $keys */

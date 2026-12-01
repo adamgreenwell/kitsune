@@ -84,7 +84,9 @@ php bin/inventory-extension-surface.php > extension-source-survey.json
 
 The survey records PHP declarations, visible members and parameter names, literal
 Artisan signatures, literal package configuration paths, and direct Core imports
-from the skeleton and first-party packages. It preserves
+from the skeleton and first-party packages. It lists promoted properties under
+their owning class using each property's read visibility, including properties
+declared by private constructors. It preserves
 `@internal` and labels the remaining declarations unclassified. Review inherited
 and dynamic behavior, named routes, service bindings, setting and environment
 keys, and operator commands against the actual host and package workflows. The
