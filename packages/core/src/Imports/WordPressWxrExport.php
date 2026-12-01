@@ -22,7 +22,7 @@ use XMLReader;
  *
  * @internal
  *
- * @phpstan-type SourceRow array{id: string, type: string, status: string, parent: string, slug: string, title: string, utc: string, content_sha256: string, body?: string, body_finding?: string, meta: array<string, list<?string>>}
+ * @phpstan-type SourceRow array{id: string, type: string, status: string, parent: string, slug: string, title: string, utc: string, content_sha256: string, body?: string, body_finding?: string, has_taxonomy_links?: true, meta: array<string, list<?string>>}
  */
 final class WordPressWxrExport
 {
@@ -207,7 +207,11 @@ final class WordPressWxrExport
             };
         }
 
-        return $parts + ['content_sha256' => hash('sha256', $content), 'meta' => $meta] + $body;
+        $taxonomy = $xpath->evaluate('boolean(category[@domain])', $item) === true
+            ? ['has_taxonomy_links' => true]
+            : [];
+
+        return $parts + ['content_sha256' => hash('sha256', $content), 'meta' => $meta] + $body + $taxonomy;
     }
 
     private static function one(DOMXPath $xpath, string $selector, DOMNode $node): string
