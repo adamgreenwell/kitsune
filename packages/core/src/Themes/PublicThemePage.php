@@ -13,8 +13,11 @@ namespace Kitsune\Core\Themes;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\View;
+use Illuminate\Support\HtmlString;
 use Kitsune\Core\Fields\StorageStrategy;
+use Kitsune\Core\Fields\Types\RichTextType;
 use Kitsune\Core\Kitsune;
+use Kitsune\Core\Media\InlineMediaPresentation;
 use Kitsune\Core\Models\Entry;
 use Kitsune\Core\Models\EntryType;
 use Kitsune\Core\Models\Site;
@@ -129,6 +132,16 @@ final class PublicThemePage
             'entryPath' => PublicEntryPaths::path($site, $entry->type_handle, $slug),
             'related' => $related,
             'relatedPaths' => $relatedPaths,
+            'richText' => static function (string $handle) use ($type, $entry, $site): ?HtmlString {
+                $storage = $type->fields->first(fn ($field) => $field->fieldStorage?->handle === $handle)?->fieldStorage;
+                if ($storage === null || $storage->type !== RichTextType::handle() || $storage->cardinality !== 1) {
+                    return null;
+                }
+
+                $value = $entry->values[$handle] ?? null;
+
+                return is_string($value) ? InlineMediaPresentation::publicHtml($entry, $site, $value) : null;
+            },
         ]);
     }
 
@@ -140,6 +153,7 @@ final class PublicThemePage
     private function versionedView(Site $site, Closure $menu, array $selection, ?Entry $entry = null, ?EntryType $type = null, array $related = []): ThemeView
     {
         $fields = [];
+        $richText = [];
         foreach ($type->fields ?? [] as $field) {
             $storage = $field->fieldStorage;
             if ($storage === null || ! in_array($storage->handle, $selection['fields'], true)) {
@@ -152,8 +166,18 @@ final class PublicThemePage
 
             $multiple = $storage->isMultiValue() || $storage->type === 'multi_select';
             $value = $entry?->values[$storage->handle] ?? ($multiple ? [] : null);
+            if ($storage->type === RichTextType::handle()) {
+                if (! $multiple && is_string($value)) {
+                    $richText[$storage->handle] = $value;
+                    $value = InlineMediaPresentation::withoutReferences($value);
+                } else {
+                    $value = null;
+                }
+            }
             $fields[$storage->handle] = ['type' => $storage->type, 'multiple' => $multiple, 'value' => $value];
         }
+
+        $rendered = [];
 
         return new ThemeView(
             siteName: $site->name,
@@ -169,6 +193,13 @@ final class PublicThemePage
             related: $related,
             menus: $menu,
             fields: $fields,
+            renderRichText: static function (string $handle) use ($entry, $site, $richText, &$rendered): ?HtmlString {
+                if ($entry === null || ! isset($richText[$handle])) {
+                    return null;
+                }
+
+                return $rendered[$handle] ??= InlineMediaPresentation::publicHtml($entry, $site, $richText[$handle]);
+            },
         );
     }
 
