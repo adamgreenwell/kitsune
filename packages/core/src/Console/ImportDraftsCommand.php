@@ -26,6 +26,7 @@ use Kitsune\Core\Imports\WordPressBodyRead;
 use Kitsune\Core\Imports\WordPressDatabaseExport;
 use Kitsune\Core\Imports\WordPressDraftInput;
 use Kitsune\Core\Imports\WordPressSourceInput;
+use Kitsune\Core\Imports\WordPressTaxonomyMap;
 use Kitsune\Core\Imports\WordPressWxrExport;
 use Kitsune\Core\Models\EntryType;
 use Kitsune\Core\Models\Org;
@@ -39,7 +40,7 @@ use Throwable;
  *
  * @internal
  *
- * @phpstan-import-type SourceRow from WordPressWxrExport as WordPressSourceRow
+ * @phpstan-import-type Source from WordPressWxrExport as WordPressSource
  */
 final class ImportDraftsCommand extends Command
 {
@@ -56,6 +57,7 @@ final class ImportDraftsCommand extends Command
         {--acf-schema= : Reviewed ACF field report for WordPress preview}
         {--wordpress-body=* : Map a raw WordPress post type as source-type=rich-text-field}
         {--wordpress-inline-media= : Reviewed local inventory of inline images}
+        {--wordpress-taxonomy= : Reviewed local WXR taxonomy map}
         {--type=* : Map a source type as source-name=destination-handle}
         {--complete : Confirm that the supplied rows cover the intended draft import}
         {--media-manifest= : Local JSON list of media descriptors for preview}
@@ -87,6 +89,10 @@ final class ImportDraftsCommand extends Command
             }
             $context->setSite($site);
 
+            $taxonomyPath = $this->option('wordpress-taxonomy');
+            if ($taxonomyPath !== null && $action !== 'preview') {
+                throw new InvalidArgumentException('Select the WXR taxonomy map when previewing the source.');
+            }
             if ($action !== 'preview' && ($this->option('wordpress-body') !== [] || $this->option('wordpress-inline-media') !== null)) {
                 throw new InvalidArgumentException('Select WordPress body fields when previewing the source.');
             }
@@ -94,6 +100,10 @@ final class ImportDraftsCommand extends Command
             if ($action === 'preview') {
                 $media = $this->mediaManifest();
                 $format = $this->requiredOption('format');
+                if ($taxonomyPath !== null && $format !== 'wxr') {
+                    throw new InvalidArgumentException('WordPress taxonomy mapping requires a raw WXR export.');
+                }
+                $taxonomy = $taxonomyPath === null ? null : WordPressTaxonomyMap::read($this->readLocalFile($taxonomyPath));
                 $source = $this->requiredOption('source');
                 $destination = $this->destinationTypes($site);
                 $bodyFields = $this->wordpressBodyFields($format, $site, $destination);
@@ -107,9 +117,9 @@ final class ImportDraftsCommand extends Command
                 $mediaRoot = $media === [] ? null : $this->requiredOption('media-root');
                 $plan = match ($format) {
                     'wxr', 'wordpress-database' => $sourceInput->preview(
-                        $format === 'wxr' ? 'wxr' : 'direct', $this->wordpressSource($format, $site, $bodyRead), $source,
+                        $format === 'wxr' ? 'wxr' : 'direct', $this->wordpressSource($format, $site, $bodyRead, $taxonomy !== null), $source,
                         $format === 'wxr' ? $this->readLocalFile($this->requiredOption('acf-schema')) : $this->readInput(),
-                        $destination, $complete, $media, $mediaRoot, $bodyFields, $inline,
+                        $destination, $complete, $media, $mediaRoot, $bodyFields, $inline, $taxonomy,
                     ),
                     'wordpress-direct', 'wordpress-wxr' => $wordPress->preview(
                         substr($format, strlen('wordpress-')), $source, $this->readInput(), $destination, $complete, $media, $mediaRoot,
@@ -194,12 +204,12 @@ final class ImportDraftsCommand extends Command
         }
     }
 
-    /** @return array{sha256: string, blog: string, rows: list<WordPressSourceRow>} */
-    private function wordpressSource(string $format, Site $site, ?WordPressBodyRead $bodies): array
+    /** @return WordPressSource */
+    private function wordpressSource(string $format, Site $site, ?WordPressBodyRead $bodies, bool $taxonomies): array
     {
         $blog = $this->requiredOption('wordpress-blog');
         if ($format === 'wxr') {
-            return app(WordPressWxrExport::class)->read((string) $this->argument('path'), $blog, $bodies);
+            return app(WordPressWxrExport::class)->read((string) $this->argument('path'), $blog, $bodies, $taxonomies);
         }
 
         $name = $this->requiredOption('wordpress-connection');

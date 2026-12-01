@@ -885,6 +885,127 @@ it('validates custom fields through the same contract as the Site API in both fo
         ->and($entry->fresh()->values)->toBe(['summary' => 'Updated summary', 'sort_order' => 7]);
 });
 
+it('maps reviewed WXR memberships and term parents through the draft command', function (): void {
+    if (! class_exists(XMLReader::class)) {
+        $this->markTestSkipped('This import format requires PHP XMLReader.');
+    }
+
+    $category = EntryType::create(['handle' => 'category', 'name' => 'Category', 'plural_name' => 'Categories']);
+    EntryType::create(['handle' => 'tag', 'name' => 'Tag', 'plural_name' => 'Tags']);
+    $relation = static function (EntryType $owner, string $handle, string $target, int $cardinality): int {
+        $storage = FieldStorage::create([
+            'handle' => $handle, 'type' => 'relation', 'settings' => ['targetTypes' => [$target]],
+            'pii_class' => 'none', 'cardinality' => $cardinality,
+        ]);
+        Field::create(['entry_type_id' => $owner->id, 'field_storage_id' => $storage->id, 'label' => $handle]);
+
+        return $storage->id;
+    };
+    $parent = $relation($category, 'parent_category', 'category', 1);
+    $categories = $relation($this->type, 'categories', 'category', 2);
+    $tags = $relation($this->type, 'tags', 'tag', 2);
+
+    $fixture = <<<'XML'
+        <rss version="2.0" xmlns:wp="http://wordpress.org/export/1.2/" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+          <channel>
+            <wp:wxr_version>1.2</wp:wxr_version>
+            <wp:base_blog_url>https://fixture.example.test/blog</wp:base_blog_url>
+            <wp:category>
+              <wp:term_id>20</wp:term_id><wp:category_nicename>club</wp:category_nicename>
+              <wp:category_parent></wp:category_parent><wp:cat_name>Club</wp:cat_name>
+            </wp:category>
+            <wp:category>
+              <wp:term_id>21</wp:term_id><wp:category_nicename>news</wp:category_nicename>
+              <wp:category_parent>club</wp:category_parent><wp:cat_name>News</wp:cat_name>
+            </wp:category>
+            <wp:tag>
+              <wp:term_id>20</wp:term_id><wp:tag_slug>club</wp:tag_slug><wp:tag_name>Club Tag</wp:tag_name>
+            </wp:tag>
+            <wp:term>
+              <wp:term_id>22</wp:term_id><wp:term_taxonomy>nav_menu</wp:term_taxonomy>
+              <wp:term_slug>main-menu</wp:term_slug><wp:term_name>Main Menu</wp:term_name>
+            </wp:term>
+            <item><title>Article</title><wp:post_id>20</wp:post_id><wp:post_type>post</wp:post_type>
+              <wp:status>publish</wp:status><wp:post_parent>0</wp:post_parent><wp:post_name>article</wp:post_name>
+              <wp:post_date_gmt>2025-01-01 12:00:00</wp:post_date_gmt><content:encoded>Original body</content:encoded>
+              <category domain="category" nicename="news">News</category>
+              <category domain="category" nicename="club">Club</category>
+              <category domain="post_tag" nicename="club">Club Tag</category>
+              <category domain="post_format" nicename="aside">Aside</category>
+            </item>
+          </channel>
+        </rss>
+        XML;
+
+    $kernel = app(Kernel::class);
+    $kernel->registerCommand(app(ImportDraftsCommand::class));
+    $temporary = sys_get_temp_dir().'/kitsune-wxr-taxonomy-'.bin2hex(random_bytes(8));
+    mkdir($temporary, 0700);
+    $xml = $temporary.'/source.xml';
+    $acf = $temporary.'/acf.json';
+    $map = $temporary.'/taxonomy.json';
+    $mapBytes = '{"format":1,"terms":{"category":"parent_category","post_tag":null},"memberships":{"post":{"category":"categories","post_tag":"tags"}}}';
+    try {
+        file_put_contents($acf, '{"blocked":false,"groups":[]}');
+        file_put_contents($map, $mapBytes);
+        $preview = static function (string $source) use ($kernel, $xml, $acf, $map): array {
+            file_put_contents($xml, $source);
+            $output = new BufferedOutput;
+            $exit = $kernel->call('kitsune:import-drafts', [
+                'action' => 'preview', 'path' => $xml, '--org' => 'home', '--site' => 'home',
+                '--source' => 'taxonomy-fixture', '--format' => 'wxr',
+                '--wordpress-blog' => 'https://fixture.example.test/blog', '--acf-schema' => $acf,
+                '--wordpress-taxonomy' => $map, '--type' => ['post=catalogue', 'wp.term.category=category', 'wp.term.post_tag=tag'],
+                '--complete' => true,
+            ], $output);
+
+            return [$exit, ImportPlan::restore($output->fetch())];
+        };
+
+        [$exit, $missing] = $preview(str_replace('nicename="news"', 'nicename="missing"', $fixture));
+        expect($exit)->toBe(1)->and($missing->complete)->toBeFalse()
+            ->and(array_column($missing->findings, 'code'))->toContain('wordpress-finding-taxonomy-membership-unmapped');
+        [$exit, $brokenParent] = $preview(str_replace('<wp:category_parent>club', '<wp:category_parent>missing', $fixture));
+        expect($exit)->toBe(1)->and(array_column($brokenParent->findings, 'code'))->toContain('wordpress-taxonomy-parent-unmapped');
+        [$exit, $cycle] = $preview(str_replace('<wp:category_parent></wp:category_parent>', '<wp:category_parent>news</wp:category_parent>', $fixture));
+        expect($exit)->toBe(1)->and(array_column($cycle->findings, 'code'))->toContain('wordpress-taxonomy-parent-cycle');
+
+        $tagless = preg_replace('~<wp:tag>.*?</wp:tag>|<category domain="post_tag".*?</category>~s', '', $fixture);
+        [$exit, $noDefinitions] = $preview($tagless);
+        expect($exit)->toBe(1)->and(array_column($noDefinitions->findings, 'code'))->toContain('wordpress-taxonomy-definitions-unavailable');
+
+        [$exit, $plan] = $preview($fixture);
+        expect($exit)->toBe(0)->and($plan->complete)->toBeTrue()
+            ->and(array_column($plan->records, 'source_type'))->toBe(['post', 'wp.term.category', 'wp.term.category', 'wp.term.post_tag'])
+            ->and($plan->sourceNotices)->toContain(['position' => 1, 'code' => 'wordpress-taxonomy-links-not-imported', 'source_id' => '20'])
+            ->and(Entry::count())->toBe(0);
+
+        $this->context->setSite($this->sibling);
+        expect(fn () => $this->journal->apply($plan->report(), $plan->digest()))->toThrow(DomainException::class);
+        $this->context->setSite($this->home);
+        [$article, $root, $child, $tag] = $ids = $this->journal->apply($plan->report(), $plan->digest());
+        expect(Entry::findOrFail($article)->relationState())->toBe([$categories => [$child, $root], $tags => [$tag]])
+            ->and(Entry::findOrFail($child)->relationState())->toBe([$parent => [$root]])
+            ->and(Entry::query()->pluck('status')->unique()->values()->all())->toBe(['draft'])
+            ->and($this->journal->apply($plan->report(), $plan->digest()))->toBe($ids);
+
+        [$exit, $changed] = $preview(str_replace('<category domain="post_tag" nicename="club">Club Tag</category>', '', $fixture));
+        expect($exit)->toBe(0)->and($changed->digest())->not->toBe($plan->digest())
+            ->and(fn () => $this->journal->apply($changed->report(), $plan->digest()))->toThrow(DomainException::class)
+            ->and($this->journal->apply($changed->report(), $changed->digest()))->toBe($ids)
+            ->and(Entry::findOrFail($article)->relationState())->toBe([$categories => [$child, $root]])
+            ->and(Entry::findOrFail($child)->relationState())->toBe([$parent => [$root]])
+            ->and(ImportMapping::count())->toBe(4);
+
+        file_put_contents($map, $mapBytes."\n");
+        [$exit, $reformatted] = $preview($fixture);
+        $snapshot = static fn (ImportPlan $plan): string => json_decode($plan->report(), true, flags: JSON_THROW_ON_ERROR)['snapshot_sha256'];
+        expect($exit)->toBe(0)->and($snapshot($reformatted))->not->toBe($snapshot($plan));
+    } finally {
+        (new Filesystem)->deleteDirectory($temporary);
+    }
+});
+
 it('resolves ordered forward links by typed source ID and resumes atomically after a link receipt fails', function (): void {
     $storage = FieldStorage::create([
         'handle' => 'related_drafts', 'type' => 'relation', 'settings' => ['targetTypes' => ['catalogue']],
