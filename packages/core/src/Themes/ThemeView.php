@@ -12,7 +12,6 @@ namespace Kitsune\Core\Themes;
 
 use Closure;
 use Illuminate\Support\HtmlString;
-use Kitsune\Core\Fields\Types\RichTextType;
 
 /**
  * @internal Candidate for the versioned Blade contract.
@@ -30,6 +29,7 @@ final readonly class ThemeView
      * @param  array<string, list<array{title: ?string, path: string}>>  $related
      * @param  Closure(string): list<PublicItem>  $menus
      * @param  array<string, array{type: string, multiple: bool, value: mixed}>  $fields
+     * @param  Closure(string): ?HtmlString  $renderRichText
      */
     public function __construct(
         public string $siteName,
@@ -41,6 +41,7 @@ final readonly class ThemeView
         private array $related,
         private Closure $menus,
         private array $fields,
+        private Closure $renderRichText,
     ) {}
 
     /** @return list<array{title: ?string, path: string}> */
@@ -70,11 +71,6 @@ final readonly class ThemeView
 
     public function richText(string $handle): ?HtmlString
     {
-        $field = $this->fields[$handle] ?? null;
-        if (($field['type'] ?? null) !== RichTextType::handle() || ! is_string($field['value'])) {
-            return null;
-        }
-
-        return new HtmlString((new RichTextType)->sanitize($field['value']));
+        return ($this->renderRichText)($handle);
     }
 }
