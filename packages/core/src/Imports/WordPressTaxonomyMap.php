@@ -15,7 +15,7 @@ use JsonException;
 use stdClass;
 
 /**
- * Project reviewed WXR taxonomy coverage onto ordinary draft entries and relations.
+ * Project reviewed WordPress taxonomy coverage onto ordinary draft entries and relations.
  *
  * @internal
  *
@@ -43,12 +43,12 @@ final readonly class WordPressTaxonomyMap
         try {
             $map = json_decode($bytes, depth: 16, flags: JSON_THROW_ON_ERROR);
         } catch (JsonException $failure) {
-            throw new InvalidArgumentException('The reviewed WXR taxonomy map is not valid JSON.', previous: $failure);
+            throw new InvalidArgumentException('The reviewed WordPress taxonomy map is not valid JSON.', previous: $failure);
         }
         if (! $map instanceof stdClass || ($map->format ?? null) !== 1
             || ! ($map->terms ?? null) instanceof stdClass || ! ($map->memberships ?? null) instanceof stdClass
             || array_diff(array_keys(get_object_vars($map)), ['format', 'terms', 'memberships']) !== []) {
-            throw new InvalidArgumentException('Provide a format 1 WXR taxonomy map with term and membership declarations.');
+            throw new InvalidArgumentException('Provide a format 1 WordPress taxonomy map with term and membership declarations.');
         }
 
         $taxonomies = [];
@@ -87,7 +87,7 @@ final readonly class WordPressTaxonomyMap
      * @param  array<string, int>  $destinationTypes
      * @return array{list<TermDraft>, array<string, array<string, string>>, list<Finding>}
      */
-    public function terms(array $terms, array $destinationTypes): array
+    public function terms(array $terms, array $destinationTypes, bool $completeTermInventory): array
     {
         $ids = [];
         $seen = [];
@@ -101,31 +101,49 @@ final readonly class WordPressTaxonomyMap
                 throw new InvalidArgumentException('Map the destination entry type for each reviewed membership post type.');
             }
         }
-        $selected = array_filter($terms, fn (array $term): bool => array_key_exists($term['taxonomy'], $this->taxonomies));
+        $selected = [];
+        $findings = [];
+        foreach ($terms as $term) {
+            if (! array_key_exists($term['taxonomy'], $this->taxonomies)) {
+                continue;
+            }
+            if (isset($term['missing_definition'])) {
+                $findings[] = [
+                    'position' => 0, 'code' => 'wordpress-taxonomy-term-unavailable',
+                    'source_id' => $term['id'], 'field' => $term['taxonomy'],
+                ];
+
+                continue;
+            }
+            $selected[] = $term;
+        }
         foreach ($selected as $term) {
             ['taxonomy' => $taxonomy, 'id' => $id, 'slug' => $slug] = $term;
             if (preg_match('/^[1-9][0-9]{0,63}$/D', $id) !== 1 || $slug === ''
                 || isset($ids[$taxonomy][$slug]) || isset($seen[$taxonomy][$id])) {
-                throw new InvalidArgumentException('WXR repeats or has an invalid term identity within a reviewed taxonomy.');
+                throw new InvalidArgumentException('WordPress repeats or has an invalid term identity within a reviewed taxonomy.');
             }
             $ids[$taxonomy][$slug] = $id;
             $seen[$taxonomy][$id] = true;
         }
 
         $drafts = [];
-        $findings = [];
-        foreach (array_diff_key($this->taxonomies, $ids) as $taxonomy => $_) {
-            $findings[] = ['position' => 0, 'code' => 'wordpress-taxonomy-definitions-unavailable', 'field' => $taxonomy];
+        if (! $completeTermInventory) {
+            foreach (array_diff_key($this->taxonomies, $ids) as $taxonomy => $_) {
+                $findings[] = ['position' => 0, 'code' => 'wordpress-taxonomy-definitions-unavailable', 'field' => $taxonomy];
+            }
         }
         $parents = [];
         foreach ($selected as $term) {
             ['taxonomy' => $taxonomy, 'id' => $id, 'slug' => $slug, 'title' => $title, 'parent' => $parent] = $term;
             $sourceType = 'wp.term.'.$taxonomy;
             $parentField = $this->taxonomies[$taxonomy];
-            $parentId = $parent === '' ? null : ($ids[$taxonomy][$parent] ?? null);
+            $parentId = $term['parent_id'] ?? ($ids[$taxonomy][$parent] ?? null);
+            $requiresParent = isset($term['parent_id']) || $parent !== '';
             $links = [];
-            if ($parent !== '' && ($parentField === null || $parentId === null)) {
+            if ($requiresParent && ($parentField === null || $parentId === null || ! isset($seen[$taxonomy][$parentId]))) {
                 $findings[] = ['position' => 0, 'code' => 'wordpress-taxonomy-parent-unmapped', 'source_id' => $id, 'field' => $taxonomy];
+                $parentId = null;
             }
             if ($parentField !== null) {
                 $links[$parentField] = $parentId === null ? [] : [(object) self::target($taxonomy, $parentId)];
