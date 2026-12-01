@@ -28,6 +28,57 @@ test.describe('skeleton', () => {
         await expect(page.getByTestId('db-driver')).toHaveText('sqlite');
     });
 
+    test('removes only the matched strike markers in the published Markdown editor', async ({ page }) => {
+        await page.goto('/');
+
+        const cases = [
+            { source: '~~**text**~~ and ~~next~~', from: [[0, 6], [0, 6]], expected: '**text** and ~~next~~', to: [[0, 4], [0, 4]] },
+            { source: '**~~text~~**', from: [[0, 8], [0, 4]], expected: '**text**', to: [[0, 6], [0, 2]] },
+            { source: '~~**first**\nsecond~~', from: [[1, 3], [0, 4]], expected: '**first**\nsecond', to: [[1, 3], [0, 2]] },
+            { source: '~~first\nsecond~~', from: [[1, 2], [1, 2]], expected: 'first\nsecond', to: [[1, 2], [1, 2]] },
+            { source: '~~a~~ ~~b~~', from: [[0, 9], [0, 9]], expected: '~~a~~ b', to: [[0, 7], [0, 7]] },
+            { source: '~~a <kbd>x</kbd> b~~', from: [[0, 18], [0, 18]], expected: 'a <kbd>x</kbd> b', to: [[0, 16], [0, 16]] },
+            { source: '~~*text*~~', from: [[0, 5], [0, 5]], expected: '*text*', to: [[0, 3], [0, 3]] },
+            { source: 'text', from: [[0, 0], [0, 4]], expected: '~~text~~', to: [[0, 2], [0, 6]], insert: true },
+        ];
+        const results = await page.evaluate(async (cases) => {
+            const asset = new URL('/js/filament/forms/components/markdown-editor.js', location.origin);
+            await import(asset.href);
+            const EasyMDE = Reflect.get(window, 'EasyMDE');
+
+            return cases.map(({ source, from: [anchor, head], insert }) => {
+                const textarea = document.createElement('textarea');
+                document.body.append(textarea);
+                const editor = new EasyMDE({ element: textarea, initialValue: source, spellChecker: false, toolbar: false, status: false });
+                try {
+                    const cm = editor.codemirror;
+                    const pos = ([line, ch]) => ({ line, ch });
+                    const state = () => ({
+                        text: editor.value(),
+                        selection: [cm.getCursor('anchor'), cm.getCursor('head')].map(({ line, ch }) => [line, ch]),
+                    });
+                    cm.setSelection(pos(anchor), pos(head));
+                    cm.clearHistory();
+                    editor.toggleStrikethrough();
+
+                    const formatted = state();
+                    cm.undo();
+
+                    return { formatted, undone: insert ? { text: editor.value() } : state() };
+                } finally {
+                    editor.toTextArea();
+                    editor.cleanup();
+                    textarea.remove();
+                }
+            });
+        }, cases);
+
+        expect(results).toEqual(cases.map(({ source, from, expected, to, insert }) => ({
+            formatted: { text: expected, selection: to },
+            undone: insert ? { text: source } : { text: source, selection: from },
+        })));
+    });
+
     test('runs on a PHP that meets the floor', async ({ page }) => {
         await page.goto('/');
 
