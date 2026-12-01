@@ -237,15 +237,17 @@ final class ModuleLifecycle
     private static function notifySwitch(ModuleEnabled|ModuleDisabled $event, string $message): string
     {
         $connection = (new Module)->getConnection();
-        $pending = $connection->transactionLevel() > 0 && $connection->getPdo()->inTransaction();
+        $joinedCallerTransaction = $connection->transactionLevel() > 0 && $connection->getPdo()->inTransaction();
 
         try {
             Event::dispatch($event);
         } catch (Throwable $failure) {
-            $state = $pending ? 'The caller still controls the open transaction.' : 'The switch already committed.';
+            $state = $joinedCallerTransaction
+                ? "The switch joined a caller transaction. Check the module receipt for the final state of {$event->handle}."
+                : "{$message} The switch already committed.";
 
             throw new RuntimeException(
-                "{$message} A module notification listener failed. {$state} "
+                "A module notification listener failed. {$state} "
                 .'Other listeners may have been skipped. Repeating an unchanged switch skips notification. '
                 .$failure->getMessage(),
                 previous: $failure,
