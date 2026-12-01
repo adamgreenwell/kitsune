@@ -96,8 +96,7 @@ destination when the target content needs that hierarchy.
 The raw WXR preview uses `wordpress-taxonomy-links-not-imported` for records
 with WordPress term assignments. These include default categories, tags, post
 formats and custom taxonomies. The notice identifies the post and its position
-in the report. Map and verify its term memberships separately when the
-migration scope includes taxonomy.
+in the report. When taxonomy is in scope, supply the reviewed map below.
 
 
 For a local WXR 1.2 export, use `--format=wxr --wordpress-blog=ADDRESS --acf-schema=REPORT`.
@@ -115,6 +114,37 @@ confirmed blog URL, exact `--wordpress-prefix`, reviewed ACF report, and type ma
 The positional path in database mode is the reviewed ACF report. The reader confirms
 the source URL against the prefix's `home` option and requires InnoDB for a read-only
 repeatable-read snapshot. Configure source credentials in the host environment.
+
+## Review WXR taxonomy links
+
+Use `--wordpress-taxonomy=reviewed-taxonomy.json` when the local WXR includes
+term definitions and post memberships. Declare the destination type of each term
+with the ordinary type map, for example `--type=wp.term.category=category` and
+`--type=wp.term.post_tag=tag`. On posts, define relations scoped to the matching
+term entry types. The taxonomy map names those relations and, where relevant,
+the parent relation on the term type.
+
+```json
+{
+  "format": 1,
+  "terms": {"category": "parent_category", "post_tag": null},
+  "memberships": {"post": {"category": "categories", "post_tag": "tags"}}
+}
+```
+
+Use `null` for a taxonomy with no parent relation. The WXR's taxonomy and
+slug resolve each assignment to a term ID. The resulting draft identity
+uses the taxonomy and that ID, and each relation keeps the order present
+in the export. A new approved report can clear a previously imported
+relation when the corresponding reviewed membership is now empty. Term
+entries remain drafts, including terms with no attached post in the export.
+
+Preview blocks approval if selected term definitions are absent, a mapped
+membership or parent is unresolved, or parent links form a cycle. Unmapped
+assignments remain visible as notices. WordPress can omit term definitions
+from filtered exports. Check the coverage before confirming `--complete`.
+The map and WXR bytes are part of the report's approval. The offline database
+reader and previously projected WordPress inputs retain their existing behavior.
 
 ## Review WordPress body fields
 
