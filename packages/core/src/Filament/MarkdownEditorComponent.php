@@ -18,7 +18,7 @@ final class MarkdownEditorComponent extends AlpineComponent
 {
     private const STOCK_SHA256 = '29d131ef50287d5e9c62f166dc15802e1553a9bcaa03e61c4ff705d30668c26b';
 
-    private const PATCHED_SHA256 = 'a0cfb9e47abb06a73ac33f73955ab4a6e4e4cb169f43816014f527eb6c5805c9';
+    private const PATCHED_SHA256 = '70808c030b08056ce7597ee60e2b2f1887f116c31372d8ce5c3f19bf3b418207';
 
     public static function replace(AlpineComponent $asset): AlpineComponent
     {
