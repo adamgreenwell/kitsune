@@ -232,6 +232,8 @@ final class KitsuneServiceProvider extends ServiceProvider
         $this->app->booting(function (): void {
             ModuleKernel::boot($this->app);
         });
+
+        $this->app->extend(Js::class, Filament\PatchedSupportScript::replace(...));
     }
 
     public function boot(): void

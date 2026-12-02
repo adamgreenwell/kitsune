@@ -61,3 +61,73 @@ test.describe('skeleton', () => {
         expect(response.status()).toBe(200);
     });
 });
+
+test('a Filament dropdown removes its window listeners on close and disposal', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto('/admin/login');
+    await expect(page.locator('input[type="email"]')).toBeVisible();
+    await page.waitForFunction(() => !!Reflect.get(window, 'Alpine'));
+
+    await page.evaluate(() => {
+        // Track only the subscriptions that outlive a dropdown element.
+        const listeners = [];
+        const capture = options => typeof options === 'boolean' ? options : Boolean(options?.capture);
+        const tracked = (type, options) => (type === 'click' && !capture(options)) || (type === 'keydown' && capture(options));
+        const add = window.addEventListener;
+        const remove = window.removeEventListener;
+        window.addEventListener = function (type, callback, options) {
+            if (tracked(type, options) && !listeners.some(listener => listener.type === type && listener.callback === callback)) {
+                listeners.push({ type, callback });
+            }
+            add.call(this, type, callback, options);
+        };
+        window.removeEventListener = function (type, callback, options) {
+            if (tracked(type, options)) {
+                const index = listeners.findIndex(listener => listener.type === type && listener.callback === callback);
+                if (index >= 0) listeners.splice(index, 1);
+            }
+            remove.call(this, type, callback, options);
+        };
+        Reflect.set(window, 'dropdownListenerCount', () => ({
+            click: listeners.filter(listener => listener.type === 'click').length,
+            escape: listeners.filter(listener => listener.type === 'keydown').length,
+        }));
+        document.body.insertAdjacentHTML('beforeend', `
+            <div id="dropdown-fixture" x-data="filamentDropdown({isMenu:true})">
+                <div class="fi-dropdown-trigger" x-on:mousedown="$event.button === 0 && toggle($event)">
+                    <button type="button">Open fixture menu</button>
+                </div>
+                <div id="fixture-menu" x-float.placement.bottom-start="{offset:0}" x-ref="panel" role="menu">
+                    <button type="button" role="menuitem">Fixture action</button>
+                </div>
+            </div>
+        `);
+    });
+
+    const trigger = page.getByRole('button', { name: 'Open fixture menu' });
+    const panel = page.locator('#fixture-menu');
+    const count = () => page.evaluate(() => Reflect.get(window, 'dropdownListenerCount')());
+    await expect(panel).toBeHidden();
+
+    await trigger.click();
+    await expect(panel).toBeVisible();
+    expect(await count()).toEqual({ click: 1, escape: 1 });
+
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    expect(await count()).toEqual({ click: 0, escape: 0 });
+
+    await trigger.click();
+    await expect(panel).toBeVisible();
+    await page.locator('input[type="email"]').click();
+    await expect(panel).toBeHidden();
+    expect(await count()).toEqual({ click: 0, escape: 0 });
+
+    await trigger.click();
+    await expect(panel).toBeVisible();
+    await page.locator('#dropdown-fixture').evaluate(menu => menu.remove());
+    await expect(panel).toHaveCount(0);
+    await expect.poll(count).toEqual({ click: 0, escape: 0 });
+    expect(errors).toEqual([]);
+});
