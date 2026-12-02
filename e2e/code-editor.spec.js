@@ -226,12 +226,15 @@ test('passes the RTL hover side and absolute position on a later line', async ({
     await mountEditor(page, 'Latin text on the first line\nabc אבגדה def', language);
     await page.waitForFunction(() => Array.isArray(Reflect.get(window, 'hoverReports')));
 
-    const point = await page.evaluate(() => {
+    const point = await page.evaluate(async () => {
+        await document.fonts.ready;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(undefined))));
         const { editor } = Reflect.get(window, 'codeEditorFixture');
         const pos = editor.state.doc.line(2).from + 6;
         const rect = editor.coordsAtPos(pos);
-        const y = (rect.top + rect.bottom) / 2;
-        const x = [2, 1, 0.5].map(delta => rect.left - delta)
+        const y = Math.round((rect.top + rect.bottom) / 2);
+        // MouseEvent client coordinates are integers. Hit-test the same pixels the browser will deliver.
+        const x = [1, 2, 3, 4].map(delta => Math.ceil(rect.left) - delta)
             .find(left => left >= 0 && editor.posAtCoords({ x: left, y }) === pos);
         if (x === undefined) throw new Error('No pointer position beside the RTL character maps to the expected caret.');
         return { x, y, pos };
