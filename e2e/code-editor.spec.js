@@ -145,3 +145,101 @@ test('uses a mapped completion result after an edit outside its range', async ({
     const text = await page.evaluate(() => Reflect.get(window, 'codeEditorFixture').editor.state.doc.toString());
     expect(text).toBe('++header\nabout-mapped\nfooter');
 });
+
+test('clears the indentation prefix when splitting a later line', async ({ page }) => {
+    const header = 'A preceding line\n';
+    await mountEditor(page, header + '    word');
+
+    await page.evaluate(cursor => {
+        const { editor } = Reflect.get(window, 'codeEditorFixture');
+        editor.dispatch({ selection: { anchor: cursor } });
+    }, header.length + 2);
+    await page.getByRole('textbox').press('Enter');
+
+    const result = await page.evaluate(() => {
+        const { state } = Reflect.get(window, 'codeEditorFixture').editor;
+        return { text: state.doc.toString(), cursor: state.selection.main.head };
+    });
+    expect(result).toEqual({ text: header + '\n    word', cursor: header.length + 5 });
+});
+
+for (const [direction, key, lines, selectedLines] of [
+    ['up', 'Alt+ArrowUp', ['zero', 'two', 'one-wide', 'four', 'three-wide'], [1, 2, 4]],
+    ['down', 'Alt+ArrowDown', ['one-wide', 'zero', 'three-wide', 'two', 'four'], [2, 4, 5]],
+]) {
+    test(`keeps the boundary range and original main range when moving lines ${direction}`, async ({ page }) => {
+        await mountEditor(page, 'zero\none-wide\ntwo\nthree-wide\nfour');
+
+        await page.evaluate(() => {
+            const { editor } = Reflect.get(window, 'codeEditorFixture');
+            const { doc, selection } = editor.state;
+            const EditorSelection = selection.constructor;
+            const middle = doc.line(3).from;
+            editor.dispatch({
+                selection: EditorSelection.create([
+                    EditorSelection.cursor(doc.line(1).from + 1),
+                    EditorSelection.range(middle + 2, middle),
+                    EditorSelection.cursor(doc.line(5).from + 1),
+                ], 2),
+            });
+        });
+        await page.getByRole('textbox').press(key);
+
+        const result = await page.evaluate(() => {
+            const { doc, selection } = Reflect.get(window, 'codeEditorFixture').editor.state;
+            const position = offset => {
+                const line = doc.lineAt(offset);
+                return [line.number, offset - line.from];
+            };
+            return {
+                text: doc.toString(),
+                main: selection.mainIndex,
+                ranges: selection.ranges.map(range => [position(range.anchor), position(range.head)]),
+            };
+        });
+        expect(result).toEqual({
+            text: lines.join('\n'),
+            main: 2,
+            ranges: [
+                [[selectedLines[0], 1], [selectedLines[0], 1]],
+                [[selectedLines[1], 2], [selectedLines[1], 0]],
+                [[selectedLines[2], 1], [selectedLines[2], 1]],
+            ],
+        });
+    });
+}
+
+test('passes the RTL hover side and absolute position on a later line', async ({ page }) => {
+    const language = '/__code-editor-hover.js';
+    await page.route(`**${language}`, route => route.fulfill({
+        contentType: 'application/javascript',
+        body: `
+            export default ({ view }) => {
+                window.hoverReports = [];
+                return view.hoverTooltip((editor, pos, side) => {
+                    window.hoverReports.push({ pos, side });
+                    return null;
+                }, { hoverTime: 10 });
+            };
+        `,
+    }));
+    await mountEditor(page, 'Latin text on the first line\nabc אבגדה def', language);
+    await page.waitForFunction(() => Array.isArray(Reflect.get(window, 'hoverReports')));
+
+    const point = await page.evaluate(async () => {
+        await document.fonts.ready;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(undefined))));
+        const { editor } = Reflect.get(window, 'codeEditorFixture');
+        const pos = editor.state.doc.line(2).from + 6;
+        const rect = editor.coordsAtPos(pos);
+        const y = Math.round((rect.top + rect.bottom) / 2);
+        // MouseEvent client coordinates are integers. Hit-test the same pixels the browser will deliver.
+        const x = [1, 2, 3, 4].map(delta => Math.ceil(rect.left) - delta)
+            .find(left => left >= 0 && editor.posAtCoords({ x: left, y }) === pos);
+        if (x === undefined) throw new Error('No pointer position beside the RTL character maps to the expected caret.');
+        return { x, y, pos };
+    });
+    await page.mouse.move(point.x, point.y);
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'hoverReports').at(-1)))
+        .toEqual({ pos: point.pos, side: 1 });
+});
