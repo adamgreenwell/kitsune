@@ -65,6 +65,28 @@ review. A later approved report reuses an unchanged mapped asset
 without uploading it again. Changed descriptors and independently edited media entries appear as
 conflicts in preview.
 
+## Resume or replace an approval
+
+One approved execution per source can write to a Site at a time. If an apply stops,
+run `status` with that exact report, digest, Org and Site. Committed actions show
+their destination IDs and revisions. Pending actions have no committed receipt.
+To resume, apply the same approval. For a media report, finish any pending
+`stage-media` work using that approval before retrying.
+
+When you need to replace an open or active execution, check its status and account
+for the committed drafts, links and media first. A stale report can become active
+before a destination revision check stops it. Check that report's status as well
+as the status of any earlier execution.
+
+```sh
+php artisan kitsune:import-drafts abandon review.json --org=demo --site=catalogue --approval="$approved_digest"
+```
+
+Abandoning closes the execution and leaves its committed records and mappings in
+place. If the abandoned report reserved media, use `purge-staged-media` with its
+exact report and digest to reconcile leftovers. Then preview the source again and
+approve the new report. The new report uses the current destination revisions and
+reuses existing mappings. Review any conflicts before applying it.
 
 ## Review a WordPress projection
 
