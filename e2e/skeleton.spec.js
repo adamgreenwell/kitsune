@@ -79,6 +79,47 @@ test.describe('skeleton', () => {
         })));
     });
 
+    test('keeps an adjacent percent sign in the number’s bidirectional cursor run', async ({ page }) => {
+        await page.goto('/');
+
+        const cases = [
+            { direction: 'rtl', text: '12%', spans: [[0, 0, 3]], steps: [0, 1, 2, 3] },
+            { direction: 'rtl', text: '12%£', spans: [[0, 0, 4]], steps: [0, 1, 2, 3, 4] },
+            { direction: 'rtl', text: '%12', spans: [[0, 0, 3]], steps: [0, 1, 2, 3] },
+            { direction: 'rtl', text: '12 %', spans: [[1, 2, 4], [0, 0, 2]], steps: [4, 3, 2, 1, 2] },
+            { direction: 'ltr', text: 'אב 12% cd', spans: [[2, 3, 6], [1, 0, 3], [0, 6, 9]] },
+        ];
+        const results = await page.evaluate(async (cases) => {
+            const asset = new URL('/js/filament/forms/components/markdown-editor.js', location.origin);
+            await import(asset.href);
+            const CodeMirror = Reflect.get(window, 'CodeMirror');
+
+            return cases.map(({ direction, text, steps: expectedSteps }) => {
+                const element = document.createElement('div');
+                document.body.append(element);
+                const editor = CodeMirror(element, { direction, rtlMoveVisually: true, value: 'line zero\n' + text });
+                try {
+                    editor.refresh();
+                    editor.focus();
+                    editor.setCursor(1, 0);
+                    editor.execCommand('goLineLeft');
+                    const steps = expectedSteps?.map(() => {
+                        const position = editor.getCursor();
+                        editor.execCommand('goCharRight');
+                        return position.ch;
+                    });
+                    const spans = editor.getLineHandle(1).order.map(({ level, from, to }) => [level, from, to]);
+                    editor.setSelection({ line: 1, ch: 0 }, { line: 1, ch: text.length });
+                    return { selection: editor.getSelection(), spans, steps };
+                } finally {
+                    element.remove();
+                }
+            });
+        }, cases);
+
+        expect(results).toEqual(cases.map(({ text, spans, steps }) => ({ selection: text, spans, steps })));
+    });
+
     test('runs on a PHP that meets the floor', async ({ page }) => {
         await page.goto('/');
 
