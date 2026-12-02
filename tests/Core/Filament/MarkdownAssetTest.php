@@ -54,12 +54,12 @@ it('publishes a versioned Markdown replacement on install and repeated asset pub
 
         $kernel = app(Kernel::class);
         $kernel->registerCommand(app(AssetsCommand::class));
-        $patched = '70808c030b08056ce7597ee60e2b2f1887f116c31372d8ce5c3f19bf3b418207';
+        $patched = 'bd67d691d901586f4ab037b1f6cb008ef02cce6391692d4820df2b0520853e7b';
         $destination = $component->getPublicPath();
         $url = $assets->getAlpineComponentSrc('markdown-editor', 'filament/forms');
 
         expect($component->getRelativePublicPath())->toBe('js/filament/forms/components/markdown-editor.js')
-            ->and($url)->toEndWith("/js/filament/forms/components/markdown-editor.js?v={$version}-70808c030b08")
+            ->and($url)->toEndWith("/js/filament/forms/components/markdown-editor.js?v={$version}-bd67d691d901")
             ->and($kernel->call('filament:assets'))->toBe(0)
             ->and(hash_file('sha256', $destination))->toBe($patched)
             ->and(hash_file('sha256', $neighbor->getPublicPath()))->toBe(hash_file('sha256', $neighbor->getPath()));

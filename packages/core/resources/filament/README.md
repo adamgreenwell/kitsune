@@ -12,7 +12,8 @@ replacement when Filament carries them.
 The build starts from [Filament v5.12.3](https://github.com/filamentphp/filament/tree/v5.12.3)
 and [CodeMirror 5.65.21](https://github.com/codemirror/codemirror5/tree/5.65.21)
 at commit `24ee74bbf433e8d484097a6ea421818a621ca13c`. Apply
-`codemirror-editor-correctness.patch` to CodeMirror with `git apply --unidiff-zero`,
+`codemirror-editor-correctness.patch` and `codemirror-number-terminators.patch`
+to CodeMirror in that order with `git apply --unidiff-zero`,
 install its build dependencies, then run `npm run build`. Apply
 `filament-markdown-strikethrough.patch` to Filament with `git apply --unidiff-zero`
 and install the locked JavaScript dependencies. Copy the resulting CodeMirror
@@ -26,12 +27,13 @@ These tools are needed only to rebuild the checked-in asset.
 | Artifact | SHA-256 |
 | --- | --- |
 | Stock Filament component | `29d131ef50287d5e9c62f166dc15802e1553a9bcaa03e61c4ff705d30668c26b` |
-| Patched Filament build before notices | `d9b23481f3bd3d71a34862d86f2baa9f5b63ea3d6b4dda624cec5880114218f0` |
-| Packaged component with notices | `70808c030b08056ce7597ee60e2b2f1887f116c31372d8ce5c3f19bf3b418207` |
+| Patched Filament build before notices | `048cdb5c8268d0c801d96e9b435929980c30048ea7c66e999b00d10bbbcc44d6` |
+| Packaged component with notices | `bd67d691d901586f4ab037b1f6cb008ef02cce6391692d4820df2b0520853e7b` |
 
 The patch covers offscreen measurement after resize, selection join geometry,
 offset document iteration, page movement with a collapsed viewport, backward
-codepoint deletion, CRLF literal search and normalized backward search offsets.
+codepoint deletion, CRLF literal search, normalized backward search offsets,
+and cursor movement through a number followed by an adjacent percent sign.
 The Filament patch removes the selected strike delimiters while preserving other
 formatting and the selection, including across lines.
 [Measurement #373](https://github.com/adamgreenwell/kitsune/issues/373) ·
@@ -41,4 +43,5 @@ formatting and the selection, including across lines.
 [Deletion #377](https://github.com/adamgreenwell/kitsune/issues/377) ·
 [CRLF search #378](https://github.com/adamgreenwell/kitsune/issues/378) ·
 [Normalized search #379](https://github.com/adamgreenwell/kitsune/issues/379) ·
-[Strikethrough #380](https://github.com/adamgreenwell/kitsune/issues/380)
+[Strikethrough #380](https://github.com/adamgreenwell/kitsune/issues/380) ·
+[Numeric bidi ordering #372](https://github.com/adamgreenwell/kitsune/issues/372)
