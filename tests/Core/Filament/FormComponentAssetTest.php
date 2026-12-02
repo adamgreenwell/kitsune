@@ -90,6 +90,6 @@ it('publishes a versioned form component replacement on install and repeated ass
     'Code Editor' => [
         'code-editor',
         '158e20e29925487a50f0b46701dc445b23a8dc543c3c350c945d6d31077a000d',
-        '41b42fb5aec673377a82bc97d6442a2175761a44a2f0bc1e9e644514a068a60a',
+        'b39551fca22e96675addf265baea987d8cb613f8009ea9b94ca32978664e983a',
     ],
 ]);

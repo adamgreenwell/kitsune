@@ -35,7 +35,24 @@ use the same Filament API.
    with the published 6.20.4 package. This release retains the result returned
    by a completion's map callback. Verify the package's npm integrity
    `sha512-yF8RhOf2SXlg00+qtupzLhrglcas61boqaONiNcbPIebHCpJocpqTBA6dyrtUrQO47hqyTdeob/3XnYilT7TaQ==`.
-7. Run `npm run build:js` in Filament and take
+7. Build [Lezer HTML 1.3.13](https://github.com/lezer-parser/html/tree/36d7e20ef97982ed97e27ab63151326b8ed2ba53)
+   after applying `lezer-html-own-optional-close.patch` with
+   `git apply --unidiff-zero`. Replace the released
+   `tagStart` tokenizer in `dist/index.js` with the corresponding rebuilt
+   tokenizer. The clean source build's tokenizer matches the released
+   tokenizer before applying the patch. The npm package integrity is
+   `sha512-oI7n6NJml729m7pjm9lvLvmXbdoMoi2f+1pwSDJkl9d68zGr7a9Btz8NdHTGQZtW2DA25ybeuv/SyDb9D5tseg==`.
+8. Use the published `@codemirror/lang-html` 6.4.12 package, npm integrity
+   `sha512-pw2ReWKUqSkbvh76RAT4NYxiogRu+PWkR2ukAwO9uOgrm8uipkzjtKKtNpyeAQwHOqxEeSvAXZ6vr3AfyB9y/w==`.
+   Apply `codemirror-html-own-attribute-options.patch` to its
+   [maintained source](https://code.haverbeke.berlin/codemirror/lang-html.git)
+   at `de1fbd825c6f5b2a3d4c7a6bceba328b8e4ad036` with
+   `git apply --unidiff-zero`. Install its build
+   dependencies and run `npm run prepare`. Replace the released
+   `completeAttrValue` function in `dist/index.js` with the patched
+   function. The unmodified source build's function matches the released
+   function. Keep the remaining released bytes in both packages.
+9. Run `npm run build:js` in Filament and take
    `packages/forms/dist/components/code-editor.js`. Prepend the license
    notices for Filament and each dependency that esbuild reports as
    contributing bytes to the bundle. The notices in the checked-in file
@@ -44,8 +61,8 @@ use the same Filament API.
 | Artifact | SHA-256 |
 | --- | --- |
 | Stock Filament component | `158e20e29925487a50f0b46701dc445b23a8dc543c3c350c945d6d31077a000d` |
-| Patched Filament build before notices | `e0826925c26bd5bf5f9d9f05ea84897a33c42bd1db3b463829b627defa59107c` |
-| Packaged component with notices | `41b42fb5aec673377a82bc97d6442a2175761a44a2f0bc1e9e644514a068a60a` |
+| Patched Filament build before notices | `b6cdbb444e05d438e57825c3beadf78d39f3092b0c71367a6029074563e02743` |
+| Packaged component with notices | `b39551fca22e96675addf265baea987d8cb613f8009ea9b94ca32978664e983a` |
 
 [Rectangular selection #364](https://github.com/adamgreenwell/kitsune/issues/364) ·
 [PHP hex escapes and heredoc labels #371](https://github.com/adamgreenwell/kitsune/issues/371) ·
@@ -53,3 +70,6 @@ use the same Filament API.
 [RTL hover #365](https://github.com/adamgreenwell/kitsune/issues/365) ·
 [Line-local split #366](https://github.com/adamgreenwell/kitsune/issues/366) ·
 [Move-line selection #367](https://github.com/adamgreenwell/kitsune/issues/367)
+
+[HTML optional close rules #369](https://github.com/adamgreenwell/kitsune/issues/369) ·
+[HTML attribute values #370](https://github.com/adamgreenwell/kitsune/issues/370)

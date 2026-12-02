@@ -226,12 +226,15 @@ test('passes the RTL hover side and absolute position on a later line', async ({
     await mountEditor(page, 'Latin text on the first line\nabc אבגדה def', language);
     await page.waitForFunction(() => Array.isArray(Reflect.get(window, 'hoverReports')));
 
-    const point = await page.evaluate(() => {
+    const point = await page.evaluate(async () => {
+        await document.fonts.ready;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(undefined))));
         const { editor } = Reflect.get(window, 'codeEditorFixture');
         const pos = editor.state.doc.line(2).from + 6;
         const rect = editor.coordsAtPos(pos);
-        const y = (rect.top + rect.bottom) / 2;
-        const x = [2, 1, 0.5].map(delta => rect.left - delta)
+        const y = Math.round((rect.top + rect.bottom) / 2);
+        // MouseEvent client coordinates are integers. Hit-test the same pixels the browser will deliver.
+        const x = [1, 2, 3, 4].map(delta => Math.ceil(rect.left) - delta)
             .find(left => left >= 0 && editor.posAtCoords({ x: left, y }) === pos);
         if (x === undefined) throw new Error('No pointer position beside the RTL character maps to the expected caret.');
         return { x, y, pos };
@@ -239,4 +242,45 @@ test('passes the RTL hover side and absolute position on a later line', async ({
     await page.mouse.move(point.x, point.y);
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'hoverReports').at(-1)))
         .toEqual({ pos: point.pos, side: 1 });
+});
+
+test('honours declared HTML optional-close rules and matching custom tags', async ({ page }) => {
+    await mountEditor(page, '', 'html');
+
+    const structures = await page.evaluate(() => {
+        const { language } = Reflect.get(window, 'codeEditorFixture').getLanguageExtension();
+        const parse = source => language.parser.parse(source).topNode;
+
+        const paragraphs = parse('<p>first<p>second</p>').getChildren('Element');
+        const list = parse('<ul><li>first<li>second</ul>').getChild('Element');
+        const custom = parse('<project-card><strong>Example</strong></project-card>').getChild('Element');
+
+        return {
+            paragraphs: paragraphs.length,
+            listItems: list.getChildren('Element').length,
+            customTagClosed: Boolean(custom.getChild('CloseTag')),
+            customChildClosed: Boolean(custom.getChild('Element').getChild('CloseTag')),
+        };
+    });
+
+    expect(structures).toEqual({ paragraphs: 2, listItems: 2, customTagClosed: true, customChildClosed: true });
+});
+
+test('suggests HTML values from declared global and tag attributes', async ({ page }) => {
+    await mountEditor(page, '', 'html');
+
+    const suggestions = await page.evaluate(() => {
+        const { editor } = Reflect.get(window, 'codeEditorFixture');
+
+        return ['<form method="|">', '<input dir=|>', '<article data-editor-label="|">'].map(source => {
+            const pos = source.indexOf('|');
+            editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: source.replace('|', '') } });
+
+            const state = editor.state;
+            const complete = state.languageDataAt('autocomplete', pos)[0];
+            return complete({ state, pos, explicit: true })?.options.map(option => option.label).sort() ?? [];
+        });
+    });
+
+    expect(suggestions).toEqual([['delete', 'get', 'post', 'put'], ['auto', 'ltr', 'rtl'], []]);
 });
