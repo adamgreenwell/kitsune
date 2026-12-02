@@ -243,3 +243,44 @@ test('passes the RTL hover side and absolute position on a later line', async ({
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'hoverReports').at(-1)))
         .toEqual({ pos: point.pos, side: 1 });
 });
+
+test('honours declared HTML optional-close rules and matching custom tags', async ({ page }) => {
+    await mountEditor(page, '', 'html');
+
+    const structures = await page.evaluate(() => {
+        const { language } = Reflect.get(window, 'codeEditorFixture').getLanguageExtension();
+        const parse = source => language.parser.parse(source).topNode;
+
+        const paragraphs = parse('<p>first<p>second</p>').getChildren('Element');
+        const list = parse('<ul><li>first<li>second</ul>').getChild('Element');
+        const custom = parse('<project-card><strong>Example</strong></project-card>').getChild('Element');
+
+        return {
+            paragraphs: paragraphs.length,
+            listItems: list.getChildren('Element').length,
+            customTagClosed: Boolean(custom.getChild('CloseTag')),
+            customChildClosed: Boolean(custom.getChild('Element').getChild('CloseTag')),
+        };
+    });
+
+    expect(structures).toEqual({ paragraphs: 2, listItems: 2, customTagClosed: true, customChildClosed: true });
+});
+
+test('suggests HTML values from declared global and tag attributes', async ({ page }) => {
+    await mountEditor(page, '', 'html');
+
+    const suggestions = await page.evaluate(() => {
+        const { editor } = Reflect.get(window, 'codeEditorFixture');
+
+        return ['<form method="|">', '<input dir=|>', '<article data-editor-label="|">'].map(source => {
+            const pos = source.indexOf('|');
+            editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: source.replace('|', '') } });
+
+            const state = editor.state;
+            const complete = state.languageDataAt('autocomplete', pos)[0];
+            return complete({ state, pos, explicit: true })?.options.map(option => option.label).sort() ?? [];
+        });
+    });
+
+    expect(suggestions).toEqual([['delete', 'get', 'post', 'put'], ['auto', 'ltr', 'rtl'], []]);
+});
