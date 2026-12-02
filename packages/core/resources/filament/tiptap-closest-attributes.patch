@@ -1,0 +1,28 @@
+--- a/packages/core/src/NodePos.ts
++++ b/packages/core/src/NodePos.ts
+@@ -186 +185,0 @@
+-    let node: NodePos | null = null
+@@ -189,16 +188,4 @@
+-    while (currentNode && !node) {
+-      if (currentNode.node.type.name === selector) {
+-        if (Object.keys(attributes).length > 0) {
+-          const nodeAttributes = currentNode.node.attrs
+-          const attrKeys = Object.keys(attributes)
+-
+-          for (let index = 0; index < attrKeys.length; index += 1) {
+-            const key = attrKeys[index]
+-
+-            if (nodeAttributes[key] !== attributes[key]) {
+-              break
+-            }
+-          }
+-        } else {
+-          node = currentNode
+-        }
++    while (currentNode) {
++      const { node } = currentNode
++      if (node.type.name === selector && Object.keys(attributes).every(key => node.attrs[key] === attributes[key])) {
++        return currentNode
+@@ -210 +197 @@
+-    return node
++    return null
