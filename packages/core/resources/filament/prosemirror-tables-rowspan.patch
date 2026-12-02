@@ -1,0 +1,26 @@
+diff --git a/src/copypaste.ts b/src/copypaste.ts
+index a2b94e1f39d44dcfbea65b92c0f027ffa62133b6..93c406acd76c55fac7f391287f70ca0ff580636b 100644
+--- a/src/copypaste.ts
++++ b/src/copypaste.ts
+@@ -166 +166 @@ export function clipCells(
+-              rowspan: Math.max(1, newHeight - cell.attrs.rowspan),
++              rowspan: newHeight - row,
+diff --git a/test/copypaste.test.ts b/test/copypaste.test.ts
+index 5d686aa529e9e9bc2a3cadb03f1bb2dd6b41c14c..15d7db051610ace5519ef90e9aeb721187e3abd2 100644
+--- a/test/copypaste.test.ts
++++ b/test/copypaste.test.ts
+@@ -147,0 +148,14 @@ describe('clipCells', () => {
++  it('preserves both rows of a clipped multi-column span', () =>
++    test(table('<a>', tr(c(2, 3), c11), tr(c11), tr(c11), '<b>'), 3, 2, [
++      [c(2, 2), c11],
++      [c11],
++    ]));
++
++  it('limits a repeated rowspan to the last destination row', () =>
++    test(table('<a>', tr(c(1, 2), c11), tr(c11), tr(c11, c11), '<b>'), 2, 4, [
++      [c(1, 2), c11],
++      [c11],
++      [c11, c11],
++      [c11, c11],
++    ]));
++
