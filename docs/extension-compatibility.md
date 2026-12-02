@@ -134,3 +134,16 @@ that refuses to remove data. After explicit removal of that synthetic data, it
 checks that uninstall removes the fixture schema.
 The fixture uses installation-wide test markers. The plugin SDK supplies separate
 examples of Site and Org scope. [Plugin integration guide](plugin-integrations.md)
+
+## Rehearse a batch of Site address changes
+
+The independent address probe prepares two Site moves and one new Site in a
+disposable SQLite host. An observer cancels the first attempt after an earlier
+write. The probe checks rollback, confirms that caller-owned transactions and
+mixed Orgs or connections are refused, then retries the same prepared models.
+It checks saved copies, after-commit callbacks, and public resolution of the new
+addresses, including a path-prefixed Site. [ADR-021](decision-log.md#adr-021--sites-a-third-structural-level-and-filaments-tenant-is-the-site)
+
+```sh
+php tools/extension-compatibility/probes/site-address-batch.php /path/to/candidate/vendor/autoload.php
+```
