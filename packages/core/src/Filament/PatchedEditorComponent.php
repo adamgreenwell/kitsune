@@ -27,6 +27,11 @@ final class PatchedEditorComponent extends AlpineComponent
             'patched' => '8e55ab0dbef4def84100030d17ac88a2316c5c968a5d8ebc709d0673ad5ad15f',
             'file' => 'code-editor-5.12.3.js',
         ],
+        'rich-editor' => [
+            'stock' => '31462fc7e681b09d3612a653e21871b8601b56ff7b811fcf8f0650be7191d0fd',
+            'patched' => '5122f7020fe6af15ce51e14821758dcf97dcd68cc63c4693caf614625bb16684',
+            'file' => 'rich-editor-5.12.3.js',
+        ],
     ];
 
     public static function replace(AlpineComponent $asset): AlpineComponent

@@ -63,7 +63,7 @@ module.exports = defineConfig({
         {
             name: 'skeleton',
             // Readers sign in with no storage state: every reader spec starts as a stranger, and signs its owner in itself.
-            testMatch: /(skeleton|code-editor|public-site-locale|editable-table-columns|canonical-site-prefix|readers|reader-sessions|reader-mail)\.spec\.js/,
+            testMatch: /(skeleton|code-editor|rich-editor|public-site-locale|editable-table-columns|canonical-site-prefix|readers|reader-sessions|reader-mail)\.spec\.js/,
             use: { ...devices['Desktop Chrome'] },
         },
         {
