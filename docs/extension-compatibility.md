@@ -147,3 +147,17 @@ addresses, including a path-prefixed Site. [ADR-021](decision-log.md#adr-021--si
 ```sh
 php tools/extension-compatibility/probes/site-address-batch.php /path/to/candidate/vendor/autoload.php
 ```
+
+## Rehearse scoped models and validation
+
+The independent model probe uses all four scope declarations on host-owned
+records in a disposable SQLite installation. It creates a lesson with the same
+slug in two Sites of one Org and a Site of another Org. It checks the visibility
+of Site-owned lessons, an Org-owned library, collaborators with memberships in
+one or both Orgs, and the global list of formats. The probe also checks a
+normalized duplicate, an edit that keeps its own slug, and a lesson selection
+that becomes invalid after switching Sites.
+
+```sh
+php tools/extension-compatibility/probes/model-scope.php /path/to/candidate/vendor/autoload.php
+```
