@@ -79,3 +79,19 @@ php tools/extension-compatibility/probes/blade-contract-one.php /path/to/candida
 The probe prints `compatible` on success and can be run by the checker with a
 candidate behavior inventory. The v1.2 freeze still selects the published probe
 and supported behavior identifiers.
+
+## Rehearse scoped draft authoring
+
+The independent draft probe registers a learning blueprint through a Laravel
+service provider and applies it alongside the CMS and DAM blueprints using the
+Kitsune console command. Its disposable host uses SQLite in memory and grants
+a staff user authoring permissions for the learning blueprint. It checks field
+inspection and validation, draft creation and edits, ordered relations, stale
+revision rejection, and the same draft slug in a sibling Site. Reapplying the
+blueprints must preserve the existing draft.
+
+```sh
+php tools/extension-compatibility/probes/site-drafts.php /path/to/candidate/vendor/autoload.php
+```
+
+The v1.2 freeze selects which authoring behaviors the release inventory covers.
