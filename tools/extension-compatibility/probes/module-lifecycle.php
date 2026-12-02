@@ -95,7 +95,7 @@ function exerciseLifecycleProbe(string $autoload, string $root): void
         $process->run();
         $output = trim($process->getOutput());
         $errors = trim($process->getErrorOutput());
-        requireLifecycleProbeCondition($process->isSuccessful() === $success && $errors === '',
+        requireLifecycleProbeCondition($process->getExitCode() === ($success ? 0 : 1) && $errors === '',
             'Unexpected result for '.implode(' ', $arguments).'. '.$output.' '.$errors);
 
         return $output;
@@ -116,7 +116,10 @@ function exerciseLifecycleProbe(string $autoload, string $root): void
     $expectState('install', true, false, ['ready']);
     $operate('enable');
     $expectState('enable', true, true, ['ready']);
-    $operate('uninstall', false);
+    $enabledRefusal = $operate('uninstall', false);
+    requireLifecycleProbeCondition(str_contains($enabledRefusal, 'is enabled.')
+        && str_contains($enabledRefusal, 'kitsune:module disable '.LIFECYCLE_PROBE_PACKAGE),
+        'Uninstall did not report that the enabled module needs to be disabled.');
     $expectState('enabled uninstall refusal', true, true, ['ready']);
     $operate('disable');
     $expectState('disable', true, false, ['ready']);
