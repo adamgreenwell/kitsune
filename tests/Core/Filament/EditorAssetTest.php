@@ -37,7 +37,7 @@ it('publishes a versioned editor replacement on install and repeated asset publi
 
     $registered = $assets->getAlpineComponents(['filament/forms']);
     $component = array_find($registered, static fn (AlpineComponent $asset): bool => $asset->getId() === $editor);
-    $neighbor = array_find($registered, static fn (AlpineComponent $asset): bool => $asset->getId() === 'rich-editor');
+    $neighbor = array_find($registered, static fn (AlpineComponent $asset): bool => $asset->getId() === 'color-picker');
 
     $scratch = sys_get_temp_dir().'/kitsune-editor-assets-'.bin2hex(random_bytes(8));
     $public = public_path();
@@ -86,5 +86,10 @@ it('publishes a versioned editor replacement on install and repeated asset publi
         'code-editor',
         '158e20e29925487a50f0b46701dc445b23a8dc543c3c350c945d6d31077a000d',
         '8e55ab0dbef4def84100030d17ac88a2316c5c968a5d8ebc709d0673ad5ad15f',
+    ],
+    'Rich Editor' => [
+        'rich-editor',
+        '31462fc7e681b09d3612a653e21871b8601b56ff7b811fcf8f0650be7191d0fd',
+        '5122f7020fe6af15ce51e14821758dcf97dcd68cc63c4693caf614625bb16684',
     ],
 ]);
