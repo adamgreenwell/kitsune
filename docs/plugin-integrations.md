@@ -75,3 +75,40 @@ the Resource routes disappear while the selected Blade theme still renders.
   installed and which routes, models, and migrations the host actually enables. A static pass covers the source
   checks the validator recognizes. Admission to a supported allowlist also requires
   a scope and authorization audit. [Filament and the two extension tiers](decision-log.md#adr-008--build-on-full-filament-v5-panels)
+
+## Supported third-party packages
+
+Kitsune's supported third-party allowlist is empty. An allowlist entry will identify
+the exact package and version, the reviewed Kitsune release and integration tier,
+and the supported self-hosted configuration. Shared hosted installations require
+a separate operator decision.
+
+Review how the installed package registers its providers, Resources, routes and
+models. Use a disposable installation to exercise each supported read, write and
+file delivery path with an authorized user, a user with fewer permissions, and
+users active on a sibling Site and in another Org. Confirm that stored records and
+files stay unchanged after each refusal. Keep paths with missing evidence outside the allowlist.
+
+Repeat the affected checks when the package or a relevant dependency changes, or
+when the host changes its Resources, policies, models or storage configuration.
+Before relying on a review for an upgrade, compare the installed package and
+dependency references with the review record.
+
+### Filament Media Library review
+
+The reviewed standalone Resource used
+`filament/spatie-laravel-media-library-plugin` v5.12.4
+(`7fb91fe96fc532bb9ccc7d131c68ea051019bc9c`) and
+`spatie/laravel-medialibrary` 11.23.15
+(`1a38ea7eeb6dc089eec575eaaf04e43f37284839`). The disposable host supplied a
+Site-scoped owner model, Resource policy, SQLite database and private local disk.
+The 53 assertions used the SDK scope fixture to check record binding and the form
+component's attachment metadata. They exercised private reads and replacement through
+host-defined routes. The host refused record reads and writes on a sibling Site and
+in another Org. It also refused replacement by a viewer who could read the record. [Review record](https://github.com/adamgreenwell/kitsune/issues/240)
+
+The stock media table identifies an owning model and has no Site or Org columns.
+The review leaves direct media access, generated or signed delivery, browser
+uploads, the plugin's other Filament surfaces, and additional disks outside the
+verified configuration. The candidate remains outside Kitsune's supported allowlist.
+[Filament Media Library](https://filamentphp.com/plugins/filament-spatie-media-library) · [Reviewed Spatie migration](https://github.com/spatie/laravel-medialibrary/blob/1a38ea7eeb6dc089eec575eaaf04e43f37284839/database/migrations/create_media_table.php.stub)
