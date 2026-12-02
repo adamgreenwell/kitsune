@@ -80,6 +80,18 @@ The probe prints `compatible` on success and can be run by the checker with a
 candidate behavior inventory. The v1.2 freeze still selects the published probe
 and supported behavior identifiers.
 
+## Rehearse unversioned Blade templates
+
+The independent unversioned probe compiles the host's templates, then renders its
+home, dedicated entry, and fallback entry views over public HTTP routes. It checks
+the documented Blade variables, canonical links, menu children, authored relation
+order, and the exclusion of unpublished entries. It alternates between two Orgs
+and a sibling Site that has already selected contract 1.
+
+```sh
+php tools/extension-compatibility/probes/blade-unversioned.php /path/to/candidate/vendor/autoload.php
+```
+
 ## Rehearse scoped draft authoring
 
 The independent draft probe registers a learning blueprint through a Laravel
