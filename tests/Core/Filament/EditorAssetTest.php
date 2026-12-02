@@ -85,6 +85,6 @@ it('publishes a versioned editor replacement on install and repeated asset publi
     'Code Editor' => [
         'code-editor',
         '158e20e29925487a50f0b46701dc445b23a8dc543c3c350c945d6d31077a000d',
-        '8e55ab0dbef4def84100030d17ac88a2316c5c968a5d8ebc709d0673ad5ad15f',
+        '41b42fb5aec673377a82bc97d6442a2175761a44a2f0bc1e9e644514a068a60a',
     ],
 ]);
