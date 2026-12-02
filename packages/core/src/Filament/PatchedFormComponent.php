@@ -14,9 +14,14 @@ use Composer\InstalledVersions;
 use Filament\Support\Assets\AlpineComponent;
 
 /** @internal */
-final class PatchedEditorComponent extends AlpineComponent
+final class PatchedFormComponent extends AlpineComponent
 {
     private const ASSETS = [
+        'file-upload' => [
+            'stock' => '4282a7d6e33809d18634859240b7502c9cbef51dd588567dd6d5adbcccf3f9db',
+            'patched' => '78eabf30aa420ee142dd5ed310f2eb09ed7ed320e96f6f7c766d16ba4626d161',
+            'file' => 'file-upload-5.12.3.js',
+        ],
         'markdown-editor' => [
             'stock' => '29d131ef50287d5e9c62f166dc15802e1553a9bcaa03e61c4ff705d30668c26b',
             'patched' => 'a0cfb9e47abb06a73ac33f73955ab4a6e4e4cb169f43816014f527eb6c5805c9',

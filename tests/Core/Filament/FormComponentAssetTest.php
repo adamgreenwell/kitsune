@@ -16,18 +16,18 @@ use Filament\Support\Commands\AssetsCommand;
 use Filament\Support\Facades\FilamentAsset;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Filesystem\Filesystem;
-use Kitsune\Core\Filament\PatchedEditorComponent;
+use Kitsune\Core\Filament\PatchedFormComponent;
 use Livewire\LivewireServiceProvider;
 
-it('publishes a versioned editor replacement on install and repeated asset publication', function (
-    string $editor,
+it('publishes a versioned form component replacement on install and repeated asset publication', function (
+    string $componentId,
     string $stockDigest,
     string $patchedDigest,
 ): void {
     $filament = InstalledVersions::getInstallPath('filament/forms');
     $version = InstalledVersions::getVersion('filament/forms');
-    $stock = $filament.'/dist/components/'.$editor.'.js';
-    expect(hash_file('sha256', $stock))->toBe($stockDigest, "Requalify or retire the packaged fix when the Filament {$editor} asset changes.");
+    $stock = $filament.'/dist/components/'.$componentId.'.js';
+    expect(hash_file('sha256', $stock))->toBe($stockDigest, "Requalify or retire the packaged fix when the Filament {$componentId} asset changes.");
 
     $assets = new AssetManager;
     app()->instance(AssetManager::class, $assets);
@@ -36,21 +36,21 @@ it('publishes a versioned editor replacement on install and repeated asset publi
     app()->register(FormsServiceProvider::class);
 
     $registered = $assets->getAlpineComponents(['filament/forms']);
-    $component = array_find($registered, static fn (AlpineComponent $asset): bool => $asset->getId() === $editor);
-    $neighbor = array_find($registered, static fn (AlpineComponent $asset): bool => $asset->getId() === 'rich-editor');
+    $component = array_find($registered, static fn (AlpineComponent $asset): bool => $asset->getId() === $componentId);
+    $neighbor = array_find($registered, static fn (AlpineComponent $asset): bool => $asset->getId() === 'color-picker');
 
-    $scratch = sys_get_temp_dir().'/kitsune-editor-assets-'.bin2hex(random_bytes(8));
+    $scratch = sys_get_temp_dir().'/kitsune-form-assets-'.bin2hex(random_bytes(8));
     $public = public_path();
     app()->usePublicPath($scratch);
     $files = app(Filesystem::class);
     $files->ensureDirectoryExists($scratch);
 
     try {
-        $outside = $scratch.'/host-'.$editor.'.js';
+        $outside = $scratch.'/host-'.$componentId.'.js';
         $files->copy($stock, $outside);
-        $custom = AlpineComponent::make($editor, $outside);
+        $custom = AlpineComponent::make($componentId, $outside);
 
-        expect($component)->toBeInstanceOf(PatchedEditorComponent::class)
+        expect($component)->toBeInstanceOf(PatchedFormComponent::class)
             ->and($custom::class)->toBe(AlpineComponent::class)
             ->and($custom->getPath())->toBe($outside)
             ->and($neighbor::class)->toBe(AlpineComponent::class);
@@ -59,10 +59,10 @@ it('publishes a versioned editor replacement on install and repeated asset publi
         $kernel->registerCommand(app(AssetsCommand::class));
         $suffix = substr($patchedDigest, 0, 12);
         $destination = $component->getPublicPath();
-        $url = $assets->getAlpineComponentSrc($editor, 'filament/forms');
+        $url = $assets->getAlpineComponentSrc($componentId, 'filament/forms');
 
-        expect($component->getRelativePublicPath())->toBe("js/filament/forms/components/{$editor}.js")
-            ->and($url)->toEndWith("/js/filament/forms/components/{$editor}.js?v={$version}-{$suffix}")
+        expect($component->getRelativePublicPath())->toBe("js/filament/forms/components/{$componentId}.js")
+            ->and($url)->toEndWith("/js/filament/forms/components/{$componentId}.js?v={$version}-{$suffix}")
             ->and($kernel->call('filament:assets'))->toBe(0)
             ->and(hash_file('sha256', $destination))->toBe($patchedDigest)
             ->and(hash_file('sha256', $neighbor->getPublicPath()))->toBe(hash_file('sha256', $neighbor->getPath()));
@@ -71,12 +71,17 @@ it('publishes a versioned editor replacement on install and repeated asset publi
         expect(hash_file('sha256', $destination))->toBe($stockDigest)
             ->and($kernel->call('filament:assets'))->toBe(0)
             ->and(hash_file('sha256', $destination))->toBe($patchedDigest)
-            ->and($assets->getAlpineComponentSrc($editor, 'filament/forms'))->toBe($url);
+            ->and($assets->getAlpineComponentSrc($componentId, 'filament/forms'))->toBe($url);
     } finally {
         app()->usePublicPath($public);
         $files->deleteDirectory($scratch);
     }
 })->with([
+    'File Upload' => [
+        'file-upload',
+        '4282a7d6e33809d18634859240b7502c9cbef51dd588567dd6d5adbcccf3f9db',
+        '78eabf30aa420ee142dd5ed310f2eb09ed7ed320e96f6f7c766d16ba4626d161',
+    ],
     'Markdown Editor' => [
         'markdown-editor',
         '29d131ef50287d5e9c62f166dc15802e1553a9bcaa03e61c4ff705d30668c26b',
