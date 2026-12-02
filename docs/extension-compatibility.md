@@ -42,7 +42,7 @@ An inventory is a JSON object with a stable `release` such as `1.2.0` and an
 | `kind` | `class`, `interface`, `trait`, `enum`, `enum_case`, `method`, `protected_method`, or `behavior`. |
 | `status` | `stable` or `deprecated`. A deprecated export also has `since`, `replacement`, and `migration_guide`. |
 | `probe` | The name of a PHP script in the relevant probe directory, without `.php`. |
-| `probe_sha256` | The SHA-256 of the complete probe script. Keep its consumer source and fixture input in that script. |
+| `probe_sha256` | The SHA-256 of the complete probe script. Include its consumer source and fixture input in the script or pin the bytes of the separately installed consumer there. |
 
 Each probe receives the candidate’s Composer autoloader as its first argument. It
 exercises the actual API or rendered behavior. It exits successfully and prints one
@@ -107,3 +107,30 @@ php tools/extension-compatibility/probes/site-drafts.php /path/to/candidate/vend
 ```
 
 The v1.2 freeze selects which authoring behaviors the release inventory covers.
+
+## Rehearse an installed module lifecycle
+
+Use a disposable copy of the candidate installation and install the retained
+`studio/lesson-outline` fixture with Composer. The retained probe verifies the
+installed package version, manifest, provider, and migration bytes. Keep the
+candidate's existing package versions and references when adding the fixture.
+
+```sh
+kitsune_checkout=/path/to/trusted/kitsune-checkout
+candidate=/path/to/disposable-candidate
+cd "$candidate"
+composer config repositories.lesson-outline --json \
+  "{\"type\":\"path\",\"url\":\"$kitsune_checkout/tools/extension-compatibility/fixtures/lesson-outline\",\"options\":{\"symlink\":false}}"
+COMPOSER_DISABLE_NETWORK=1 composer require studio/lesson-outline:1.0.0 \
+  --minimal-changes --no-scripts --no-interaction
+php "$kitsune_checkout/tools/extension-compatibility/probes/module-lifecycle.php" \
+  "$candidate/vendor/autoload.php"
+```
+
+The probe runs each lifecycle command in a fresh PHP process with a disposable
+SQLite database. It checks migration and install ordering, provider registration
+and boot after enablement, retained data after disablement, and an uninstall hook
+that refuses to remove data. After explicit removal of that synthetic data, it
+checks that uninstall removes the fixture schema.
+The fixture uses installation-wide test markers. The plugin SDK supplies separate
+examples of Site and Org scope. [Plugin integration guide](plugin-integrations.md)
