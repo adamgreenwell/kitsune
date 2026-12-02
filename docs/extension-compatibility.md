@@ -57,9 +57,26 @@ directory. At the freeze, qualify the first inventory against its own probes. Fo
 new major, use the prior published inventory for comparison, qualify the new
 inventory, and document the removed capabilities in the upgrade guide.
 
-The candidate checker and synthetic regression fixtures prepare this workflow. The
-v1.2 freeze still needs to select the inventory, retain the real consumers, and make
-the check a release admission step. [Versioning and upgrades](versioning-and-upgrades.md)
+The candidate checker, rehearsal probes, and regression fixtures prepare this
+workflow. The v1.2 freeze selects the supported inventory, publishes its retained
+consumers, and makes the check a release admission step. [Versioning and upgrades](versioning-and-upgrades.md)
+
+## Run the combined rehearsal
+
+Use a disposable installation of the candidate packages and add the
+[Composer module fixture](#rehearse-an-installed-module-lifecycle).
+From a trusted Kitsune development checkout, run the retained pre-freeze checks together.
+
+```sh
+php bin/rehearse-extension-compatibility.php /path/to/candidate/vendor/autoload.php
+```
+
+The command builds a temporary inventory from the proposal and runs the
+compatibility checker against that inventory and its own probes. It reports
+the declaration and behavior counts with `mode` set to `pre-freeze`. A failure
+identifies the probe or declaration that needs attention. After the freeze,
+same-major release admission uses the verified published baseline described
+above.
 
 ## Rehearse the candidate Blade contract
 
