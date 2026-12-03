@@ -107,6 +107,176 @@ it('scans models and query syntax without executing module source', function ():
     expect(array_column($report['issues'], 'rule'))->toContain('model-scope-outside-manifest');
 });
 
+it('reports a model hook declared in an inherited nested trait once', function (): void {
+    File::put($this->plugin.'/src/PageBoot.php', <<<'SOURCE'
+        <?php
+        namespace Fixture\Content;
+
+        trait PageBoot
+        {
+            protected static function boot(): void
+            {
+                parent::boot();
+            }
+        }
+        SOURCE);
+    File::put($this->plugin.'/src/PageHooks.php', <<<'SOURCE'
+        <?php
+        namespace Fixture\Content;
+
+        trait PageHooks
+        {
+            use PageBoot;
+        }
+        SOURCE);
+    File::put($this->plugin.'/src/BasePage.php', <<<'SOURCE'
+        <?php
+        namespace Fixture\Content;
+
+        use Illuminate\Database\Eloquent\Model;
+        use Kitsune\Core\Tenancy\Concerns\EnforcesScope;
+
+        abstract class BasePage extends Model
+        {
+            use EnforcesScope, PageHooks;
+        }
+        SOURCE);
+    File::put($this->plugin.'/src/Page.php', <<<'SOURCE'
+        <?php
+        namespace Fixture\Content;
+
+        use Kitsune\Core\Tenancy\Attributes\SiteScoped;
+
+        #[SiteScoped]
+        final class Page extends BasePage {}
+        SOURCE);
+
+    $result = new Process([PHP_BINARY, dirname(__DIR__, 3).'/bin/check-plugin.php', '--strict', $this->plugin]);
+    expect($result->run())->toBe(3)->and($result->getErrorOutput())->toBe('');
+    $report = json_decode($result->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+    expect($report['issues'])->toBe([])
+        ->and($report['review'])->toBe([[
+            'file' => 'src/PageBoot.php',
+            'line' => 6,
+            'rule' => 'review-model-boot-or-query',
+            'symbol' => 'boot',
+        ]]);
+});
+
+it('reads facade validation rules separately from submitted data', function (): void {
+    File::put($this->plugin.'/src/Settings.php', <<<'SOURCE'
+        <?php
+        namespace Fixture\Content;
+
+        use Illuminate\Support\Facades\Validator;
+
+        final class Settings
+        {
+            public function validate(): array
+            {
+                return Validator::validate(['label' => 'exists: support availability'], ['label' => ['required', 'string']]);
+            }
+
+            public function validateRequest(\Illuminate\Http\Request $request): array
+            {
+                return $request->validateWithBag('labels', ['label' => ['required']], ['label.required' => 'exists: support availability']);
+            }
+        }
+        SOURCE);
+
+    $result = new Process([PHP_BINARY, dirname(__DIR__, 3).'/bin/check-plugin.php', '--strict', $this->plugin]);
+    expect($result->run())->toBe(0)
+        ->and(json_decode($result->getOutput(), true, flags: JSON_THROW_ON_ERROR))->toMatchArray(['issues' => [], 'review' => []]);
+});
+
+it('checks the controller trait rule arguments separately from messages', function (): void {
+    File::put($this->plugin.'/src/LabelsController.php', <<<'SOURCE'
+        <?php
+        namespace Fixture\Content;
+
+        use Illuminate\Foundation\Validation\ValidatesRequests as ChecksRequests;
+        use Illuminate\Http\Request;
+
+        final class LabelsController
+        {
+            use ChecksRequests;
+
+            public function store(Request $request): array
+            {
+                return $this->validate($request, ['label' => ['unique:public_labels,label']], [
+                    'label.unique' => 'exists: support availability',
+                ]);
+            }
+
+            public function update(Request $request): array
+            {
+                return $this->validateWithBag('labels', $request, ['label' => ['unique:public_labels,label']], [
+                    'label.unique' => 'exists: support availability',
+                ]);
+            }
+        }
+        SOURCE);
+
+    $result = new Process([PHP_BINARY, dirname(__DIR__, 3).'/bin/check-plugin.php', '--strict', $this->plugin]);
+    expect($result->run())->toBe(1)->and($result->getErrorOutput())->toBe('');
+    $report = json_decode($result->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+    expect(array_column($report['issues'], 'rule'))->toBe(['bare-validation-rule', 'bare-validation-rule'])
+        ->and($report['review'])->toBe([]);
+});
+
+it('reports inherited controller validation for review when the signature is ambiguous', function (): void {
+    File::put($this->plugin.'/src/BaseController.php', <<<'SOURCE'
+        <?php
+        namespace Fixture\Content;
+
+        abstract class BaseController
+        {
+            use \Illuminate\Foundation\Validation\ValidatesRequests;
+        }
+        SOURCE);
+    File::put($this->plugin.'/src/LabelsController.php', <<<'SOURCE'
+        <?php
+        namespace Fixture\Content;
+
+        final class LabelsController extends BaseController
+        {
+            public function store(\Illuminate\Http\Request $request): array
+            {
+                return $this->validate($request, ['label' => ['unique:public_labels,label']]);
+            }
+        }
+        SOURCE);
+
+    $result = new Process([PHP_BINARY, dirname(__DIR__, 3).'/bin/check-plugin.php', '--strict', $this->plugin]);
+    expect($result->run())->toBe(3)->and($result->getErrorOutput())->toBe('');
+    $report = json_decode($result->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+    expect($report['issues'])->toBe([])
+        ->and(array_column($report['review'], 'rule'))->toBe(['review-ambiguous-validation-rule']);
+});
+
+it('flags a possible rule literal inside an assigned array for review', function (): void {
+    File::put($this->plugin.'/src/Settings.php', <<<'SOURCE'
+        <?php
+        namespace Fixture\Content;
+
+        final class Settings
+        {
+            public function fieldDescriptions(): array
+            {
+                $descriptions = ['availability' => ['exists: support availability']];
+
+                return $descriptions;
+            }
+        }
+        SOURCE);
+
+    $result = new Process([PHP_BINARY, dirname(__DIR__, 3).'/bin/check-plugin.php', '--strict', $this->plugin]);
+    expect($result->run())->toBe(3);
+    $report = json_decode($result->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+    expect($report['issues'])->toBe([])
+        ->and(array_column($report['review'], 'rule'))->toBe(['review-indirect-validation-rule']);
+});
+
 it('accepts a known framework service provider in strict mode', function (): void {
     File::put($this->plugin.'/src/HealthProvider.php', <<<'SOURCE'
         <?php
