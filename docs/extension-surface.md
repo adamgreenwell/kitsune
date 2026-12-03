@@ -90,10 +90,11 @@ their owning class using each property's read visibility, including properties
 declared by private constructors. It preserves
 `@internal` and labels the remaining declarations unclassified. Review inherited
 and dynamic behavior, named routes, service bindings, setting and environment
-keys, and operator commands against the actual host and package workflows. The
-survey on the current audit base found 557 named PHP declarations, 30 command
-signatures, 14 configuration paths, and 181 direct Core import occurrences of
-symbols marked internal. These counts describe the survey input.
+keys, and operator commands against the actual host and package workflows.
+The source survey of [main at `6d14c7e6`](https://github.com/adamgreenwell/kitsune/commit/6d14c7e6681d9318a06c7415bd1f30e641cf5dcb)
+found 564 named PHP declarations, 30 command signatures, and 14 configuration
+paths. Of 545 direct Core import occurrences, 181 referred to symbols marked
+internal.
 
 The operator contract covers documented commands such as `kitsune:site`,
 `kitsune:theme`, `kitsune:blueprint`, and `kitsune:module`. Keep the CLI signatures

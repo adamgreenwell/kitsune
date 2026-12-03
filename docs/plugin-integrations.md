@@ -64,12 +64,18 @@ the Resource routes disappear while the selected Blade theme still renders.
   Org isolation with a fresh query or request under each scope. Add authorization,
   write, and route tests for the extension’s own entry points.
 - For a package with a Kitsune manifest, run the source validator from a trusted
-  Kitsune development checkout. The strict check exits with status 3 when findings
-  require manual review. Evaluate them alongside actual behavior in a disposable host.
+  Kitsune development checkout.
 
   ```sh
   php bin/check-plugin.php --strict /path/to/extension
   ```
+
+  | Exit status | What to do |
+  | --- | --- |
+  | `0` | Continue to your authorization and runtime tests. |
+  | `1` | Fix the source violations listed under `issues`. |
+  | `2` | Check the package path, manifest, and development checkout. The command could not complete the scan. |
+  | `3` | Read the findings under `review` and check the flagged behavior in a disposable host. |
 
 - The validator currently requires a Kitsune manifest. Use installed-source review
   and host tests for a conventional Filament package. Confirm which files were
