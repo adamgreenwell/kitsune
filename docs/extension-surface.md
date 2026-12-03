@@ -85,15 +85,19 @@ php bin/inventory-extension-surface.php > extension-source-survey.json
 
 The survey records PHP declarations, visible members and parameter names, literal
 Artisan signatures, literal package configuration paths, and direct Core imports
-from the skeleton and first-party packages. It lists promoted properties under
+from first-party packages and the skeleton, including its migrations and seeders.
+It lists promoted properties under
 their owning class using each property's read visibility, including properties
 declared by private constructors. It preserves
 `@internal` and labels the remaining declarations unclassified. Review inherited
 and dynamic behavior, named routes, service bindings, setting and environment
-keys, and operator commands against the actual host and package workflows. The
-survey on the current audit base found 557 named PHP declarations, 30 command
-signatures, 14 configuration paths, and 181 direct Core import occurrences of
-symbols marked internal. These counts describe the survey input.
+keys, and operator commands against the actual host and package workflows.
+On [main at `6d14c7e6`](https://github.com/adamgreenwell/kitsune/commit/6d14c7e6681d9318a06c7415bd1f30e641cf5dcb),
+the expanded survey found 564 named PHP declarations, 30 command signatures,
+and 14 configuration paths. Including the skeleton database files raised the
+direct Core import count from 545 to 559 and the count of internal occurrences
+from 181 to 183. The two newly counted internal references are the API token
+schema and the media library.
 
 The operator contract covers documented commands such as `kitsune:site`,
 `kitsune:theme`, `kitsune:blueprint`, and `kitsune:module`. Keep the CLI signatures

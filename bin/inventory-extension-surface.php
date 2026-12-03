@@ -82,7 +82,13 @@ try {
     }
 
     $imports = [];
-    $hostPaths = extensionPhpPaths([$root.'/skeleton/app', $root.'/skeleton/bootstrap', $root.'/skeleton/routes', $root.'/skeleton/public']);
+    $hostPaths = extensionPhpPaths([
+        $root.'/skeleton/app',
+        $root.'/skeleton/bootstrap',
+        $root.'/skeleton/database',
+        $root.'/skeleton/public',
+        $root.'/skeleton/routes',
+    ]);
     foreach ([...$paths, ...$hostPaths] as $path) {
         $relative = substr($path, strlen($root) + 1);
         if (str_starts_with($relative, 'packages/core/')) {
