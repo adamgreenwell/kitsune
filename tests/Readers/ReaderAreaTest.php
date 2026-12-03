@@ -33,7 +33,7 @@ use Symfony\Component\HttpFoundation\Response;
 
 beforeEach(function (): void {
     $this->world = ReaderFixture::world();
-    ReaderFixture::mode($this->world['golfdom'], 'sign-in');
+    ReaderFixture::mode($this->world['publisher'], 'sign-in');
     ReaderFixture::mode($this->world['rival'], 'sign-in');
 });
 
@@ -115,8 +115,8 @@ it('marks every reader route a fallback, registered ahead of the skeleton\'s cat
     foreach ([
         '/account/downloads' => 'account/downloads',
         '/account/downloads/page/2' => 'account/downloads/page/{page}',
-        '/golfdom/account/downloads' => '{readerSite}/account/downloads',
-        '/golfdom/account/downloads/page/2' => '{readerSite}/account/downloads/page/{page}',
+        '/publisher/account/downloads' => '{readerSite}/account/downloads',
+        '/publisher/account/downloads/page/2' => '{readerSite}/account/downloads/page/{page}',
     ] as $path => $uri) {
         $route = areaRouteFor('GET', $path);
         expect($route->uri())->toBe($uri)
@@ -131,7 +131,7 @@ it('marks every reader route a fallback, registered ahead of the skeleton\'s cat
  * placeholder answers 200 (AGENTS.md §6); unconstrained, the id reaches `MediaStream::key()`, which refuses it.
  */
 it('constrains a download\'s id nowhere in the route, so a malformed one still reaches the route that refuses it', function (): void {
-    foreach (['/golfdom/account/downloads/abc' => '{readerSite}/account/downloads/{id}', '/golfdom/account/downloads/1abc/file' => '{readerSite}/account/downloads/{id}/file', '/account/downloads/-1' => 'account/downloads/{id}'] as $path => $uri) {
+    foreach (['/publisher/account/downloads/abc' => '{readerSite}/account/downloads/{id}', '/publisher/account/downloads/1abc/file' => '{readerSite}/account/downloads/{id}/file', '/account/downloads/-1' => 'account/downloads/{id}'] as $path => $uri) {
         $route = areaRouteFor('GET', $path);
 
         expect($route->uri())->toBe($uri)
@@ -141,29 +141,29 @@ it('constrains a download\'s id nowhere in the route, so a malformed one still r
 
 it('builds the site pattern from the model\'s own constants', function (): void {
     expect(ReaderRoutes::sitePattern())->toBe(Site::PREFIX_SEGMENT_PATTERN.'(?:/'.Site::PREFIX_SEGMENT_PATTERN.'){0,'.(Site::MAX_PREFIX_SEGMENTS - 1).'}')
-        ->and(areaRouteFor('GET', '/golfdom/account')->wheres)->toBe([ReaderRoutes::SITE_PARAMETER => ReaderRoutes::sitePattern()]);
+        ->and(areaRouteFor('GET', '/publisher/account')->wheres)->toBe([ReaderRoutes::SITE_PARAMETER => ReaderRoutes::sitePattern()]);
 });
 
 it('lets a panel or host route win at any depth, cached or not — an entry type may be called "account"', function (bool $compiled): void {
     Route::get('admin/{tenant}/c/{type}', static fn (): string => 'panel')->name('test.panel.index');
     Route::get('admin/{tenant}', static fn (): string => 'panel')->name('test.panel.dashboard');
 
-    expect(areaRouteFor('GET', '/admin/golfdom/c/account', $compiled)->getName())->toBe('test.panel.index')
-        ->and(areaRouteFor('GET', '/admin/golfdom', $compiled)->getName())->toBe('test.panel.dashboard')
-        ->and(areaRouteFor('GET', '/golfdom/account', $compiled)->uri())->toBe('{readerSite}/account')
-        ->and(areaRouteFor('POST', '/golfdom/account/sign-in', $compiled)->uri())->toBe('{readerSite}/account/sign-in');
+    expect(areaRouteFor('GET', '/admin/publisher/c/account', $compiled)->getName())->toBe('test.panel.index')
+        ->and(areaRouteFor('GET', '/admin/publisher', $compiled)->getName())->toBe('test.panel.dashboard')
+        ->and(areaRouteFor('GET', '/publisher/account', $compiled)->uri())->toBe('{readerSite}/account')
+        ->and(areaRouteFor('POST', '/publisher/account/sign-in', $compiled)->uri())->toBe('{readerSite}/account/sign-in');
 })->with(['uncached' => [false], 'compiled' => [true]]);
 
 it('reaches a reader page under a prefix of four segments, and not five', function (): void {
     expect(areaRouteFor('GET', '/a/b/c/d/account/sign-in')->uri())->toBe('{readerSite}/account/sign-in')
         ->and(areaRouteFor('GET', '/a/b/c/d/e/account/sign-in')->uri())->toBe('{fallbackPlaceholder}');
 
-    ReaderFixture::site($this->world['golfdom'], 'deep', 'Deep', '/news/fr/x/y');
+    ReaderFixture::site($this->world['publisher'], 'deep', 'Deep', '/news/fr/x/y');
     $this->readerGet('/news/fr/x/y/account/sign-in')->assertOk()->assertSee('<title>Sign in — Deep</title>', false);
 });
 
 it('serves a site whose prefix has two segments', function (): void {
-    ReaderFixture::site($this->world['golfdom'], 'news-fr', 'News FR', '/news/fr', 'he');
+    ReaderFixture::site($this->world['publisher'], 'news-fr', 'News FR', '/news/fr', 'he');
 
     $this->readerGet('/news/fr/account/sign-in')->assertOk()->assertSee('<html lang="he" dir="rtl">', false);
 });
@@ -171,26 +171,26 @@ it('serves a site whose prefix has two segments', function (): void {
 // ---- Fail closed ----------------------------------------------------------------------------------------------------
 
 it('serves every page of a site whose accounts are switched on', function (): void {
-    $this->readerGet('/golfdom/account')->assertStatus(303)->assertHeader('Location', '/golfdom/account/sign-in');
-    $this->readerGet('/golfdom/account/sign-in')->assertOk();
-    $this->readerPost('/golfdom/account/sign-in', ['email' => 'nobody@kitsune.test', 'password' => 'not-the-password-at-all'])->assertStatus(422);
-    $this->readerPost('/golfdom/account/sign-out')->assertStatus(303)->assertHeader('Location', '/golfdom/account/sign-in');
+    $this->readerGet('/publisher/account')->assertStatus(303)->assertHeader('Location', '/publisher/account/sign-in');
+    $this->readerGet('/publisher/account/sign-in')->assertOk();
+    $this->readerPost('/publisher/account/sign-in', ['email' => 'nobody@kitsune.test', 'password' => 'not-the-password-at-all'])->assertStatus(422);
+    $this->readerPost('/publisher/account/sign-out')->assertStatus(303)->assertHeader('Location', '/publisher/account/sign-in');
 });
 
 it('serves sign-up only where accounts are open, and recovery wherever a reader can sign in', function (): void {
     // `sign-in`: no one may create an account, and a reader who has one may still recover it.
-    $this->readerGet('/golfdom/account/register')->assertNotFound();
-    $this->readerPost('/golfdom/account/register', ['email' => 'nobody@kitsune.test'])->assertNotFound();
-    $this->readerGet('/golfdom/account/register/complete')->assertNotFound();
-    $this->readerPost('/golfdom/account/register/complete', ['password' => 'x'])->assertNotFound();
-    $this->readerGet('/golfdom/account/recover')->assertOk();
-    $this->readerGet('/golfdom/account/reset')->assertStatus(410);
+    $this->readerGet('/publisher/account/register')->assertNotFound();
+    $this->readerPost('/publisher/account/register', ['email' => 'nobody@kitsune.test'])->assertNotFound();
+    $this->readerGet('/publisher/account/register/complete')->assertNotFound();
+    $this->readerPost('/publisher/account/register/complete', ['password' => 'x'])->assertNotFound();
+    $this->readerGet('/publisher/account/recover')->assertOk();
+    $this->readerGet('/publisher/account/reset')->assertStatus(410);
 
-    ReaderFixture::mode($this->world['golfdom'], 'open');
+    ReaderFixture::mode($this->world['publisher'], 'open');
 
-    $this->readerGet('/golfdom/account/register')->assertOk();
-    $this->readerGet('/golfdom/account/register/complete')->assertStatus(410);
-    $this->readerGet('/golfdom/account/recover')->assertOk();
+    $this->readerGet('/publisher/account/register')->assertOk();
+    $this->readerGet('/publisher/account/register/complete')->assertStatus(410);
+    $this->readerGet('/publisher/account/recover')->assertOk();
 });
 
 it('answers a stranger\'s path that resolves no site with 404', function (): void {
@@ -199,22 +199,22 @@ it('answers a stranger\'s path that resolves no site with 404', function (): voi
 });
 
 it('answers 404 everywhere while accounts are off — the default', function (): void {
-    ReaderFixture::mode($this->world['golfdom'], 'off');
-    areaAnswers($this, '/golfdom', 404);
+    ReaderFixture::mode($this->world['publisher'], 'off');
+    areaAnswers($this, '/publisher', 404);
 
     // And with no mode stored anywhere: the platform default.
-    $this->world['golfdom']->settings = null;
-    $this->world['golfdom']->save();
+    $this->world['publisher']->settings = null;
+    $this->world['publisher']->save();
     ReaderFixture::forget();
-    areaAnswers($this, '/golfdom', 404);
+    areaAnswers($this, '/publisher', 404);
 });
 
 it('reads a mode nothing could have stored as off', function (string $stored): void {
     // Below Eloquent, as only a hand-written query could: `SettingsGuard` refuses it on every save.
-    DB::table('orgs')->where('id', $this->world['golfdom']->getKey())->update(['settings' => json_encode(['reader_accounts' => json_decode($stored)])]);
+    DB::table('orgs')->where('id', $this->world['publisher']->getKey())->update(['settings' => json_encode(['reader_accounts' => json_decode($stored)])]);
     ReaderFixture::forget();
 
-    areaAnswers($this, '/golfdom', 404);
+    areaAnswers($this, '/publisher', 404);
 })->with([
     'a word it is not' => ['"yes"'],
     'upper case' => ['"OPEN"'],
@@ -223,86 +223,86 @@ it('reads a mode nothing could have stored as off', function (string $stored): v
 ]);
 
 it('decides per site: a site switched off under an org that is on answers 404, and its sibling does not', function (): void {
-    ReaderFixture::mode($this->world['sites']['golfdom-fr'], 'off');
+    ReaderFixture::mode($this->world['sites']['publisher-fr'], 'off');
 
-    $this->readerGet('/golfdom-fr/account/sign-in')->assertNotFound();
-    $this->readerGet('/golfdom/account/sign-in')->assertOk();
+    $this->readerGet('/publisher-fr/account/sign-in')->assertNotFound();
+    $this->readerGet('/publisher/account/sign-in')->assertOk();
 
-    ReaderFixture::mode($this->world['golfdom'], 'off');
-    ReaderFixture::mode($this->world['sites']['golfdom-fr'], 'open');
+    ReaderFixture::mode($this->world['publisher'], 'off');
+    ReaderFixture::mode($this->world['sites']['publisher-fr'], 'open');
 
-    $this->readerGet('/golfdom-fr/account/sign-in')->assertOk();
-    $this->readerGet('/golfdom/account/sign-in')->assertNotFound();
+    $this->readerGet('/publisher-fr/account/sign-in')->assertOk();
+    $this->readerGet('/publisher/account/sign-in')->assertNotFound();
 });
 
 it('answers 404 while no reader guard is declared', function (): void {
     config(['kitsune.readers.guard' => null]);
 
-    areaAnswers($this, '/golfdom', 404);
+    areaAnswers($this, '/publisher', 404);
 });
 
 it('answers 404 while the guard\'s model does not implement ReaderAccount', function (): void {
     config(['auth.providers.readers.model' => TestReader::class]);
 
-    areaAnswers($this, '/golfdom', 404);
+    areaAnswers($this, '/publisher', 404);
 });
 
 it('answers 404 while the guard is not a session guard', function (): void {
     config(['auth.guards.readers.driver' => 'token']);
 
-    areaAnswers($this, '/golfdom', 404);
+    areaAnswers($this, '/publisher', 404);
 });
 
 it('answers 404 while the guard is a panel\'s', function (): void {
-    PanelTenancy::enter($this->world['sites']['golfdom'])->authGuard('readers');
+    PanelTenancy::enter($this->world['sites']['publisher'])->authGuard('readers');
 
-    areaAnswers($this, '/golfdom', 404);
+    areaAnswers($this, '/publisher', 404);
 });
 
 it('answers 404 for a path whose first segment is a panel\'s, even when a site claims that prefix', function (): void {
     // The skeleton's panel is at `/admin`; this fixture's has no path until it is given one.
-    PanelTenancy::enter($this->world['sites']['golfdom'])->path('admin');
-    ReaderFixture::site($this->world['golfdom'], 'admin-site', 'Admin Site', '/admin');
+    PanelTenancy::enter($this->world['sites']['publisher'])->path('admin');
+    ReaderFixture::site($this->world['publisher'], 'admin-site', 'Admin Site', '/admin');
 
     areaAnswers($this, '/admin', 404);
     areaAnswers($this, '/ADMIN', 404);
 });
 
 it('answers 404 inside a panel whose path has two segments', function (): void {
-    PanelTenancy::enter($this->world['sites']['golfdom'])->path('cp/admin');
-    ReaderFixture::site($this->world['golfdom'], 'cp-site', 'CP Site', '/cp/admin');
+    PanelTenancy::enter($this->world['sites']['publisher'])->path('cp/admin');
+    ReaderFixture::site($this->world['publisher'], 'cp-site', 'CP Site', '/cp/admin');
 
     areaAnswers($this, '/cp/admin', 404);
-    $this->readerGet('/golfdom/account/sign-in')->assertOk();
+    $this->readerGet('/publisher/account/sign-in')->assertOk();
 });
 
 it('answers 404 inside a panel on its own domains only', function (): void {
-    PanelTenancy::enter($this->world['sites']['golfdom'])->path('admin')->domain('admin.example.test');
-    ReaderFixture::site($this->world['golfdom'], 'admin-site', 'Admin Site', '/admin');
+    PanelTenancy::enter($this->world['sites']['publisher'])->path('admin')->domain('admin.example.test');
+    ReaderFixture::site($this->world['publisher'], 'admin-site', 'Admin Site', '/admin');
 
     $this->readerGet('/admin/account/sign-in')->assertOk()->assertSee('<title>Sign in — Admin Site</title>', false);
     $this->readerGet('https://admin.example.test/admin/account/sign-in')->assertNotFound();
 });
 
 it('answers 404 everywhere a panel at the root owns, and nowhere else', function (): void {
-    $panel = PanelTenancy::enter($this->world['sites']['golfdom']);
+    $panel = PanelTenancy::enter($this->world['sites']['publisher']);
 
     // At the root, with no domain: the whole host is the panel's.
-    areaAnswers($this, '/golfdom', 404);
+    areaAnswers($this, '/publisher', 404);
 
     // At the root of another host only.
     $panel->domain('admin.example.test');
-    $this->readerGet('/golfdom/account/sign-in')->assertOk();
-    $this->readerGet('https://admin.example.test/golfdom/account/sign-in')->assertNotFound();
+    $this->readerGet('/publisher/account/sign-in')->assertOk();
+    $this->readerGet('https://admin.example.test/publisher/account/sign-in')->assertNotFound();
 });
 
 it('answers a page once per site: a deeper path under a site\'s prefix is not that site\'s', function (): void {
-    areaAnswers($this, '/golfdom/x', 404);
-    areaAnswers($this, '/golfdom/golfdom', 404);
+    areaAnswers($this, '/publisher/x', 404);
+    areaAnswers($this, '/publisher/publisher', 404);
 });
 
 it('matches the prefix whatever its case', function (): void {
-    $this->readerGet('/GOLFDOM/account/sign-in')->assertOk()->assertSee('<title>Sign in — Golfdom</title>', false);
+    $this->readerGet('/PUBLISHER/account/sign-in')->assertOk()->assertSee('<title>Sign in — Publisher</title>', false);
 });
 
 it('serves a site with a host on that host only', function (): void {
@@ -311,21 +311,21 @@ it('serves a site with a host on that host only', function (): void {
 });
 
 it('answers with headers for a page that holds a password form', function (): void {
-    ReaderFixture::mode($this->world['golfdom'], 'open');
+    ReaderFixture::mode($this->world['publisher'], 'open');
 
     foreach ([
-        $this->readerGet('/golfdom/account/sign-in'),
-        $this->readerGet('/golfdom/account'),
-        $this->readerGet('/golfdom/account/register'),
-        $this->readerPost('/golfdom/account/register', ['email' => 'nobody@kitsune.test']),
-        $this->readerGet('/golfdom/account/register/complete?token='.str_repeat('a', 43)),
-        $this->readerGet('/golfdom/account/register/complete'),
-        $this->readerGet('/golfdom/account/recover'),
-        $this->readerPost('/golfdom/account/recover', ['email' => 'nobody@kitsune.test']),
-        $this->readerGet('/golfdom/account/reset?token='.str_repeat('a', 43)),
-        $this->readerPost('/golfdom/account/reset', ['password' => 'x']),
-        $this->readerPost('/golfdom/account/sign-in', ['email' => 'nobody@kitsune.test', 'password' => 'not-the-password-at-all']),
-        $this->readerPost('/golfdom/account/sign-in', [], token: false),
+        $this->readerGet('/publisher/account/sign-in'),
+        $this->readerGet('/publisher/account'),
+        $this->readerGet('/publisher/account/register'),
+        $this->readerPost('/publisher/account/register', ['email' => 'nobody@kitsune.test']),
+        $this->readerGet('/publisher/account/register/complete?token='.str_repeat('a', 43)),
+        $this->readerGet('/publisher/account/register/complete'),
+        $this->readerGet('/publisher/account/recover'),
+        $this->readerPost('/publisher/account/recover', ['email' => 'nobody@kitsune.test']),
+        $this->readerGet('/publisher/account/reset?token='.str_repeat('a', 43)),
+        $this->readerPost('/publisher/account/reset', ['password' => 'x']),
+        $this->readerPost('/publisher/account/sign-in', ['email' => 'nobody@kitsune.test', 'password' => 'not-the-password-at-all']),
+        $this->readerPost('/publisher/account/sign-in', [], token: false),
     ] as $response) {
         foreach (ReaderArea::HEADERS as $name => $value) {
             $response->assertHeader($name, $value);
@@ -356,13 +356,13 @@ it('sends a file\'s headers only from the download route, and only with the file
     Route::get('{readerSite}/account/probe-page', $page)->middleware([...$area, ReaderArea::class.':download']);
     Route::get('{readerSite}/account/probe-elsewhere', $file)->middleware([...$area, ReaderArea::class]);
 
-    $served = $this->readerGet('/golfdom/account/probe-file')->assertOk();
+    $served = $this->readerGet('/publisher/account/probe-file')->assertOk();
 
     foreach (ReaderArea::FILE_HEADERS as $name => $value) {
         $served->assertHeader($name, $value);
     }
 
-    foreach (['/golfdom/account/probe-page', '/golfdom/account/probe-elsewhere'] as $path) {
+    foreach (['/publisher/account/probe-page', '/publisher/account/probe-elsewhere'] as $path) {
         $response = $this->readerGet($path)->assertOk();
 
         foreach (ReaderArea::HEADERS as $name => $value) {
@@ -373,8 +373,8 @@ it('sends a file\'s headers only from the download route, and only with the file
     }
 
     // Served wherever a reader can sign in, and nowhere else: `download` is `sign-in`'s mode.
-    ReaderFixture::mode($this->world['golfdom'], 'off');
-    $this->readerGet('/golfdom/account/probe-file')->assertNotFound();
+    ReaderFixture::mode($this->world['publisher'], 'off');
+    $this->readerGet('/publisher/account/probe-file')->assertNotFound();
 
     expect(ReaderArea::FILE_HEADERS)->toBe([
         'Cache-Control' => 'no-store, private',

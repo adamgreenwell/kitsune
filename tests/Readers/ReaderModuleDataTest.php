@@ -89,7 +89,7 @@ function readerPrivacyReceipt(): array
 
 beforeEach(function (): void {
     $this->world = ReaderFixture::world();
-    $this->org = $this->world['golfdom'];
+    $this->org = $this->world['publisher'];
     $this->reader = ReaderFixture::reader($this->org, 'private-reader@example.test');
     app(Context::class)->setOrg($this->org);
     FixtureModuleServiceProvider::$calls = [];
@@ -182,7 +182,7 @@ it('erases only this org\'s module records before deleting the account, includin
 })->with(['account retained' => [false], 'host deleted account' => [true]]);
 
 it('rolls back grants, module records and account erasure when the module fails after deleting its rows', function (): void {
-    EntitlementFixture::plant($this->world['sites']['golfdom'], (string) $this->reader->getKey(), 'course.private');
+    EntitlementFixture::plant($this->world['sites']['publisher'], (string) $this->reader->getKey(), 'course.private');
     $before = DB::table('fixture_module_seeds')->orderBy('id')->get()->all();
     $this->store->failErase = true;
 
@@ -194,7 +194,7 @@ it('rolls back grants, module records and account erasure when the module fails 
 
 it('refuses changed installed custody from a host deleted observer without constructing stores again', function (string $change): void {
     $key = (string) $this->reader->getKey();
-    EntitlementFixture::plant($this->world['sites']['golfdom'], $key, 'course.private');
+    EntitlementFixture::plant($this->world['sites']['publisher'], $key, 'course.private');
     $receipts = DB::table('modules')->orderBy('handle')->get()->all();
     $records = DB::table('fixture_module_seeds')->orderBy('id')->get()->all();
     $events = Reader::getEventDispatcher();
@@ -239,7 +239,7 @@ it('keeps the original Org when the host account deletion callback changes ambie
 
 it('refuses success when a host silently cancels account deletion after module erasure', function (): void {
     $key = (string) $this->reader->getKey();
-    EntitlementFixture::plant($this->world['sites']['golfdom'], $key, 'course.private');
+    EntitlementFixture::plant($this->world['sites']['publisher'], $key, 'course.private');
     $events = Reader::getEventDispatcher();
     Reader::setEventDispatcher(clone $events);
     Reader::deleting(static fn (): bool => false);
@@ -274,7 +274,7 @@ it('refuses account resurrection under the captured primary key even when its Or
 
 it('refuses an actually erased grant or link transplanted under its captured key after account deletion', function (string $kind, bool $foreign): void {
     $key = (string) $this->reader->getKey();
-    $site = $this->world['sites']['golfdom'];
+    $site = $this->world['sites']['publisher'];
     app(Context::class)->setSite($site);
     EntitlementFixture::plant($site, $key, 'course.private');
     app(ReaderTokens::class)->mint(ReaderTokens::RECOVER, $key);
@@ -337,7 +337,7 @@ it('maps a module database failure without personal bindings or a chained error 
             ->and($failure->getMessage())->not->toContain('private reader payload', 'private-reader@example.test', 'select private');
     }
 
-    $status = Artisan::call('kitsune:readers', ['action' => 'export', '--org' => 'golfdom', '--reader' => (string) $this->reader->getKey()]);
+    $status = Artisan::call('kitsune:readers', ['action' => 'export', '--org' => 'publisher', '--reader' => (string) $this->reader->getKey()]);
 
     expect($status)->toBe(1)->and(Artisan::output())->toContain('module data could not be exported')
         ->and(Artisan::output())->not->toContain('private reader payload', 'private-reader@example.test', 'select private', '"account"');

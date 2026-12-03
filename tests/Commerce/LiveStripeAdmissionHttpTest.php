@@ -30,7 +30,7 @@ use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 beforeEach(function (): void {
     Fx::boot();
     $this->world = ReaderFixture::world();
-    $this->site = $this->world['sites']['golfdom'];
+    $this->site = $this->world['sites']['publisher'];
     app(Context::class)->setSite($this->site);
     $this->owner = Fx::member();
     Module::create(['handle' => 'kitsune/commerce', 'version' => ModuleDiscovery::version('kitsune/commerce'), 'is_enabled' => true, 'installed_at' => now()]);
@@ -52,7 +52,7 @@ function liveAdmissionHttp(array $body = [], array $query = [], bool $token = tr
 {
     $session = app('session.store');
     $session->regenerateToken();
-    $request = Request::create('https://localhost/admin/golfdom/storefront/orders/live-admission?'.http_build_query($query), 'POST',
+    $request = Request::create('https://localhost/admin/publisher/storefront/orders/live-admission?'.http_build_query($query), 'POST',
         ($token ? ['_token' => $session->token()] : []) + ['action' => 'revoke', 'version' => '', 'current_password' => Fx::PASSWORD] + $body,
         [], [], $json ? ['CONTENT_TYPE' => 'application/json'] : []);
     // Test overrides must actually replace defaults.

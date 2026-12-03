@@ -54,19 +54,10 @@ const PNG = [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0,
 
 const bytesOf = (text) => Array.from(Buffer.from(text, 'utf8'));
 
-/**
- * A signed upload URL, minted as any signed-in page can mint one: by asking a component that uses `WithFileUploads`
- * to start an upload. Filament's topbar does, on every panel page, and is not Kitsune's to restrict.
- */
-async function mintUploadUrl(page) {
-    await page.waitForFunction(() => window.Livewire && window.Livewire.all().length > 0);
-
-    return page.evaluate(() => new Promise((resolve, reject) => {
-        const topbar = window.Livewire.all().find((component) => component.name === 'Filament\\Livewire\\Topbar');
-        topbar.$wire.$on('upload:generatedSignedUrl', ({ url }) => resolve(url));
-        setTimeout(() => reject(new Error('no signed upload URL was minted')), 10_000);
-        topbar.$wire.call('_startUpload', 'probe', [{ name: 'photo.png', size: 67, type: 'image/png' }], false);
-    }));
+/** Prepare the locally signed route in the disposable app, independent of the browser's role. */
+function signedUploadPath() {
+    const url = new URL(tinker('echo app(Livewire\\Features\\SupportFileUploads\\GenerateSignedUploadUrl::class)->forLocal();'), 'http://localhost');
+    return url.pathname + url.search;
 }
 
 /** POST files to the endpoint from this page, with its session and CSRF token, as Livewire's own client does. */
@@ -118,13 +109,15 @@ test.describe('who may stage a file', () => {
      * reader — who may view and edit articles and upload nothing — is refused before a byte is written.
      */
     test('refuses a signed-in user who may not upload media, and stages for one who may', async ({ page, browser }) => {
+        await page.goto('/admin/publisher');
+        const url = signedUploadPath();
         const readerContext = await browser.newContext({ storageState: READER_STATE });
         const reader = await readerContext.newPage();
 
         try {
-            await reader.goto('/admin/golfdom');
+            await reader.goto('/admin/publisher');
             const before = intake();
-            const refused = await stage(reader, await mintUploadUrl(reader), [png]);
+            const refused = await stage(reader, url, [png]);
 
             expect(refused.status).toBe(403);
             expect(refused.body?.message).toBe(gateRefusal);
@@ -133,20 +126,19 @@ test.describe('who may stage a file', () => {
             await readerContext.close();
         }
 
-        // The control: the owner, the same file, the same kind of URL — staged, sidecar and all.
-        await page.goto('/admin/golfdom');
+        // The owner can stage the same file with the same URL.
         const before = intake();
-        const staged = await stage(page, await mintUploadUrl(page), [png]);
+        const staged = await stage(page, url, [png]);
 
         expect(staged.status).toBe(200);
         expect(staged.body?.paths).toHaveLength(1);
         expect(intake().length).toBe(before.length + 2);
     });
 
-    /** With a still-valid URL the owner minted, and a real session and CSRF token of its own — so not a 419. */
+    /** The guest has a valid upload URL and its own session and CSRF token. */
     test('refuses anyone not signed in, whatever URL they hold', async ({ page, browser }) => {
-        await page.goto('/admin/golfdom');
-        const url = await mintUploadUrl(page);
+        await page.goto('/admin/publisher');
+        const url = signedUploadPath();
 
         const guestContext = await browser.newContext({ storageState: undefined });
         const guest = await guestContext.newPage();
@@ -173,7 +165,7 @@ test.describe('what may be staged', () => {
      * the file or the sidecar that would hold its name.
      */
     test('refuses what MediaIntake refuses before anything is staged, and stages what it accepts', async ({ page }) => {
-        await page.goto('/admin/golfdom');
+        await page.goto('/admin/publisher');
 
         const refusals = [
             [{ bytes: bytesOf('<?php echo 1;'), name: 'evil.php', type: 'image/png' }, 'Refusing [evil.php]: [php] is not an accepted file type.'],
@@ -182,7 +174,7 @@ test.describe('what may be staged', () => {
 
         for (const [file, words] of refusals) {
             const before = intake();
-            const refused = await stage(page, await mintUploadUrl(page), [file]);
+            const refused = await stage(page, signedUploadPath(), [file]);
 
             expect(refused.status, file.name).toBe(422);
             expect(refused.body?.errors?.['files.0']?.[0], file.name).toContain(words);
@@ -190,7 +182,7 @@ test.describe('what may be staged', () => {
         }
 
         const before = intake();
-        expect((await stage(page, await mintUploadUrl(page), [png])).status).toBe(200);
+        expect((await stage(page, signedUploadPath(), [png])).status).toBe(200);
         expect(intake().length).toBe(before.length + 2);
     });
 
@@ -223,12 +215,12 @@ test.describe('what may be staged', () => {
         write(['fresh-e2e.png', 'fresh-e2e.png.json'], anHourAgo);
 
         try {
-            await page.goto('/admin/golfdom');
+            await page.goto('/admin/publisher');
 
             let survived = false;
 
             for (let attempt = 0; attempt < 3 && ! survived; attempt++) {
-                const url = await mintUploadUrl(page);
+                const url = signedUploadPath();
                 write(['stale-e2e.png', 'stale-e2e.png.json'], dayAndAnHourAgo);
 
                 const refused = await stage(page, url, [{ bytes: bytesOf('<?php echo 1;'), name: 'evil.php', type: 'image/png' }]);
@@ -239,7 +231,7 @@ test.describe('what may be staged', () => {
 
             expect(survived, 'a refused upload removed the stale file on three tries running').toBe(true);
 
-            expect((await stage(page, await mintUploadUrl(page), [png])).status).toBe(200);
+            expect((await stage(page, signedUploadPath(), [png])).status).toBe(200);
 
             expect(intake()).not.toContain(path.join('livewire-tmp', 'stale-e2e.png'));
             expect(intake()).not.toContain(path.join('livewire-tmp', 'stale-e2e.png.json'));
@@ -276,32 +268,30 @@ const probeUpload = ['probe', [{ name: 'photo.png', size: 67, type: 'image/png' 
 
 test.describe('where an upload may start', () => {
     /*
-     * ⚠️ EVERY KITSUNE COMPONENT ON EVERY KITSUNE PAGE, AND FILAMENT'S TOPBAR AS THE CONTROL. The restriction refuses an
-     * upload to any property that is not a schema upload field — the only one a Kitsune page holds is the media list's
-     * Upload modal, and only while it is mounted, so `probe` is never one; the topbar is not Kitsune's, still mints, and
-     * shows that the refusal is the restriction's rather than the endpoint's.
+     * The probe is outside the upload schema on each page, including Filament's topbar. The media-upload spec
+     * exercises the real file field in the media list's Upload modal.
      */
     test('refuses an upload to anything but a schema upload field, on each of Kitsune\'s pages', async ({ page }) => {
         const ids = JSON.parse(tinker(
-            "$site = DB::table('sites')->where('slug', 'golfdom')->first(['id', 'org_id']);"
+            "$site = DB::table('sites')->where('slug', 'publisher')->first(['id', 'org_id']);"
             + " echo json_encode(['type' => DB::table('entry_types')->where('org_id', $site->org_id)->orderBy('id')->value('id'),"
             + " 'role' => DB::table('roles')->where('org_id', $site->org_id)->orderBy('id')->value('id'),"
             + " 'article' => DB::table('entries')->where('site_id', $site->id)->where('type_handle', 'article')->whereNull('deleted_at')->orderBy('id')->value('id')]);",
         ));
 
         const pages = [
-            '/admin/golfdom',
-            '/admin/golfdom/c/article',
-            '/admin/golfdom/c/article/create',
-            `/admin/golfdom/c/article/${ids.article}`,
-            `/admin/golfdom/c/article/${ids.article}/edit`,
-            `/admin/golfdom/c/article/${ids.article}/related`,
-            '/admin/golfdom/entry-types',
-            '/admin/golfdom/entry-types/create',
-            `/admin/golfdom/entry-types/${ids.type}/edit`,
-            '/admin/golfdom/roles',
-            '/admin/golfdom/roles/create',
-            `/admin/golfdom/roles/${ids.role}/edit`,
+            '/admin/publisher',
+            '/admin/publisher/c/article',
+            '/admin/publisher/c/article/create',
+            `/admin/publisher/c/article/${ids.article}`,
+            `/admin/publisher/c/article/${ids.article}/edit`,
+            `/admin/publisher/c/article/${ids.article}/related`,
+            '/admin/publisher/entry-types',
+            '/admin/publisher/entry-types/create',
+            `/admin/publisher/entry-types/${ids.type}/edit`,
+            '/admin/publisher/roles',
+            '/admin/publisher/roles/create',
+            `/admin/publisher/roles/${ids.role}/edit`,
         ];
 
         const seen = new Set();
@@ -320,7 +310,7 @@ test.describe('where an upload may start', () => {
 
             await page.goto(url);
             await page.waitForFunction(() => window.Livewire && window.Livewire.all().length > 0);
-            expect(await statusOfCall(page, 'Filament\\Livewire\\Topbar', '_startUpload', probeUpload), `the topbar at ${url}`).toBe(200);
+            expect(await statusOfCall(page, 'Filament\\Livewire\\Topbar', '_startUpload', probeUpload), `the topbar at ${url}`).toBe(403);
         }
 
         // Every Livewire class Kitsune ships was reached by one of these pages.
@@ -351,12 +341,12 @@ test.describe('where an upload may start', () => {
      */
     test('offers no attachment in rich text, and its attach action is no way in', async ({ page }) => {
         const { article } = JSON.parse(tinker(
-            "echo json_encode(['article' => DB::table('entries')->where('site_id', DB::table('sites')->where('slug', 'golfdom')->value('id'))"
+            "echo json_encode(['article' => DB::table('entries')->where('site_id', DB::table('sites')->where('slug', 'publisher')->value('id'))"
             + "->where('type_handle', 'article')->whereNull('deleted_at')->orderBy('id')->value('id')]);",
         ));
         const editPage = 'Kitsune\\Core\\Filament\\Resources\\Entries\\Pages\\EditEntry';
 
-        await page.goto(`/admin/golfdom/c/article/${article}/edit`);
+        await page.goto(`/admin/publisher/c/article/${article}/edit`);
         const editor = page.locator('.fi-fo-rich-editor').first();
 
         // The toolbar is there — the control — and attaching is not.

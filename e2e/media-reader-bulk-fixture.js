@@ -13,7 +13,7 @@ const tinker = (code) => execFileSync('php', ['artisan', 'tinker', '--execute', 
 function seed(count, mixed = false) {
     const slug = `bulk-offer-${randomUUID().slice(0, 8)}`;
     const code = [
-        "$g=Kitsune\\Core\\Models\\Site::withoutScopeBecause('browser fixture',fn($q)=>$q->where('slug','golfdom')->firstOrFail());",
+        "$g=Kitsune\\Core\\Models\\Site::withoutScopeBecause('browser fixture',fn($q)=>$q->where('slug','publisher')->firstOrFail());",
         '$c=app(Kitsune\\Core\\Tenancy\\Context::class);$c->forget()->setOrg(Kitsune\\Core\\Models\\Org::query()->findOrFail($g->org_id));',
         "$type=Kitsune\\Core\\Models\\EntryType::query()->whereNull('org_id')->where('handle','image')->firstOrFail();",
         `$slug=${literal(slug)};$sites=[];$entries=[];`,

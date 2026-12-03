@@ -1,0 +1,97 @@
+diff --git a/packages/forms/resources/js/components/markdown-editor/EasyMDE.js b/packages/forms/resources/js/components/markdown-editor/EasyMDE.js
+index 6338fe766cbbf9bf274311dad340d73b076eadec..ac00905aba86fc6048edcab5d6445f62b9605485 100644
+--- a/packages/forms/resources/js/components/markdown-editor/EasyMDE.js
++++ b/packages/forms/resources/js/components/markdown-editor/EasyMDE.js
+@@ -1478,0 +1479,79 @@ function _toggleLink(editor, type, startEnd, url) {
++function strikeDelimiters(cm, cursor) {
++    var mode = cm.getMode()
++    var isStruck = (state) => {
++        var current = { mode, state }
++        // GFM overlays Markdown, which can in turn delegate to an HTML mode.
++        while (current.mode.name !== 'markdown' && current.mode.innerMode) {
++            var inner = current.mode.innerMode(current.state)
++            if (!inner || inner.mode === current.mode) break
++            current = inner
++        }
++        return current.mode.name === 'markdown' && current.state.strikethrough === true
++    }
++
++    // Only look back through lines whose Markdown state carries a strike.
++    var line = cursor.line
++    while (line > cm.firstLine() && isStruck(cm.getStateAfter(line - 1, true))) {
++        line--
++    }
++
++    var open
++    var struck = false
++    for (; line <= cm.lastLine(); line++) {
++        var text = cm.getLine(line)
++        for (var token of cm.getLineTokens(line, true)) {
++            var nextStruck = isStruck(token.state)
++            if (nextStruck === struck) continue
++            struck = nextStruck
++
++            // Overlay modes may split a Markdown delimiter into several tokens.
++            // Its first token carries the underlying Markdown state change.
++            var match = /^~~+/.exec(text.slice(token.start))
++            var from = CodeMirror.Pos(line, token.start)
++            var marker = match && {
++                from,
++                to: CodeMirror.Pos(line, token.start + match[0].length),
++            }
++            if (struck) {
++                open = marker
++            } else {
++                if (open && marker &&
++                    CodeMirror.cmpPos(open.from, cursor) <= 0 &&
++                    CodeMirror.cmpPos(cursor, marker.to) <= 0) {
++                    // Removing the later delimiter first keeps the opener's coordinates valid.
++                    return [marker, open]
++                }
++                open = undefined
++            }
++        }
++
++        if (line >= cursor.line && (!open || !isStruck(cm.getStateAfter(line, true)))) break
++    }
++    return []
++}
++
++function removeStrike(cm, cursor) {
++    var delimiters = strikeDelimiters(cm, cursor)
++    if (!delimiters.length) return
++
++    var mapPoint = (point) => {
++        var ch = point.ch
++        for (var { from, to } of delimiters) {
++            if (point.line === from.line) {
++                ch -= Math.max(0, Math.min(to.ch, point.ch) - from.ch)
++            }
++        }
++        return CodeMirror.Pos(point.line, ch, point.sticky)
++    }
++    var anchor = mapPoint(cm.getCursor('anchor'))
++    var head = mapPoint(cm.getCursor('head'))
++
++    cm.operation(() => {
++        for (var { from, to } of delimiters) {
++            cm.replaceRange('', from, to)
++        }
++        cm.setSelection(anchor, head)
++    })
++    cm.focus()
++}
++
+@@ -1498,0 +1578,5 @@ function _toggleBlock(editor, type, start_chars, end_chars) {
++        if (type == 'strikethrough') {
++            removeStrike(cm, startPoint)
++            return
++        }
++
+@@ -1508,3 +1591,0 @@ function _toggleBlock(editor, type, start_chars, end_chars) {
+-        } else if (type == 'strikethrough') {
+-            start = start.replace(/(\*\*|~~)(?![\s\S]*(\*\*|~~))/, '')
+-            end = end.replace(/(\*\*|~~)/, '')
+@@ -1524 +1605 @@ function _toggleBlock(editor, type, start_chars, end_chars) {
+-        if (type == 'bold' || type == 'strikethrough') {
++        if (type == 'bold') {

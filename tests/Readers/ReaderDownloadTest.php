@@ -61,7 +61,7 @@ const DL_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQ
 
 const DL_PDF = "%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n";
 
-/** The name the signed-in reader holds at Golfdom, which most files here are offered for. */
+/** The name the signed-in reader holds at Publisher, which most files here are offered for. */
 const DL_HELD = 'course.annual';
 
 beforeEach(function (): void {
@@ -79,7 +79,7 @@ beforeEach(function (): void {
     Storage::set(MediaDisks::PRIVATE, new LocalFilesystemAdapter(new Filesystem($this->disk), $this->disk, ['driver' => 'local', 'root' => $root]));
 
     $this->world = ReaderFixture::world();
-    ReaderFixture::mode($this->world['golfdom'], 'sign-in');
+    ReaderFixture::mode($this->world['publisher'], 'sign-in');
     ReaderFixture::mode($this->world['rival'], 'sign-in');
     $this->sites = $this->world['sites'];
 
@@ -87,17 +87,17 @@ beforeEach(function (): void {
     $this->types = [];
     $this->owners = [];
 
-    foreach (['golfdom' => $this->world['golfdom'], 'rival' => $this->world['rival']] as $slug => $org) {
+    foreach (['publisher' => $this->world['publisher'], 'rival' => $this->world['rival']] as $slug => $org) {
         $context->forget()->setOrg($org);
         $this->types[$slug] = EntryType::create(['org_id' => $org->getKey(), 'handle' => 'document', 'name' => 'Document', 'plural_name' => 'Documents', 'is_media' => true]);
         $this->owners[$slug] = CredentialFixture::member(owner: true, email: "owner@{$slug}.test");
     }
 
-    $context->forget()->setOrg($this->world['golfdom']);
-    $this->types['report'] = EntryType::create(['org_id' => $this->world['golfdom']->getKey(), 'handle' => 'report', 'name' => 'Report', 'plural_name' => 'Reports', 'is_media' => true]);
-    $this->types['article'] = EntryType::create(['org_id' => $this->world['golfdom']->getKey(), 'handle' => 'article', 'name' => 'Article', 'plural_name' => 'Articles']);
+    $context->forget()->setOrg($this->world['publisher']);
+    $this->types['report'] = EntryType::create(['org_id' => $this->world['publisher']->getKey(), 'handle' => 'report', 'name' => 'Report', 'plural_name' => 'Reports', 'is_media' => true]);
+    $this->types['article'] = EntryType::create(['org_id' => $this->world['publisher']->getKey(), 'handle' => 'article', 'name' => 'Article', 'plural_name' => 'Articles']);
 
-    $this->reader = ReaderFixture::reader($this->world['golfdom'], 'subscriber@kitsune.test');
+    $this->reader = ReaderFixture::reader($this->world['publisher'], 'subscriber@kitsune.test');
     $this->key = (string) $this->reader->getKey();
 
     ReaderFixture::forget();
@@ -127,7 +127,7 @@ function dlStore(string $site, string $title = 'Annual report 2026', string $kin
     try {
         app(Context::class)->forget()->setOrg($org)->setSite($at);
 
-        return MediaLibrary::store($source, 'upload.'.$kind, $test->types[$type ?? ($org->slug === 'rival' ? 'rival' : 'golfdom')], $visibility, title: $title, siteOnly: $siteOnly);
+        return MediaLibrary::store($source, 'upload.'.$kind, $test->types[$type ?? ($org->slug === 'rival' ? 'rival' : 'publisher')], $visibility, title: $title, siteOnly: $siteOnly);
     } finally {
         @unlink($source);
         ReaderFixture::forget();
@@ -145,7 +145,7 @@ function dlOffer(Entry $entry, string $name = DL_HELD): Entry
     // From the default guard, as the admin asks: whatever the last request left `shouldUse()` at is forgotten first.
     ReaderFixture::forget();
     app(Context::class)->setOrg($org)->setSite($site);
-    Auth::guard('web')->setUser($test->owners[$org->slug === 'rival' ? 'rival' : 'golfdom']);
+    Auth::guard('web')->setUser($test->owners[$org->slug === 'rival' ? 'rival' : 'publisher']);
     Permissions::forget();
 
     try {
@@ -208,14 +208,14 @@ function dlCall(string $method, string $path, array $headers = []): array
     return ['response' => $response, 'status' => $response->getStatusCode(), 'body' => $body, 'queries' => count($log), 'tables' => $tables];
 }
 
-/** The landing page's path at Golfdom. */
-function dlPage(Entry|int|string $id, string $prefix = '/golfdom'): string
+/** The landing page's path at Publisher. */
+function dlPage(Entry|int|string $id, string $prefix = '/publisher'): string
 {
     return $prefix.'/account/downloads/'.($id instanceof Entry ? $id->getKey() : $id);
 }
 
-/** The file's path at Golfdom. */
-function dlFile(Entry|int|string $id, string $prefix = '/golfdom'): string
+/** The file's path at Publisher. */
+function dlFile(Entry|int|string $id, string $prefix = '/publisher'): string
 {
     return dlPage($id, $prefix).'/file';
 }
@@ -289,7 +289,7 @@ const DL_ELSEWHERE = '/^A reader\'s download could not be answered: the database
 // ---- A guest ----------------------------------------------------------------------------------------------------------
 
 it('sends a guest to sign in from every id, the same way, before anything is looked up — and keeps the page', function (): void {
-    $pdf = dlOffer(dlStore('golfdom'));
+    $pdf = dlOffer(dlStore('publisher'));
     $answers = [];
 
     foreach ([(string) $pdf->getKey(), '999999', 'abc', '09', '99999999999999999999999'] as $id) {
@@ -299,7 +299,7 @@ it('sends a guest to sign in from every id, the same way, before anything is loo
                 $call = dlCall($method, $path);
 
                 expect($call['status'])->toBe(303, "{$method} {$path}")
-                    ->and($call['response']->headers->get('Location'))->toBe('/golfdom/account/sign-in')
+                    ->and($call['response']->headers->get('Location'))->toBe('/publisher/account/sign-in')
                     // The site and its mode, and nothing about readers, entries, files or what anybody holds.
                     ->and(array_diff(dlTables($call), ['sites', 'orgs']))->toBe([], "{$method} {$path}")
                     ->and(app('session.store')->get(RequireReader::INTENDED))->toBe($path);
@@ -315,11 +315,11 @@ it('sends a guest to sign in from every id, the same way, before anything is loo
 });
 
 it('brings a reader back to the page after signing in — under a prefix of four segments and at a root host too', function (string $baseUrl, string $prefix, string $origin): void {
-    $handle = 'golfdom';
+    $handle = 'publisher';
 
-    if ($baseUrl !== '/golfdom') {
+    if ($baseUrl !== '/publisher') {
         $handle = 'elsewhere';
-        $this->sites[$handle] = ReaderFixture::site($this->world['golfdom'], 'elsewhere', 'Elsewhere', $baseUrl);
+        $this->sites[$handle] = ReaderFixture::site($this->world['publisher'], 'elsewhere', 'Elsewhere', $baseUrl);
     }
 
     $entry = dlOffer(dlStore($handle));
@@ -341,7 +341,7 @@ it('brings a reader back to the page after signing in — under a prefix of four
         ->and($back['body'])->toContain('<a href="'.$page.'/file">Download</a>')
         ->and(dlCall('GET', $origin.$page.'/file')['body'])->toBe(DL_PDF);
 })->with([
-    'a prefix of one segment' => ['/golfdom', '/golfdom', 'http://localhost'],
+    'a prefix of one segment' => ['/publisher', '/publisher', 'http://localhost'],
     'a prefix of four segments' => ['/news/fr/x/y', '/news/fr/x/y', 'http://localhost'],
     'a site at the root of its host' => ['https://downloads.test', '', 'https://downloads.test'],
 ]);
@@ -349,9 +349,9 @@ it('brings a reader back to the page after signing in — under a prefix of four
 // ---- A reader who holds the file ------------------------------------------------------------------------------------
 
 it('shows a holder the page: the title escaped, isolated and in the site\'s language, its format and size, and one link', function (): void {
-    $pdf = dlOffer(dlStore('golfdom', '<b>Annual & "report"</b> 2026'));
-    $png = dlOffer(dlStore('golfdom', 'Course map', 'png'));
-    dlGrant('golfdom');
+    $pdf = dlOffer(dlStore('publisher', '<b>Annual & "report"</b> 2026'));
+    $png = dlOffer(dlStore('publisher', 'Course map', 'png'));
+    dlGrant('publisher');
     dlSignIn();
 
     $page = dlCall('GET', dlPage($pdf));
@@ -361,7 +361,7 @@ it('shows a holder the page: the title escaped, isolated and in the site\'s lang
         ->and($page['body'])->toContain('<h1 lang="en" dir="auto">'."\u{2068}".'&lt;b&gt;Annual &amp; &quot;report&quot;&lt;/b&gt; 2026'."\u{2069}".'</h1>')
         ->and($page['body'])->not->toContain('<b>Annual')
         // The tab and the history say "Download", not what was bought.
-        ->and($page['body'])->toContain('<title>Download — Golfdom</title>')
+        ->and($page['body'])->toContain('<title>Download — Publisher</title>')
         ->and($page['body'])->toContain('<p>PDF file, '.strlen(DL_PDF).' B</p>')
         ->and($page['body'])->toContain('<a href="'.dlFile($pdf).'">Download</a>')
         ->and(substr_count($page['body'], '/file"'))->toBe(1)
@@ -382,9 +382,9 @@ it('shows a holder the page: the title escaped, isolated and in the site\'s lang
 });
 
 it('sends a holder the bytes as stored, with exactly the file headers', function (): void {
-    $pdf = dlOffer(dlStore('golfdom'));
-    $png = dlOffer(dlStore('golfdom', 'Course map', 'png'));
-    dlGrant('golfdom');
+    $pdf = dlOffer(dlStore('publisher'));
+    $png = dlOffer(dlStore('publisher', 'Course map', 'png'));
+    dlGrant('publisher');
     dlSignIn();
 
     $document = dlCall('GET', dlFile($pdf));
@@ -411,8 +411,8 @@ it('sends a holder the bytes as stored, with exactly the file headers', function
 });
 
 it('offers a title in any script by its own name, with the slug as the ASCII fallback', function (string $title, string $fallback): void {
-    $pdf = dlOffer(dlStore('golfdom', $title));
-    dlGrant('golfdom');
+    $pdf = dlOffer(dlStore('publisher', $title));
+    dlGrant('publisher');
     dlSignIn();
 
     expect(dlCall('GET', dlFile($pdf))['response']->headers->get('Content-Disposition'))
@@ -423,12 +423,12 @@ it('offers a title in any script by its own name, with the slug as the ASCII fal
 ]);
 
 it('gives the title the site\'s language on an Arabic site, while the copy keeps its own', function (): void {
-    $this->sites['golfdom-ar'] = ReaderFixture::site($this->world['golfdom'], 'golfdom-ar', 'Golfdom AR', '/golfdom-ar', 'ar');
-    $pdf = dlOffer(dlStore('golfdom-ar', 'التقرير السنوي 2026'));
-    dlGrant('golfdom-ar');
+    $this->sites['publisher-ar'] = ReaderFixture::site($this->world['publisher'], 'publisher-ar', 'Publisher AR', '/publisher-ar', 'ar');
+    $pdf = dlOffer(dlStore('publisher-ar', 'التقرير السنوي 2026'));
+    dlGrant('publisher-ar');
     dlSignIn();
 
-    $page = dlCall('GET', dlPage($pdf, '/golfdom-ar'));
+    $page = dlCall('GET', dlPage($pdf, '/publisher-ar'));
 
     // The document and the owner's title are Arabic; core's words, found only in English, say so on `<main>`.
     expect($page['status'])->toBe(200)
@@ -439,9 +439,9 @@ it('gives the title the site\'s language on an Arabic site, while the copy keeps
 });
 
 it('heads a file with no title, or only space, "Untitled file" in the copy\'s language — never two invisible isolates', function (?string $title): void {
-    $pdf = dlOffer(dlStore('golfdom'));
+    $pdf = dlOffer(dlStore('publisher'));
     DB::table('entries')->where('id', $pdf->getKey())->update(['title' => $title]);
-    dlGrant('golfdom');
+    dlGrant('publisher');
     dlSignIn();
 
     $page = dlCall('GET', dlPage($pdf));
@@ -463,48 +463,48 @@ it('heads a file with no title, or only space, "Untitled file" in the copy\'s la
 // ---- Everybody else: one answer ---------------------------------------------------------------------------------------
 
 it('refuses every other case with one answer — the same status, body and queries, on the same tables — reading no byte', function (): void {
-    $golfdom = $this->world['golfdom'];
-    dlGrant('golfdom');
-    dlGrant('golfdom-fr');
+    $publisher = $this->world['publisher'];
+    dlGrant('publisher');
+    dlGrant('publisher-fr');
 
-    $held = dlOffer(dlStore('golfdom', 'Held'));
+    $held = dlOffer(dlStore('publisher', 'Held'));
 
-    $trashed = dlOffer(dlStore('golfdom', 'Trashed'));
+    $trashed = dlOffer(dlStore('publisher', 'Trashed'));
     ReaderFixture::forget();
-    app(Context::class)->setOrg($golfdom)->setSite($this->sites['golfdom']);
-    Auth::guard('web')->setUser($this->owners['golfdom']);
+    app(Context::class)->setOrg($publisher)->setSite($this->sites['publisher']);
+    Auth::guard('web')->setUser($this->owners['publisher']);
     $trashed->delete();
     ReaderFixture::forget();
 
-    $switchedOff = dlOffer(dlStore('golfdom', 'Report', type: 'report'));
-    EntryTypeAvailability::create(['entry_type_id' => $this->types['report']->getKey(), 'scope_type' => 'site', 'scope_id' => $this->sites['golfdom']->getKey(), 'is_enabled' => false]);
+    $switchedOff = dlOffer(dlStore('publisher', 'Report', type: 'report'));
+    EntryTypeAvailability::create(['entry_type_id' => $this->types['report']->getKey(), 'scope_type' => 'site', 'scope_id' => $this->sites['publisher']->getKey(), 'is_enabled' => false]);
 
-    app(Context::class)->forget()->setOrg($golfdom)->setSite($this->sites['golfdom']);
+    app(Context::class)->forget()->setOrg($publisher)->setSite($this->sites['publisher']);
     $article = Entry::create(['entry_type_id' => $this->types['article']->getKey(), 'title' => 'Plain', 'slug' => 'plain']);
     ReaderFixture::forget();
 
     // Below the model, as no door writes them: the writer refuses a public file, a shared one and a name that is none.
-    $public = dlStore('golfdom', 'Public', visibility: 'public');
-    $shared = dlStore('golfdom', 'Shared', siteOnly: false);
-    $malformed = dlStore('golfdom', 'Malformed');
+    $public = dlStore('publisher', 'Public', visibility: 'public');
+    $shared = dlStore('publisher', 'Shared', siteOnly: false);
+    $malformed = dlStore('publisher', 'Malformed');
     DB::table('media_files')->whereIn('entry_id', [$public->getKey(), $shared->getKey()])->update(['reader_entitlement' => DL_HELD]);
     DB::table('media_files')->where('entry_id', $malformed->getKey())->update(['reader_entitlement' => 'Course.Annual']);
 
-    $lapsed = dlOffer(dlStore('golfdom', 'Lapsed'), 'course.lapsed');
-    dlGrant('golfdom', 'course.lapsed', expires: CarbonImmutable::now()->subDay());
-    $revoked = dlOffer(dlStore('golfdom', 'Revoked'), 'course.revoked');
-    dlGrant('golfdom', 'course.revoked', revoked: CarbonImmutable::now()->subDay());
-    $sibling = dlOffer(dlStore('golfdom', 'Sibling'), 'course.sibling');
-    dlGrant('golfdom-fr', 'course.sibling');
+    $lapsed = dlOffer(dlStore('publisher', 'Lapsed'), 'course.lapsed');
+    dlGrant('publisher', 'course.lapsed', expires: CarbonImmutable::now()->subDay());
+    $revoked = dlOffer(dlStore('publisher', 'Revoked'), 'course.revoked');
+    dlGrant('publisher', 'course.revoked', revoked: CarbonImmutable::now()->subDay());
+    $sibling = dlOffer(dlStore('publisher', 'Sibling'), 'course.sibling');
+    dlGrant('publisher-fr', 'course.sibling');
 
-    $gone = dlOffer(dlStore('golfdom', 'Gone'), 'course.other');
+    $gone = dlOffer(dlStore('publisher', 'Gone'), 'course.other');
     Storage::disk(MediaDisks::PRIVATE)->delete(dlRow($gone)->path);
 
     $cases = [
         'an id nothing has' => '999999',
         'the largest id the column holds' => '9223372036854775807',
-        'a file offered to nobody' => dlStore('golfdom', 'Ungated'),
-        'a file offered for a name the reader does not hold' => dlOffer(dlStore('golfdom', 'Other'), 'course.other'),
+        'a file offered to nobody' => dlStore('publisher', 'Ungated'),
+        'a file offered for a name the reader does not hold' => dlOffer(dlStore('publisher', 'Other'), 'course.other'),
         'a lapsed grant' => $lapsed,
         'a revoked grant' => $revoked,
         'a trashed entry' => $trashed,
@@ -513,7 +513,7 @@ it('refuses every other case with one answer — the same status, body and queri
         'a public file offered below the model' => $public,
         'a shared file offered below the model' => $shared,
         'a stored name that is not a name' => $malformed,
-        "Golfdom FR's file, held there, asked at Golfdom" => dlOffer(dlStore('golfdom-fr')),
+        "Publisher FR's file, held there, asked at Publisher" => dlOffer(dlStore('publisher-fr')),
         "Rival's file" => dlOffer(dlStore('rival')),
         'a name held only on the sibling site' => $sibling,
         'a file whose bytes are gone, not held' => $gone,
@@ -536,8 +536,8 @@ it('refuses every other case with one answer — the same status, body and queri
 
     // And every grant forgotten, by the owner's erasure: the file the reader held a moment ago.
     ReaderFixture::forget();
-    app(Context::class)->setOrg($golfdom);
-    Auth::guard('web')->setUser($this->owners['golfdom']);
+    app(Context::class)->setOrg($publisher);
+    Auth::guard('web')->setUser($this->owners['publisher']);
     Permissions::forget();
     expect(EntitlementFixture::writer()->forget($this->key))->toBeGreaterThan(0);
     ReaderFixture::forget();
@@ -555,7 +555,7 @@ it('refuses every other case with one answer — the same status, body and queri
 
     expect($status)->toBe(404)
         ->and($body)->toContain('This download isn&#039;t available to this account.')
-        ->and($body)->toContain('<a href="/golfdom/account">Your account</a>')
+        ->and($body)->toContain('<a href="/publisher/account">Your account</a>')
         ->and($tables)->toBe(['sites+orgs', 'orgs', 'sites', 'orgs', 'readers', 'entries+media_files', 'entry_type_availability', 'entitlements'])
         // No byte read, nor asked after: a file's presence says nothing to somebody who does not hold it.
         ->and(RefusingDisk::$log)->toBe([])
@@ -572,8 +572,8 @@ it('refuses every other case with one answer — the same status, body and queri
  * moment the reader's entitlement has been read, as another request's write would land.
  */
 it('refuses a file whose offer changed between the lookup and the read of its row', function (array $change): void {
-    $pdf = dlOffer(dlStore('golfdom'));
-    dlGrant('golfdom');
+    $pdf = dlOffer(dlStore('publisher'));
+    dlGrant('publisher');
     dlSignIn();
     $changed = false;
 
@@ -598,8 +598,8 @@ it('refuses a file whose offer changed between the lookup and the read of its ro
 ]);
 
 it('answers a malformed id with the same notice, before anything about the file is read', function (string $id): void {
-    dlOffer(dlStore('golfdom'));
-    dlGrant('golfdom');
+    dlOffer(dlStore('publisher'));
+    dlGrant('publisher');
     dlSignIn();
 
     $unknown = dlCall('GET', dlPage(999999));
@@ -623,17 +623,17 @@ it('answers a malformed id with the same notice, before anything about the file 
 // ---- From the attacker's side ---------------------------------------------------------------------------------------
 
 it('sends a reader of another organisation to sign in, as a guest is sent, whatever a row says', function (): void {
-    $pdf = dlOffer(dlStore('golfdom'));
+    $pdf = dlOffer(dlStore('publisher'));
     $rival = ReaderFixture::reader($this->world['rival'], 'rival@kitsune.test');
-    // A row filed at Golfdom under the Rival reader's key: nothing a Rival session may use.
-    EntitlementFixture::plant($this->sites['golfdom'], (string) $rival->getKey(), DL_HELD);
+    // A row filed at Publisher under the Rival reader's key: nothing a Rival session may use.
+    EntitlementFixture::plant($this->sites['publisher'], (string) $rival->getKey(), DL_HELD);
     dlSignIn($rival);
 
     foreach ([dlPage($pdf), dlFile($pdf)] as $path) {
         $call = dlCall('GET', $path);
 
         expect($call['status'])->toBe(303)
-            ->and($call['response']->headers->get('Location'))->toBe('/golfdom/account/sign-in')
+            ->and($call['response']->headers->get('Location'))->toBe('/publisher/account/sign-in')
             ->and(array_intersect(dlTables($call), ['entries', 'media_files', 'entitlements']))->toBe([]);
     }
 
@@ -642,11 +642,11 @@ it('sends a reader of another organisation to sign in, as a guest is sent, whate
 });
 
 it('sends an owner signed in to the admin to sign in, even where a grant names their key', function (): void {
-    $pdf = dlOffer(dlStore('golfdom'));
-    $owner = $this->owners['golfdom'];
-    EntitlementFixture::plant($this->sites['golfdom'], (string) $owner->getKey(), DL_HELD);
+    $pdf = dlOffer(dlStore('publisher'));
+    $owner = $this->owners['publisher'];
+    EntitlementFixture::plant($this->sites['publisher'], (string) $owner->getKey(), DL_HELD);
 
-    app(Context::class)->forget()->setOrg($this->world['golfdom']);
+    app(Context::class)->forget()->setOrg($this->world['publisher']);
     Auth::guard('web')->login($owner);
     ReaderFixture::forget();
 
@@ -654,21 +654,21 @@ it('sends an owner signed in to the admin to sign in, even where a grant names t
         $call = dlCall('GET', $path);
 
         expect($call['status'])->toBe(303)
-            ->and($call['response']->headers->get('Location'))->toBe('/golfdom/account/sign-in')
+            ->and($call['response']->headers->get('Location'))->toBe('/publisher/account/sign-in')
             ->and(array_intersect(dlTables($call), ['entries', 'media_files', 'entitlements']))->toBe([]);
     }
 });
 
 it('answers 404 where reader accounts are off — to a reader whose session began on a sibling site too', function (): void {
-    $pdf = dlOffer(dlStore('golfdom'));
-    dlGrant('golfdom');
+    $pdf = dlOffer(dlStore('publisher'));
+    dlGrant('publisher');
 
-    $this->readerPost('http://localhost/golfdom-fr/account/sign-in', ['email' => 'subscriber@kitsune.test', 'password' => ReaderFixture::PASSWORD])
+    $this->readerPost('http://localhost/publisher-fr/account/sign-in', ['email' => 'subscriber@kitsune.test', 'password' => ReaderFixture::PASSWORD])
         ->assertStatus(303);
 
     expect(dlCall('GET', dlFile($pdf))['body'])->toBe(DL_PDF);
 
-    ReaderFixture::mode($this->sites['golfdom'], 'off');
+    ReaderFixture::mode($this->sites['publisher'], 'off');
 
     foreach ([dlPage($pdf), dlFile($pdf)] as $path) {
         $call = dlCall('GET', $path);
@@ -677,12 +677,12 @@ it('answers 404 where reader accounts are off — to a reader whose session bega
             ->and(array_intersect(dlTables($call), ['readers', 'entries', 'media_files', 'entitlements']))->toBe([]);
     }
 
-    expect(dlCall('GET', '/golfdom-fr/account')['status'])->toBe(200);
+    expect(dlCall('GET', '/publisher-fr/account')['status'])->toBe(200);
 });
 
 it('answers 404 while reader accounts cannot work here, and inside a panel\'s URL space', function (): void {
-    $pdf = dlOffer(dlStore('golfdom'));
-    dlGrant('golfdom');
+    $pdf = dlOffer(dlStore('publisher'));
+    dlGrant('publisher');
     dlSignIn();
 
     config(['kitsune.readers.guard' => null]);
@@ -691,8 +691,8 @@ it('answers 404 while reader accounts cannot work here, and inside a panel\'s UR
         ->and(dlCall('GET', dlFile($pdf))['status'])->toBe(404);
 
     config(['kitsune.readers.guard' => ReaderFixture::GUARD]);
-    PanelTenancy::enter($this->sites['golfdom'])->path('admin');
-    ReaderFixture::site($this->world['golfdom'], 'admin-site', 'Admin Site', '/admin');
+    PanelTenancy::enter($this->sites['publisher'])->path('admin');
+    ReaderFixture::site($this->world['publisher'], 'admin-site', 'Admin Site', '/admin');
 
     expect(dlCall('GET', dlPage($pdf, '/admin'))['status'])->toBe(404)
         ->and(dlCall('GET', dlFile($pdf, '/admin'))['status'])->toBe(404)
@@ -700,25 +700,25 @@ it('answers 404 while reader accounts cannot work here, and inside a panel\'s UR
 });
 
 it('serves an upper-case prefix as ReaderArea does, and keeps its canonical page to return to', function (): void {
-    $pdf = dlOffer(dlStore('golfdom'));
-    dlGrant('golfdom');
+    $pdf = dlOffer(dlStore('publisher'));
+    dlGrant('publisher');
 
-    $guest = dlCall('GET', dlPage($pdf, '/GOLFDOM'));
+    $guest = dlCall('GET', dlPage($pdf, '/PUBLISHER'));
 
     expect($guest['status'])->toBe(303)
         ->and(app('session.store')->get(RequireReader::INTENDED))->toBe(dlPage($pdf));
 
     dlSignIn();
 
-    expect(dlCall('GET', dlPage($pdf, '/GOLFDOM'))['status'])->toBe(200)
-        ->and(dlCall('GET', dlFile($pdf, '/GOLFDOM'))['body'])->toBe(DL_PDF);
+    expect(dlCall('GET', dlPage($pdf, '/PUBLISHER'))['status'])->toBe(200)
+        ->and(dlCall('GET', dlFile($pdf, '/PUBLISHER'))['body'])->toBe(DL_PDF);
 });
 
 // ---- Requests from elsewhere (Fetch Metadata) ---------------------------------------------------------------------
 
 it('answers an embed or a script from elsewhere with 404, before the reader or the file is read', function (string $from, string $mode, string $dest): void {
-    $pdf = dlOffer(dlStore('golfdom'));
-    dlGrant('golfdom');
+    $pdf = dlOffer(dlStore('publisher'));
+    dlGrant('publisher');
     dlSignIn();
 
     foreach ([dlPage($pdf), dlFile($pdf), dlPage(999999), dlFile(999999)] as $path) {
@@ -740,8 +740,8 @@ it('answers an embed or a script from elsewhere with 404, before the reader or t
 ]);
 
 it('sends a link from elsewhere straight to the bytes to the page instead, before anything is read', function (string $from): void {
-    $pdf = dlOffer(dlStore('golfdom'));
-    dlGrant('golfdom');
+    $pdf = dlOffer(dlStore('publisher'));
+    dlGrant('publisher');
     $navigation = ['Sec-Fetch-Site' => $from, 'Sec-Fetch-Mode' => 'navigate', 'Sec-Fetch-Dest' => 'document', 'Sec-Fetch-User' => '?1'];
 
     // A guest: to the page, then from the page to sign in, which keeps the page.
@@ -754,7 +754,7 @@ it('sends a link from elsewhere straight to the bytes to the page instead, befor
     $page = dlCall('GET', dlPage($pdf), $navigation);
 
     expect($page['status'])->toBe(303)
-        ->and($page['response']->headers->get('Location'))->toBe('/golfdom/account/sign-in')
+        ->and($page['response']->headers->get('Location'))->toBe('/publisher/account/sign-in')
         ->and(app('session.store')->get(RequireReader::INTENDED))->toBe(dlPage($pdf));
 
     // A holder: the same 303 from the bytes, and the page itself.
@@ -768,8 +768,8 @@ it('sends a link from elsewhere straight to the bytes to the page instead, befor
 })->with(['another site' => ['cross-site'], 'a sibling subdomain' => ['same-site'], 'a bookmark or a typed address' => ['none']]);
 
 it('answers a Sec-Fetch-Site it does not know with 404', function (string $value): void {
-    $pdf = dlOffer(dlStore('golfdom'));
-    dlGrant('golfdom');
+    $pdf = dlOffer(dlStore('publisher'));
+    dlGrant('publisher');
     dlSignIn();
 
     foreach ([dlPage($pdf), dlFile($pdf)] as $path) {
@@ -786,8 +786,8 @@ it('answers a Sec-Fetch-Site it does not know with 404', function (string $value
 ]);
 
 it('lets through what the browser marks as this site\'s own, and what it does not mark at all', function (): void {
-    $png = dlOffer(dlStore('golfdom', 'Course map', 'png'));
-    dlGrant('golfdom');
+    $png = dlOffer(dlStore('publisher', 'Course map', 'png'));
+    dlGrant('publisher');
     dlSignIn();
 
     // This site's own page showing the image, and a browser that sends no Fetch Metadata.
@@ -803,8 +803,8 @@ it('answers 503 when what a reader holds or the files cannot be read — the sam
         $this->markTestSkipped('DDL commits implicitly on MySQL and MariaDB; SQLite and PostgreSQL measure this.');
     }
 
-    $pdf = dlOffer(dlStore('golfdom'));
-    dlGrant('golfdom');
+    $pdf = dlOffer(dlStore('publisher'));
+    dlGrant('publisher');
     dlSignIn();
     Exceptions::fake();
 
@@ -845,8 +845,8 @@ it('answers 503 when what a reader holds or the files cannot be read — the sam
  * `MediaDisposalTest` inject theirs. Nothing reaches the database, so no transaction is left aborted on PostgreSQL.
  */
 it('answers 503 on every engine when the database refuses what a reader holds or the files — the same for every id, one SQLSTATE line, nothing reported', function (string $table): void {
-    $pdf = dlOffer(dlStore('golfdom'));
-    dlGrant('golfdom');
+    $pdf = dlOffer(dlStore('publisher'));
+    dlGrant('publisher');
     dlSignIn();
     Exceptions::fake();
 
@@ -897,8 +897,8 @@ it('leaves a failure to load the reader to the host: a 500 that names no reader'
         $this->markTestSkipped('DDL commits implicitly on MySQL and MariaDB; SQLite and PostgreSQL measure this.');
     }
 
-    $pdf = dlOffer(dlStore('golfdom'));
-    dlGrant('golfdom');
+    $pdf = dlOffer(dlStore('publisher'));
+    dlGrant('publisher');
     dlSignIn();
 
     DB::statement('alter table readers rename to readers_elsewhere');
@@ -926,9 +926,9 @@ it('leaves a failure to load the reader to the host: a 500 that names no reader'
 // ---- A file whose bytes are gone ------------------------------------------------------------------------------------
 
 it('answers a holder whose file has lost its bytes with the 404 and one line, and anybody else with no line and no read', function (): void {
-    $held = dlOffer(dlStore('golfdom', 'Held'));
-    $other = dlOffer(dlStore('golfdom', 'Other'), 'course.other');
-    dlGrant('golfdom');
+    $held = dlOffer(dlStore('publisher', 'Held'));
+    $other = dlOffer(dlStore('publisher', 'Other'), 'course.other');
+    dlGrant('publisher');
     dlSignIn();
     $refused = dlCall('GET', dlPage(999999))['body'];
 
@@ -966,8 +966,8 @@ it('answers a holder whose file has lost its bytes with the 404 and one line, an
 });
 
 it('refuses a holder whose opened file has changed length before GET or HEAD succeeds', function (string $method, string $bytes): void {
-    $held = dlOffer(dlStore('golfdom', 'Held'));
-    dlGrant('golfdom');
+    $held = dlOffer(dlStore('publisher', 'Held'));
+    dlGrant('publisher');
     dlSignIn();
     $refused = dlCall('GET', dlPage(999999))['body'];
     Storage::disk(MediaDisks::PRIVATE)->put(dlRow($held)->path, $bytes);
@@ -985,8 +985,8 @@ it('refuses a holder whose opened file has changed length before GET or HEAD suc
 })->with(['GET', 'HEAD'])->with(['shorter' => 'x', 'longer' => str_repeat('x', 100)]);
 
 it('refuses an offer withdrawn between its authorized row read and the custody fence without opening bytes', function (): void {
-    $held = dlOffer(dlStore('golfdom'));
-    dlGrant('golfdom');
+    $held = dlOffer(dlStore('publisher'));
+    dlGrant('publisher');
     dlSignIn();
     $changed = false;
     DB::listen(static function (QueryExecuted $query) use ($held, &$changed): void {
@@ -1005,8 +1005,8 @@ it('refuses an offer withdrawn between its authorized row read and the custody f
 });
 
 it('answers a custody lock refusal with the private 503 and closes no successful body', function (): void {
-    $held = dlOffer(dlStore('golfdom'));
-    dlGrant('golfdom');
+    $held = dlOffer(dlStore('publisher'));
+    dlGrant('publisher');
     dlSignIn();
     Exceptions::fake();
     $failing = true;
@@ -1040,8 +1040,8 @@ it('answers a custody lock refusal with the private 503 and closes no successful
 });
 
 it('reads a disk that throws as one without the bytes: the 404 and one line, never a 500', function (): void {
-    $held = dlOffer(dlStore('golfdom', 'Held'));
-    dlGrant('golfdom');
+    $held = dlOffer(dlStore('publisher', 'Held'));
+    dlGrant('publisher');
     dlSignIn();
     $path = dlRow($held)->path;
 
@@ -1066,9 +1066,9 @@ it('reads a disk that throws as one without the bytes: the 404 and one line, nev
 // ---- HEAD -------------------------------------------------------------------------------------------------------------
 
 it('answers HEAD as it answers GET, everywhere, with no body', function (): void {
-    $pdf = dlOffer(dlStore('golfdom'));
-    $other = dlOffer(dlStore('golfdom', 'Other'), 'course.other');
-    dlGrant('golfdom');
+    $pdf = dlOffer(dlStore('publisher'));
+    $other = dlOffer(dlStore('publisher', 'Other'), 'course.other');
+    dlGrant('publisher');
     $elsewhere = ['Sec-Fetch-Site' => 'cross-site', 'Sec-Fetch-Mode' => 'no-cors', 'Sec-Fetch-Dest' => 'image'];
     $followed = ['Sec-Fetch-Site' => 'cross-site', 'Sec-Fetch-Mode' => 'navigate', 'Sec-Fetch-Dest' => 'document'];
 
@@ -1107,8 +1107,8 @@ it('answers HEAD as it answers GET, everywhere, with no body', function (): void
 // ---- A link's query -------------------------------------------------------------------------------------------------
 
 it('keeps a query\'s token out of the page kept for after sign-in, and out of the session\'s last page', function (): void {
-    $pdf = dlOffer(dlStore('golfdom'));
-    dlGrant('golfdom');
+    $pdf = dlOffer(dlStore('publisher'));
+    dlGrant('publisher');
 
     $guest = dlCall('GET', dlPage($pdf).'?token=abc');
 

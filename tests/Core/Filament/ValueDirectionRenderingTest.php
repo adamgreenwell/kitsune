@@ -33,7 +33,7 @@ use Kitsune\Core\Tenancy\Context;
  * twice, once missing two of three table columns. `cases()` cannot be short.
  */
 beforeEach(function (): void {
-    $this->org = Org::create(['name' => 'Golfdom', 'slug' => 'golfdom']);
+    $this->org = Org::create(['name' => 'Publisher', 'slug' => 'publisher']);
     app(Context::class)->setOrg($this->org);
 });
 

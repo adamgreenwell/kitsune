@@ -37,7 +37,7 @@ use RuntimeException;
  * engine, SQLite included, where `lockForUpdate()` does nothing.
  *
  * ⚠️ ONE SITE. The site comes from `Context` and nowhere else, for `EntitlementWriter`'s reason: a parameter is one a
- * caller can get wrong. A link mailed from Golfdom is dead at Golfdom FR, and at another org's site it does not exist.
+ * caller can get wrong. A link mailed from Publisher is dead at Publisher FR, and at another org's site it does not exist.
  *
  * ⚠️ THE SQLSTATE ALONE on any failure, as `ReaderAccounts::mapped()`: a query binds an address or a reader's key.
  *
