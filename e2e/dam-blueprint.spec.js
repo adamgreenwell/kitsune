@@ -110,16 +110,10 @@ async function upload(page, files) {
     await expect(dialog).toBeHidden({ timeout: 20_000 });
 }
 
-/** A signed upload URL, minted by Filament's topbar as any panel page can — `media-staging.spec.js` says why. */
-async function mintUploadUrl(page) {
-    await page.waitForFunction(() => window.Livewire && window.Livewire.all().length > 0);
-
-    return page.evaluate(() => new Promise((resolve, reject) => {
-        const topbar = window.Livewire.all().find((component) => component.name === 'Filament\\Livewire\\Topbar');
-        topbar.$wire.$on('upload:generatedSignedUrl', ({ url }) => resolve(url));
-        setTimeout(() => reject(new Error('no signed upload URL was minted')), 10_000);
-        topbar.$wire.call('_startUpload', 'probe', [{ name: 'photo.png', size: 67, type: 'image/png' }], false);
-    }));
+/** Prepare the locally signed route in the disposable app, independent of the browser's role. */
+function signedUploadPath() {
+    const url = new URL(tinker('echo app(Livewire\\Features\\SupportFileUploads\\GenerateSignedUploadUrl::class)->forLocal();'), 'http://localhost');
+    return url.pathname + url.search;
 }
 
 /** POST a file to the staging endpoint from this page, with its session and CSRF token, as Livewire's client does. */
@@ -333,9 +327,11 @@ test('lets the viewer open and download a private file, and upload nothing — r
 
     const gateRefusal = tinker('echo Kitsune\\Core\\Http\\Middleware\\GuardUploadStaging::REFUSAL;');
 
+    const url = signedUploadPath();
+
     await page.goto(`/admin/${SITE}`);
     const before = intake();
-    const refused = await stage(page, await mintUploadUrl(page));
+    const refused = await stage(page, url);
 
     expect(refused.status).toBe(403);
     expect(refused.body?.message).toBe(gateRefusal);
@@ -343,12 +339,12 @@ test('lets the viewer open and download a private file, and upload nothing — r
 
     await viewer.close();
 
-    // The control: the contributor, the same file, the same kind of URL — staged, sidecar and all.
+    // The contributor can stage the same file with the same URL.
     const contributor = await browser.newContext({ storageState: CONTRIBUTOR });
     const contributorPage = await contributor.newPage();
     await contributorPage.goto(`/admin/${SITE}`);
     const beforeContributor = intake();
-    const staged = await stage(contributorPage, await mintUploadUrl(contributorPage));
+    const staged = await stage(contributorPage, url);
 
     expect(staged.status).toBe(200);
     expect(staged.body?.paths).toHaveLength(1);
