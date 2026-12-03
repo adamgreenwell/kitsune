@@ -32,6 +32,21 @@ php bin/check-extension-compatibility.php \
   /path/to/candidate/vendor/autoload.php /path/to/published-probes /path/to/candidate-probes
 ```
 
+To qualify the packaged runtime, use its archive and the SHA-256 recorded in
+the candidate build manifest.
+
+```sh
+php bin/check-extension-compatibility.php --runtime-archive \
+  /path/to/published-extensions.json /path/to/candidate-extensions.json \
+  /path/to/application.tar.gz "$runtime_sha256" /path/to/published-probes /path/to/candidate-probes
+```
+
+The checker verifies the archive copy before extracting it into a private
+temporary directory. The consumer checks use the autoloader from that copy
+and the report includes the verified archive digest. Run compatibility
+checks on a qualification host before moving the release inputs to the
+offline signing host.
+
 An inventory is a JSON object with a stable `release` such as `1.2.0` and an
 `exports` list. Each export records these fields.
 
