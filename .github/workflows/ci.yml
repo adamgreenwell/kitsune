@@ -245,7 +245,8 @@ jobs:
     # The full skeleton lane still skips prose-only pull requests. Documentation source/link checks run
     # in Pest; this eligible browser lane also exercises the independent static reading artifact.
     if: needs.scope.outputs.docs_only != 'true'
-    timeout-minutes: 30
+    # Runner package downloads have taken 17 minutes before the 15-minute browser suite starts.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
