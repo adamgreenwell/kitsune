@@ -87,6 +87,11 @@ final readonly class WordPressDraftInput
             $values = self::properties($row->values ?? null);
             $links = [];
             foreach (self::properties($row->media_references ?? null) as $field => $attachment) {
+                if ($attachment === null) {
+                    $links[$field] = [];
+
+                    continue;
+                }
                 if (! self::validId($attachment)) {
                     throw new InvalidArgumentException('The WordPress projection contains an invalid attachment link.');
                 }

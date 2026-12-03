@@ -275,7 +275,7 @@ final readonly class WordPressSourceInput
     /**
      * @param  array<string, array{key: string, kind: string, required: bool}>  $fields
      * @param  array<string, list<?string>>  $meta
-     * @return array{array<string, scalar>, array<string, string>, array<string, string>}
+     * @return array{array<string, scalar|null>, array<string, string|null>, array<string, string>}
      */
     private static function recordFields(array $fields, array $meta): array
     {
@@ -293,6 +293,16 @@ final readonly class WordPressSourceInput
             }
 
             $raw = $valuesForField[0];
+            if ($raw === '' && ! $field['required'] && $field['kind'] === 'media-reference') {
+                $links[$handle] = null;
+
+                continue;
+            }
+            if ($raw === '' && ! $field['required'] && $field['kind'] === 'number') {
+                $values[$handle] = null;
+
+                continue;
+            }
             if ($field['kind'] === 'media-reference' && preg_match('/^[1-9][0-9]{0,63}$/D', $raw) === 1) {
                 $links[$handle] = $raw;
 
