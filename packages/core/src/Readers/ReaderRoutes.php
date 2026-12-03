@@ -36,7 +36,7 @@ use Kitsune\Core\Models\Site;
  * ```
  *
  * ⚠️ EVERY ROUTE IS A FALLBACK. The host's web routes register before Filament's, so an ordinary `{readerSite}/account`
- * would answer `/admin/golfdom/c/account` — an entry type may be called `account` — and break that admin page (probed).
+ * would answer `/admin/publisher/c/account` — an entry type may be called `account` — and break that admin page (probed).
  * Marked as fallbacks, they run only when nothing else matched, at any depth, cached or not. A panel or a host route
  * always wins.
  *

@@ -54,7 +54,7 @@ final class MediaDownloadController
      * 404 for his own file is what that is worth. Laravel resolves controller parameters that are NOT
      * type-hinted as classes **positionally** rather than by name — so on a route whose parameters are
      * `{tenant:slug}` and `{media}`, a lone `string $media` is handed position zero, which is the TENANT
-     * SLUG. `whereKey('golfdom')` then matches nothing and the refusal looks exactly like a missing file.
+     * SLUG. `whereKey('publisher')` then matches nothing and the refusal looks exactly like a missing file.
      *
      * Adding `string $tenant` in front would also work and would break again the moment the route gains a
      * segment. Asking the route for the name is the version that cannot drift.

@@ -15,7 +15,7 @@ const { selectTrigger, openSelect } = require('./select-control');
  * Neither is reachable without rendering a real page in a real browser.
  */
 
-const SITE = 'golfdom';
+const SITE = 'publisher';
 
 test.describe('admin', () => {
     test('reaches the dashboard, which lives OUTSIDE /c/{type}', async ({ page }) => {
@@ -80,9 +80,9 @@ test.describe('admin', () => {
     });
 
     test('opens Site menus from the dashboard and edits a named menu', async ({ page }) => {
-        await page.goto('/admin/golfdom');
+        await page.goto('/admin/publisher');
         await page.getByRole('link', { name: 'Menus', exact: true }).click();
-        await expect(page).toHaveURL(/\/admin\/golfdom\/navigation-menus$/);
+        await expect(page).toHaveURL(/\/admin\/publisher\/navigation-menus$/);
         await expect(page.getByRole('heading', { name: 'Menus', exact: true })).toBeVisible();
 
         const handle = 'menu-spec-' + randomBytes(5).toString('hex');
@@ -112,7 +112,7 @@ test.describe('admin', () => {
     });
 
     test('keeps Site navigation tools scoped to authorised editors', async ({ browser, page }) => {
-        await page.goto('/admin/golfdom');
+        await page.goto('/admin/publisher');
         const base = page.url();
         const limited = await browser.newContext({ storageState: '.playwright/admin-reader-auth.json' });
         try {
@@ -128,7 +128,7 @@ test.describe('admin', () => {
             await limited.close();
         }
 
-        const foreign = await page.goto('/admin/rival-golfdom/navigation-menus');
+        const foreign = await page.goto('/admin/rival-publisher/navigation-menus');
         expect([403, 404]).toContain(foreign?.status());
     });
 
@@ -141,10 +141,10 @@ test.describe('admin', () => {
             encoding: 'utf8',
         }).trim();
         const scope = String.raw`
-            $org = \Kitsune\Core\Models\Org::query()->where('slug', 'golfdom-media')->firstOrFail();
+            $org = \Kitsune\Core\Models\Org::query()->where('slug', 'publisher-media')->firstOrFail();
             $context = app(\Kitsune\Core\Tenancy\Context::class);
             $context->setOrg($org);
-            $site = \Kitsune\Core\Models\Site::query()->where('slug', 'golfdom')->firstOrFail();
+            $site = \Kitsune\Core\Models\Site::query()->where('slug', 'publisher')->firstOrFail();
             $context->setSite($site);
         `;
         const oldSlug = handle + '-old';
@@ -171,11 +171,11 @@ test.describe('admin', () => {
             `));
             id = fixture.id;
             previousTheme = fixture.previousTheme;
-            const url = (slug) => '/golfdom/article/' + slug;
+            const url = (slug) => '/publisher/article/' + slug;
             const slugInput = page.locator('input[wire\\:model="data.slug"]');
             const preserve = page.getByRole('switch', { name: 'Redirect the previous address' });
 
-            await page.goto('/admin/golfdom/c/article/' + id + '/edit');
+            await page.goto('/admin/publisher/c/article/' + id + '/edit');
             await expect(preserve).toBeChecked();
             await slugInput.fill(firstSlug);
             await page.getByRole('button', { name: 'Save changes' }).click();
@@ -352,7 +352,7 @@ test.describe('isolation, from the attacker side', () => {
     test('does not show another org\'s content in any list', async ({ page }) => {
         await page.goto(`/admin/${SITE}/c/article`);
 
-        await expect(page.getByText('Should never be visible from Golfdom')).toHaveCount(0);
+        await expect(page.getByText('Should never be visible from Publisher')).toHaveCount(0);
     });
 
     /*
@@ -363,7 +363,7 @@ test.describe('isolation, from the attacker side', () => {
      * Filament's tenant scope on this list.
      *
      * ⚠️ WITH TWO CONTROLS, because "not on the page" is also what a page that failed to render says, and what
-     * a fixture that was never seeded says. Golfdom's own file shows the list rendered; the rival's owner
+     * a fixture that was never seeded says. Publisher's own file shows the list rendered; the rival's owner
      * seeing the rival's file in their own site shows it exists. The fixture is a stored file rather than a
      * byte-less entry: a media entry with no file behind it is the state ADR-042 arranges never to exist.
      */
@@ -377,7 +377,7 @@ test.describe('isolation, from the attacker side', () => {
         const rival = await browser.newContext({ storageState: '.playwright/admin-rival-auth.json' });
         const rivalPage = await rival.newPage();
 
-        await rivalPage.goto('/admin/rival-golfdom/c/image');
+        await rivalPage.goto('/admin/rival-publisher/c/image');
 
         await expect(rivalPage.locator('.fi-ta-record').filter({ hasText: 'Rival private asset' })).toBeVisible();
 

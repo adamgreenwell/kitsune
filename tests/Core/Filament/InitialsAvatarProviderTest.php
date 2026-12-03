@@ -74,7 +74,7 @@ it('skips leading punctuation and stops at two initials', function (): void {
 });
 
 it('keeps the letters of a script that has no case', function (): void {
-    expect(drawnAvatarSvg(avatarRecordNamed('غولفدوم العربية')))->toContain('>غا</text>');
+    expect(drawnAvatarSvg(avatarRecordNamed('ناشر عربي')))->toContain('>نع</text>');
 });
 
 it('keeps a non-Latin initial whatever the host\'s internal encoding', function (): void {
@@ -84,7 +84,7 @@ it('keeps a non-Latin initial whatever the host\'s internal encoding', function 
     mb_internal_encoding('ISO-8859-1');
 
     try {
-        expect(drawnAvatarSvg(avatarRecordNamed('غولفدوم العربية')))->toContain('>غا</text>');
+        expect(drawnAvatarSvg(avatarRecordNamed('ناشر عربي')))->toContain('>نع</text>');
     } finally {
         mb_internal_encoding($previous);
     }
@@ -95,11 +95,11 @@ it('reads the name a HasName model gives Filament', function (): void {
     {
         public function getFilamentName(): string
         {
-            return 'golfdom arabic';
+            return 'publisher arabic';
         }
     };
 
-    expect(drawnAvatarSvg($site))->toContain('>GA</text>');
+    expect(drawnAvatarSvg($site))->toContain('>PA</text>');
 });
 
 it('draws well-formed SVG whatever the name holds', function (): void {

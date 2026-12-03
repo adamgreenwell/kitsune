@@ -30,7 +30,7 @@ use Kitsune\Core\Tenancy\Context;
  * panel. So `sites.locale` was applied by nothing where it mattered most.
  */
 beforeEach(function (): void {
-    $this->org = Org::create(['name' => 'Golfdom', 'slug' => 'golfdom']);
+    $this->org = Org::create(['name' => 'Publisher', 'slug' => 'publisher']);
     app(Context::class)->setOrg($this->org);
 
     // ⚠️ HOST-LESS base URLs, which is what a `path` site is: this prefix on whatever host
@@ -40,13 +40,13 @@ beforeEach(function (): void {
     $this->english = Site::create([
         'org_id' => $this->org->id, 'handle' => 'en', 'slug' => 'admin-en',
         'name' => 'English', 'locale' => 'en', 'url_strategy' => 'path',
-        'base_url' => '/golfdom',
+        'base_url' => '/publisher',
     ]);
 
     $this->arabic = Site::create([
         'org_id' => $this->org->id, 'handle' => 'ar', 'slug' => 'admin-ar',
         'name' => 'Arabic', 'locale' => 'ar', 'url_strategy' => 'path',
-        'base_url' => '/golfdom-ar',
+        'base_url' => '/publisher-ar',
     ]);
 
     $this->hosted = Site::create([
@@ -93,8 +93,8 @@ function serve(string $uri): string
 
 describe('a public request resolves its site with no org context', function (): void {
     it('serves a site in its own locale', function (): void {
-        expect(serve('http://localhost/golfdom'))->toBe('en')
-            ->and(serve('http://localhost/golfdom-ar'))->toBe('ar');
+        expect(serve('http://localhost/publisher'))->toBe('en')
+            ->and(serve('http://localhost/publisher-ar'))->toBe('ar');
     });
 
     /*
@@ -109,9 +109,9 @@ describe('a public request resolves its site with no org context', function (): 
      * direction is what a reader actually sees.
      */
     it('serves two sites with different locales in one process', function (): void {
-        $first = serve('http://localhost/golfdom-ar');
-        $second = serve('http://localhost/golfdom');
-        $third = serve('http://localhost/golfdom-ar');
+        $first = serve('http://localhost/publisher-ar');
+        $second = serve('http://localhost/publisher');
+        $third = serve('http://localhost/publisher-ar');
 
         expect([$first, $second, $third])->toBe(['ar', 'en', 'ar'])
             ->and(Kitsune::textDirection($first))->toBe('rtl')
@@ -127,7 +127,7 @@ describe('a public request resolves its site with no org context', function (): 
         config()->set('app.locale', 'en');
         app()->setLocale('en');
 
-        expect(serve('http://localhost/golfdom-ar'))->toBe('ar')
+        expect(serve('http://localhost/publisher-ar'))->toBe('ar')
             ->and(Kitsune::textDirection())->toBe('rtl');
     });
 
@@ -917,7 +917,7 @@ describe('resolution does not scale with the number of sites', function (): void
             }
         });
 
-        expect(serve('http://localhost/golfdom-ar'))->toBe('ar')
+        expect(serve('http://localhost/publisher-ar'))->toBe('ar')
             ->and($lookups)->toHaveCount(1, 'site resolution should be a single query');
 
         /*
@@ -930,7 +930,7 @@ describe('resolution does not scale with the number of sites', function (): void
          */
         expect($lookups[0]['sql'])->toContain('canonical_host');
 
-        expect($lookups[0]['bindings'])->toContain('localhost', '/golfdom-ar', '');
+        expect($lookups[0]['bindings'])->toContain('localhost', '/publisher-ar', '');
     });
 
     it('looks up generated paths as a batch without changing the current Site', function (): void {
@@ -938,7 +938,7 @@ describe('resolution does not scale with the number of sites', function (): void
         $context->setSite($this->english);
         $nested = Site::create([
             'handle' => 'articles', 'slug' => 'admin-articles', 'name' => 'Articles',
-            'base_url' => '/golfdom/article', 'locale' => 'en',
+            'base_url' => '/publisher/article', 'locale' => 'en',
         ]);
 
         $queries = [];
@@ -953,14 +953,14 @@ describe('resolution does not scale with the number of sites', function (): void
             fn (?Site $site) => $site?->id,
             app(SiteAddressResolver::class)->resolvePaths($host, $paths),
         );
-        $paths = ['/golfdom/article/lead', '/golfdom/brief/lead', '/golfdom-ar', '/private', '/golfdom/article/lead'];
+        $paths = ['/publisher/article/lead', '/publisher/brief/lead', '/publisher-ar', '/private', '/publisher/article/lead'];
 
         expect($resolve('localhost', []))->toBe([])
             ->and($resolve('localhost', $paths))->toBe([
                 $nested->id, $this->english->id, $this->arabic->id, null, $nested->id,
             ])
             ->and($queries)->toHaveCount(1)
-            ->and(array_count_values($queries[0])['/golfdom/article/lead'])->toBe(1)
+            ->and(array_count_values($queries[0])['/publisher/article/lead'])->toBe(1)
             ->and($context->site()?->id)->toBe($this->english->id);
 
         expect($resolve('hosted.example.test', $paths))->toBe(array_fill(0, count($paths), $this->hosted->id));
@@ -975,7 +975,7 @@ describe('resolution does not scale with the number of sites', function (): void
             }
         });
 
-        $paths = array_map(fn (int $index): string => '/golfdom/article/example-'.$index, range(1, 210));
+        $paths = array_map(fn (int $index): string => '/publisher/article/example-'.$index, range(1, 210));
         $sites = app(SiteAddressResolver::class)->resolvePaths('localhost', $paths);
         expect(array_map(fn (?Site $site) => $site?->id, $sites))->toBe(array_fill(0, count($paths), $this->english->id))
             ->and($queries)->toHaveCount(2)
@@ -1119,7 +1119,7 @@ describe('an unresolvable request is left alone', function (): void {
     it('does not match a hostile path segment', function (): void {
         config()->set('app.locale', 'en');
 
-        foreach (['..', '%2e%2e', 'golfdom%00', "golfdom'--"] as $hostile) {
+        foreach (['..', '%2e%2e', 'publisher%00', "publisher'--"] as $hostile) {
             expect(serve('http://localhost/'.$hostile))
                 ->toBe('en', "[{$hostile}] resolved a site");
         }

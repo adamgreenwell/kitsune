@@ -26,8 +26,8 @@ partial success. A genuinely unapplied order store can produce an empty complete
 
 ```sh
 umask 077
-php artisan kitsune:commerce-export --org=golfdom --format=jsonl --limit=100 > orders-001.jsonl
-php artisan kitsune:commerce-export --org=golfdom --site=golfdom-fr --format=csv --limit=100 > orders-fr.csv
+php artisan kitsune:commerce-export --org=publisher --format=jsonl --limit=100 > orders-001.jsonl
+php artisan kitsune:commerce-export --org=publisher --site=publisher-fr --format=csv --limit=100 > orders-fr.csv
 ```
 
 Data alone goes to stdout. Diagnostics and the next cursor go to stderr; failure is a nonzero exit. Store files

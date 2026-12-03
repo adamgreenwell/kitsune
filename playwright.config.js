@@ -162,7 +162,7 @@ module.exports = defineConfig({
          * The Blog blueprint, as `kitsune:blueprint apply blog` left it — Phase 5, ADR-039.
          *
          * ⚠️ THREE SESSIONS, EACH OPENED BY THE SPEC FROM A SAVED STATE: the blog owner and writer from `setup-blog`, and
-         * Golfdom's owner from `setup`, who is the attacker in the cross-org case. So the project sets no storageState.
+         * Publisher's owner from `setup`, who is the attacker in the cross-org case. So the project sets no storageState.
          */
         {
             name: 'blog',
@@ -173,7 +173,7 @@ module.exports = defineConfig({
         /*
          * The Marketing Site blueprint, as `kitsune:blueprint apply marketing-site` left it in Blog's org — ADR-030's
          * blueprint. No storageState, for Blog's reason: the spec opens the blog owner, the marketing writer and
-         * Golfdom's owner, each from the state its setup saved.
+         * Publisher's owner, each from the state its setup saved.
          */
         {
             name: 'marketing-site',
@@ -184,7 +184,7 @@ module.exports = defineConfig({
         /*
          * The DAM blueprint, as `kitsune:blueprint apply dam` left it in the same org — ADR-039, the DAM as built. No
          * storageState, for Blog's reason: the spec opens the blog owner and writer, the asset contributor and viewer,
-         * and Golfdom's owner, each from the state its setup saved.
+         * and Publisher's owner, each from the state its setup saved.
          */
         {
             name: 'dam',

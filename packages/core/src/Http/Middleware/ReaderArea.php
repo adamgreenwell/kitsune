@@ -31,7 +31,7 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * 1. no site in context;
  * 2. the route's `{readerSite}` is not exactly the site's prefix (lower-cased; absent only for a site at the root), so
- *    each page has one address per site, and `/golfdom/x/account` is not Golfdom's;
+ *    each page has one address per site, and `/publisher/x/account` is not Publisher's;
  * 3. the path is inside a panel's URL space;
  * 4. reader accounts cannot work here (`ReaderAccounts::fault()` — the console says why);
  * 5. the site's mode does not serve these pages: `off` serves none, `sign-in` all but sign-up, and `open` all of them —

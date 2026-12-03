@@ -25,13 +25,13 @@ use Kitsune\Core\Tenancy\Context;
  */
 
 beforeEach(function (): void {
-    $this->org = Org::create(['name' => 'Golfdom Media', 'slug' => 'golfdom-media']);
+    $this->org = Org::create(['name' => 'Publisher Media', 'slug' => 'publisher-media']);
     app(Context::class)->setOrg($this->org);
 
-    $this->group = SiteGroup::create(['org_id' => $this->org->id, 'handle' => 'golfdom', 'name' => 'Golfdom']);
+    $this->group = SiteGroup::create(['org_id' => $this->org->id, 'handle' => 'publisher', 'name' => 'Publisher']);
     $this->site = Site::create([
         'org_id' => $this->org->id, 'site_group_id' => $this->group->id,
-        'handle' => 'golfdom-us', 'slug' => 'golfdom-us', 'name' => 'Golfdom US',
+        'handle' => 'publisher-us', 'slug' => 'publisher-us', 'name' => 'Publisher US',
     ]);
     app(Context::class)->setSite($this->site);
 
@@ -386,11 +386,11 @@ describe('invalidation is automatic', function (): void {
 
     it('drops it when the group is renamed, because the provenance quotes the name', function (): void {
         $this->group->update(['settings' => ['timezone' => 'Europe/Paris']]);
-        expect($this->resolver->resolve($this->site, 'timezone')?->describe())->toBe('inherited from site group Golfdom');
+        expect($this->resolver->resolve($this->site, 'timezone')?->describe())->toBe('inherited from site group Publisher');
 
-        SiteGroup::query()->findOrFail($this->group->id)->update(['name' => 'Golfdom Rebrand']);
+        SiteGroup::query()->findOrFail($this->group->id)->update(['name' => 'Publisher Rebrand']);
 
-        expect($this->resolver->resolve($this->site, 'timezone')?->describe())->toBe('inherited from site group Golfdom Rebrand');
+        expect($this->resolver->resolve($this->site, 'timezone')?->describe())->toBe('inherited from site group Publisher Rebrand');
     });
 
     it('drops only the level a model save wrote, and the sites beneath it', function (): void {

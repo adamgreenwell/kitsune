@@ -35,7 +35,7 @@ use Kitsune\Core\Tenancy\Context;
  * because the entry write is not dirty and files nothing.
  */
 beforeEach(function (): void {
-    $this->org = Org::create(['name' => 'Golfdom', 'slug' => 'golfdom']);
+    $this->org = Org::create(['name' => 'Publisher', 'slug' => 'publisher']);
     app(Context::class)->setOrg($this->org);
     $this->site = Site::create(['org_id' => $this->org->id, 'handle' => 's', 'slug' => 's', 'name' => 'S']);
     app(Context::class)->setSite($this->site);

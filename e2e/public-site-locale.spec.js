@@ -27,7 +27,7 @@ async function documentDirection(page) {
 
 test.describe('a public request is served in its site\'s locale', () => {
     test('an RTL site is served RTL', async ({ page }) => {
-        await page.goto('/golfdom-ar');
+        await page.goto('/publisher-ar');
 
         const doc = await documentDirection(page);
 
@@ -40,7 +40,7 @@ test.describe('a public request is served in its site\'s locale', () => {
     });
 
     test('the placeholder\'s English copy stays left-to-right on an RTL site', async ({ page }) => {
-        await page.goto('/golfdom-ar');
+        await page.goto('/publisher-ar');
 
         // ⚠️ COMPUTED, for the same reason as above. The copy is Kitsune's own English (#106);
         // inheriting the document's `rtl` moved each full stop to the start of its sentence.
@@ -50,7 +50,7 @@ test.describe('a public request is served in its site\'s locale', () => {
     });
 
     test('an LTR site is served LTR from the same server', async ({ page }) => {
-        await page.goto('/golfdom');
+        await page.goto('/publisher');
 
         const doc = await documentDirection(page);
 
@@ -72,13 +72,13 @@ test.describe('a public request is served in its site\'s locale', () => {
      * where a return to the first answer cannot be.
      */
     test('two sites with different locales are served correctly in sequence', async ({ page }) => {
-        await page.goto('/golfdom-ar');
+        await page.goto('/publisher-ar');
         expect((await documentDirection(page)).computed).toBe('rtl');
 
-        await page.goto('/golfdom');
+        await page.goto('/publisher');
         expect((await documentDirection(page)).computed).toBe('ltr');
 
-        await page.goto('/golfdom-ar');
+        await page.goto('/publisher-ar');
         expect((await documentDirection(page)).computed).toBe('rtl');
     });
 
