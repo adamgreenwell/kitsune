@@ -26,6 +26,7 @@ use Kitsune\Core\Blueprints\Declarations\RoleDeclaration;
 use Kitsune\Core\Content\SiteDraftFields;
 use Kitsune\Core\Content\SiteDraftSnapshot;
 use Kitsune\Core\Content\SiteDraftWriter;
+use Kitsune\Core\Media\MediaLibrary;
 use Kitsune\Core\Models\EntryType;
 use Kitsune\Core\Models\Org;
 use Kitsune\Core\Models\Role;
@@ -67,6 +68,7 @@ final class DraftProbeBlueprint implements BlueprintDefinition
             new EntryTypeDeclaration('studio_lesson', 'Lesson', 'Lessons', [
                 new FieldDeclaration('summary', 'text', 'Summary', 'none', settings: ['maxLength' => 30], isRequired: true),
                 new FieldDeclaration('readings', 'relation', 'Readings', 'none', cardinality: 2, settings: ['targetTypes' => ['studio_reading']]),
+                new FieldDeclaration('handout', 'relation', 'Handout', 'none', settings: ['targetTypes' => ['asset']]),
             ]),
         ];
     }
@@ -119,6 +121,7 @@ try {
             ],
             'hashing.bcrypt.rounds' => 4,
             'logging.default' => 'single',
+            'filesystems.disks.kitsune-private' => ['driver' => 'local', 'root' => $root.'/storage/app/fixture-assets', 'throw' => true],
             'queue.default' => 'sync',
             'session.driver' => 'array',
             'view.compiled' => $root.'/storage/framework/views',
@@ -171,7 +174,18 @@ try {
         ['site_id' => $sibling->id, 'user_id' => $actor->id],
     ]);
     Role::query()->where('handle', 'studio_author')->sole()->assignTo($actor->id);
+    Role::query()->where('handle', 'dam_viewer')->sole()->assignTo($actor->id);
     Auth::guard('web')->setUser($actor);
+    $image = $root.'/handout.png';
+    file_put_contents($image, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXWQAAAAASUVORK5CYII=', true));
+    $librarian = DraftProbeOperator::create(['email' => 'librarian@example.test', 'password' => password_hash(bin2hex(random_bytes(24)), PASSWORD_BCRYPT)]);
+    DB::table('org_user')->insert(['org_id' => $org->id, 'user_id' => $librarian->id]);
+    DB::table('site_user')->insert(['site_id' => $site->id, 'user_id' => $librarian->id]);
+    Role::query()->where('handle', 'dam_contributor')->sole()->assignTo($librarian->id);
+    Auth::guard('web')->setUser($librarian);
+    $asset = MediaLibrary::store($image, 'handout.png', EntryType::query()->where('handle', 'asset')->sole(), siteOnly: true);
+    Auth::guard('web')->setUser($actor);
+    requireDraftProbeCondition($asset->site_id === $site->id && $asset->mediaFile()->exists(), 'DAM asset did not store for the Site.');
 
     $fields = $app->make(SiteDraftFields::class);
     $writer = $app->make(SiteDraftWriter::class);
@@ -202,15 +216,16 @@ try {
 
     $input = [
         'title' => 'Independent lesson', 'slug' => 'lesson',
-        'values' => $validated['values'] + ['readings' => [$second, $first]],
+        'values' => $validated['values'] + ['readings' => [$second, $first], 'handout' => [$asset->id]],
     ];
     $save = $writer->save($site->id, 'studio_lesson', $actor, $reviewed['fingerprint'], $input);
     requireDraftProbeCondition($save['errors'] === [] && is_int($save['id']) && is_int($save['revision']), 'The lesson draft did not save.');
-    $read = static fn () => $snapshot->read($site->id, 'studio_lesson', $actor, $save['id'], ['readings']);
+    $read = static fn () => $snapshot->read($site->id, 'studio_lesson', $actor, $save['id'], ['readings', 'handout']);
     $created = $read();
     requireDraftProbeCondition($created['id'] === $save['id'] && $created['title'] === 'Independent lesson'
         && $created['slug'] === 'lesson' && $created['status'] === 'draft' && $created['revision'] === $save['revision']
-        && $created['values']['summary'] === 'Independent authoring' && $created['relations']['readings'] === [$second, $first],
+        && $created['values']['summary'] === 'Independent authoring' && $created['relations']['readings'] === [$second, $first]
+        && $created['relations']['handout'] === [$asset->id],
         'The saved draft does not match the authored revision or relation order.');
 
     $update = $writer->save($site->id, 'studio_lesson', $actor, $reviewed['fingerprint'], [
@@ -223,6 +238,7 @@ try {
         && $edited['id'] === $save['id'] && $edited['slug'] === 'lesson' && $edited['status'] === 'draft'
         && $edited['relations']['readings'] === [$first, $second] && $edited['values']['summary'] === 'Independent authoring',
         'The partial edit did not retain the lesson identity, summary and ordered relations.');
+    requireDraftProbeCondition($edited['relations']['handout'] === [$asset->id], 'The partial edit dropped the DAM asset link.');
     $staleRejected = false;
     try {
         $writer->save($site->id, 'studio_lesson', $actor, $reviewed['fingerprint'], ['title' => 'Stale edit'], $save['id'], $save['revision']);

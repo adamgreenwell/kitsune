@@ -60,8 +60,8 @@ export or leave it first-party.
 
 | Existing surface | Disposition for this proposal |
 | --- | --- |
-| `ModuleServiceProvider`, `ModuleEnabled`, and `ModuleDisabled` | Evaluate the specific protected provider hooks above. Keep the events first-party pending exact payload and timing checks. |
-| `ProvisionsMembership` | Keep the existing first-owner host exception. Review the signature and host upgrade fixture separately. |
+| `ModuleServiceProvider`, `ModuleEnabled`, and `ModuleDisabled` | The installed module probe exercises the provider hooks listed above. Keep the switch events first-party while selecting their published delivery and transaction behavior. The notification tests record the module handle, standalone commit timing, and caller-owned transaction outcomes. [Notification draft](https://github.com/adamgreenwell/kitsune/pull/470) |
+| `ProvisionsMembership` | Keep the existing first-owner host exception. The host upgrade case exercises the archived user model through first-owner provisioning, sign-in before Site selection, and access through the newly assigned memberships. |
 | `kitsune.readers.guard`, `ReaderAccount`, and `ReaderRoutes::register()` | Keep the existing host placement and account contract. Review additions through optional capabilities and leave reader-session internals outside theme and plugin projections. |
 | `CatalogueRoutes::register()`, `CartRoutes::register()`, and `BoundedWebhookRequest::capture()` | Keep their existing first-party host placement. Provider admission, payments, and commerce data internals require separate qualification. |
 | `SiteApiRoutes::register()` | The skeleton calls this internal entry point from its bootstrap. Keep it a first-party dependency while reviewing host upgrades. Qualify documented HTTP routes and token behavior with API consumers. [Site API tokens](api-tokens.md) |

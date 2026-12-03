@@ -57,9 +57,30 @@ directory. At the freeze, qualify the first inventory against its own probes. Fo
 new major, use the prior published inventory for comparison, qualify the new
 inventory, and document the removed capabilities in the upgrade guide.
 
-The candidate checker and synthetic regression fixtures prepare this workflow. The
-v1.2 freeze still needs to select the inventory, retain the real consumers, and make
-the check a release admission step. [Versioning and upgrades](versioning-and-upgrades.md)
+The candidate checker, rehearsal probes, and regression fixtures prepare this
+workflow. The v1.2 freeze selects the supported inventory, publishes its retained
+consumers, and makes the check a release admission step. [Versioning and upgrades](versioning-and-upgrades.md)
+
+## Run the combined rehearsal
+
+Use a disposable installation of the candidate packages and add the
+[Composer module fixture](#rehearse-an-installed-module-lifecycle).
+From a trusted Kitsune development checkout, run the retained pre-freeze checks together.
+
+```sh
+php bin/rehearse-extension-compatibility.php /path/to/candidate/vendor/autoload.php
+```
+
+The command uses the proposed inventory at
+`tools/extension-compatibility/candidate-v1.2.json`. Its entries pin the
+reviewed consumer bytes, so a changed probe fails the rehearsal until its
+digest is deliberately updated during review. The `stable` status describes
+the proposed v1.2 contract. The promise starts with the stable release that
+publishes the selected inventory and probes.
+
+The report includes the declaration and behavior counts with `mode` set to
+`pre-freeze`. After the freeze, same-major release admission uses the
+verified published baseline described above.
 
 ## Rehearse the candidate Blade contract
 
@@ -99,8 +120,9 @@ service provider and applies it alongside the CMS and DAM blueprints using the
 Kitsune console command. Its disposable host uses SQLite in memory and grants
 a staff user authoring permissions for the learning blueprint. It checks field
 inspection and validation, draft creation and edits, ordered relations, stale
-revision rejection, and the same draft slug in a sibling Site. Reapplying the
-blueprints must preserve the existing draft.
+revision rejection, and the same draft slug in a sibling Site. A DAM contributor
+stores a Site asset and the lesson author links it using the asset viewer role.
+The relation must survive a partial lesson edit and blueprint reapplication.
 
 ```sh
 php tools/extension-compatibility/probes/site-drafts.php /path/to/candidate/vendor/autoload.php

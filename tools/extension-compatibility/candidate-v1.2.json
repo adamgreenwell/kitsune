@@ -1,0 +1,173 @@
+{
+  "release": "1.2.0",
+  "exports": [
+    {
+      "name": "blade.unversioned",
+      "kind": "behavior",
+      "status": "stable",
+      "probe": "blade-unversioned",
+      "probe_sha256": "90ab60069e79951ac5f964f8d23df16d002be28c36cae5097c32b7a637724ae2"
+    },
+    {
+      "name": "blade.contract-one",
+      "kind": "behavior",
+      "status": "stable",
+      "probe": "blade-contract-one",
+      "probe_sha256": "945fc147cf503dc79397a47380062e355fcef15178eb09bd4d966b06b3d9cef9"
+    },
+    {
+      "name": "blueprint.registration",
+      "kind": "behavior",
+      "status": "stable",
+      "probe": "site-drafts",
+      "probe_sha256": "543f4041ab7c55ee68e5e562bd1b3bcf0bbefc1cf280b25dbd1dd503b2033da1"
+    },
+    {
+      "name": "content.scoped-drafts",
+      "kind": "behavior",
+      "status": "stable",
+      "probe": "site-drafts",
+      "probe_sha256": "543f4041ab7c55ee68e5e562bd1b3bcf0bbefc1cf280b25dbd1dd503b2033da1"
+    },
+    {
+      "name": "site.address-batch",
+      "kind": "behavior",
+      "status": "stable",
+      "probe": "site-address-batch",
+      "probe_sha256": "d7d7308c57ed7f7a1fe6bb485951704b6a3eb641cf73222960b3fdfa8a205cda"
+    },
+    {
+      "name": "module.lifecycle",
+      "kind": "behavior",
+      "status": "stable",
+      "probe": "module-lifecycle",
+      "probe_sha256": "a2a05810132645f336c50e37068980e82c43b6b5e0e6e8a5a2bcbbc3955064cd"
+    },
+    {
+      "name": "Kitsune\\Core\\Modules\\ModuleServiceProvider",
+      "kind": "class",
+      "status": "stable",
+      "probe": "module-lifecycle",
+      "probe_sha256": "a2a05810132645f336c50e37068980e82c43b6b5e0e6e8a5a2bcbbc3955064cd"
+    },
+    {
+      "name": "Kitsune\\Core\\Modules\\ModuleServiceProvider::registerModule",
+      "kind": "protected_method",
+      "status": "stable",
+      "probe": "module-lifecycle",
+      "probe_sha256": "a2a05810132645f336c50e37068980e82c43b6b5e0e6e8a5a2bcbbc3955064cd"
+    },
+    {
+      "name": "Kitsune\\Core\\Modules\\ModuleServiceProvider::bootModule",
+      "kind": "protected_method",
+      "status": "stable",
+      "probe": "module-lifecycle",
+      "probe_sha256": "a2a05810132645f336c50e37068980e82c43b6b5e0e6e8a5a2bcbbc3955064cd"
+    },
+    {
+      "name": "Kitsune\\Core\\Modules\\ModuleServiceProvider::migrationPath",
+      "kind": "method",
+      "status": "stable",
+      "probe": "module-lifecycle",
+      "probe_sha256": "a2a05810132645f336c50e37068980e82c43b6b5e0e6e8a5a2bcbbc3955064cd"
+    },
+    {
+      "name": "Kitsune\\Core\\Modules\\ModuleServiceProvider::install",
+      "kind": "method",
+      "status": "stable",
+      "probe": "module-lifecycle",
+      "probe_sha256": "a2a05810132645f336c50e37068980e82c43b6b5e0e6e8a5a2bcbbc3955064cd"
+    },
+    {
+      "name": "Kitsune\\Core\\Modules\\ModuleServiceProvider::uninstall",
+      "kind": "method",
+      "status": "stable",
+      "probe": "module-lifecycle",
+      "probe_sha256": "a2a05810132645f336c50e37068980e82c43b6b5e0e6e8a5a2bcbbc3955064cd"
+    },
+    {
+      "name": "models.scope-validation",
+      "kind": "behavior",
+      "status": "stable",
+      "probe": "model-scope",
+      "probe_sha256": "55d6c23d91a2d5c9e06ad84536b682a2fef514c3782fe7eeca72900410ec9778"
+    },
+    {
+      "name": "Kitsune\\Core\\Tenancy\\Attributes\\OrgScoped",
+      "kind": "class",
+      "status": "stable",
+      "probe": "model-scope",
+      "probe_sha256": "55d6c23d91a2d5c9e06ad84536b682a2fef514c3782fe7eeca72900410ec9778"
+    },
+    {
+      "name": "Kitsune\\Core\\Tenancy\\Attributes\\OrgScopedThroughPivot",
+      "kind": "class",
+      "status": "stable",
+      "probe": "model-scope",
+      "probe_sha256": "55d6c23d91a2d5c9e06ad84536b682a2fef514c3782fe7eeca72900410ec9778"
+    },
+    {
+      "name": "Kitsune\\Core\\Tenancy\\Attributes\\SiteScoped",
+      "kind": "class",
+      "status": "stable",
+      "probe": "model-scope",
+      "probe_sha256": "55d6c23d91a2d5c9e06ad84536b682a2fef514c3782fe7eeca72900410ec9778"
+    },
+    {
+      "name": "Kitsune\\Core\\Tenancy\\Attributes\\Unscoped",
+      "kind": "class",
+      "status": "stable",
+      "probe": "model-scope",
+      "probe_sha256": "55d6c23d91a2d5c9e06ad84536b682a2fef514c3782fe7eeca72900410ec9778"
+    },
+    {
+      "name": "Kitsune\\Core\\Validation\\Rule",
+      "kind": "class",
+      "status": "stable",
+      "probe": "model-scope",
+      "probe_sha256": "55d6c23d91a2d5c9e06ad84536b682a2fef514c3782fe7eeca72900410ec9778"
+    },
+    {
+      "name": "Kitsune\\Core\\Tenancy\\Concerns\\EnforcesScope",
+      "kind": "trait",
+      "status": "stable",
+      "probe": "model-scope",
+      "probe_sha256": "55d6c23d91a2d5c9e06ad84536b682a2fef514c3782fe7eeca72900410ec9778"
+    },
+    {
+      "name": "Kitsune\\Core\\Validation\\Rule::scopedUnique",
+      "kind": "method",
+      "status": "stable",
+      "probe": "model-scope",
+      "probe_sha256": "55d6c23d91a2d5c9e06ad84536b682a2fef514c3782fe7eeca72900410ec9778"
+    },
+    {
+      "name": "Kitsune\\Core\\Validation\\Rule::scopedExists",
+      "kind": "method",
+      "status": "stable",
+      "probe": "model-scope",
+      "probe_sha256": "55d6c23d91a2d5c9e06ad84536b682a2fef514c3782fe7eeca72900410ec9778"
+    },
+    {
+      "name": "Kitsune\\Core\\Tenancy\\Context::setOrg",
+      "kind": "method",
+      "status": "stable",
+      "probe": "model-scope",
+      "probe_sha256": "55d6c23d91a2d5c9e06ad84536b682a2fef514c3782fe7eeca72900410ec9778"
+    },
+    {
+      "name": "Kitsune\\Core\\Tenancy\\Context::setSite",
+      "kind": "method",
+      "status": "stable",
+      "probe": "model-scope",
+      "probe_sha256": "55d6c23d91a2d5c9e06ad84536b682a2fef514c3782fe7eeca72900410ec9778"
+    },
+    {
+      "name": "Kitsune\\Core\\Tenancy\\Context::forget",
+      "kind": "method",
+      "status": "stable",
+      "probe": "model-scope",
+      "probe_sha256": "55d6c23d91a2d5c9e06ad84536b682a2fef514c3782fe7eeca72900410ec9778"
+    }
+  ]
+}
