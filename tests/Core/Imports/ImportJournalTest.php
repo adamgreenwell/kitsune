@@ -92,11 +92,11 @@ it('includes adapter diagnostics in the approved bytes and refuses source blocke
 
 it('keeps a source identity across approved plans and reuses the exact execution on retry', function (): void {
     $draft = journalFixtureDraft($this->type);
-    $first = $this->journal->preview('mactacular:catalogue', 'csv', hash('sha256', 'first'), [$draft], true);
+    $first = $this->journal->preview('demo:catalogue', 'csv', hash('sha256', 'first'), [$draft], true);
     $ids = $this->journal->apply($first->report(), $first->digest());
 
     $fresh = new ImportJournal($this->context);
-    $second = $fresh->preview('mactacular:catalogue', 'json', hash('sha256', 'second'), [$draft], true);
+    $second = $fresh->preview('demo:catalogue', 'json', hash('sha256', 'second'), [$draft], true);
     expect($fresh->apply($second->report(), $second->digest()))->toBe($ids)
         ->and($fresh->apply($first->report(), $first->digest()))->toBe($ids)
         ->and(ImportSource::count())->toBe(1)
