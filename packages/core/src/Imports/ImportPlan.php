@@ -179,7 +179,7 @@ final readonly class ImportPlan
                 || ! is_string($item->code) || ! self::validKey($item->code)
                 || (property_exists($item, 'source_id') && (! is_string($item->source_id)
                     || $item->source_id === '' || strlen($item->source_id) > 4096))
-                || (property_exists($item, 'field') && (! is_string($item->field) || ! self::validKey($item->field)))) {
+                || (property_exists($item, 'field') && (self::diagnosticField($item->field) === null))) {
                 throw new InvalidArgumentException('The import report contains an invalid diagnostic.');
             }
 
@@ -310,6 +310,11 @@ final readonly class ImportPlan
         }
 
         return $normalized;
+    }
+
+    public static function diagnosticField(mixed $field): ?string
+    {
+        return is_string($field) && self::validKey($field) ? $field : null;
     }
 
     private static function validKey(string $key): bool

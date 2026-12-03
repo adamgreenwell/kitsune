@@ -15,7 +15,7 @@ declare(strict_types=1);
  * than `Site::canonicalPrefix()`'s vocabulary, so a site at `/.well-known` saved and returned 404.
  * Then it matched ONE segment while `Site::MAX_PREFIX_SEGMENTS` is 4, so `/news/fr` saved, was
  * resolvable, and could never be reached. Then widening it to a multi-segment pattern shadowed
- * Filament: `/admin/golfdom` matches a two-segment pattern, this file's routes are registered BEFORE
+ * Filament: `/admin/publisher` matches a two-segment pattern, this file's routes are registered BEFORE
  * the panel's, and the dashboard began returning 404.
  *
  * ⚠️ THE THIRD FAILURE IS THE ONE WORTH KEEPING IN MIND, because the test I wrote for the second one

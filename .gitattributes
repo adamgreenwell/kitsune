@@ -1,0 +1,6 @@
+# The upstream File Upload build includes a space inside an SVG template.
+packages/core/resources/filament/file-upload-5.12.3.js whitespace=-blank-at-eol
+# The upstream Code Editor build includes indentation inside a completion template.
+packages/core/resources/filament/code-editor-5.12.3.js whitespace=-blank-at-eol
+# The upstream Rich Editor build contains a Markdown hard-break template.
+packages/core/resources/filament/rich-editor-5.12.3.js whitespace=-blank-at-eol

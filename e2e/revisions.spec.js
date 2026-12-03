@@ -12,7 +12,7 @@ const { test, expect } = require('@playwright/test');
  * the restore left behind.
  */
 
-const EDIT = '/admin/golfdom/c/article/1/edit';
+const EDIT = '/admin/publisher/c/article/1/edit';
 
 /*
  * Click save and wait for the write to land.

@@ -1,0 +1,10 @@
+diff --git a/src/tokens.js b/src/tokens.js
+index 15f9013ca2da1bca7f480e1a73bc446f3b11a076..a66b7ddf3ae76f3b745f1860c33567d2646b96aa 100644
+--- a/src/tokens.js
++++ b/src/tokens.js
+@@ -103 +103 @@ function isHex(ch) {
+-  return ch >= 48 && ch <= 55 || ch >= 97 && ch <= 102 || ch >= 65 && ch <= 70 /* 0-9, a-f, A-F */
++  return ch >= 48 && ch <= 57 || ch >= 97 && ch <= 102 || ch >= 65 && ch <= 70 /* 0-9, a-f, A-F */
+@@ -135 +135 @@ export const expression = new ExternalTokenizer(input => {
+-      if (!isIdentifierStart(input.next) && !(input.next >= 48 && input.next <= 55) /* 0-9 */) break
++      if (!isIdentifierStart(input.next) && !(input.next >= 48 && input.next <= 57) /* 0-9 */) break

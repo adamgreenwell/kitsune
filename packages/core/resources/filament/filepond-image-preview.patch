@@ -1,0 +1,7 @@
+diff --git a/src/js/view/createImageWrapperView.js b/src/js/view/createImageWrapperView.js
+index 61beeca2c49262b84328fb64f938b6618d8e916d..b8b1d0ded569b13ae56616a0496cc21bae832410 100644
+--- a/src/js/view/createImageWrapperView.js
++++ b/src/js/view/createImageWrapperView.js
+@@ -321 +321 @@ export const createImageWrapperView = (_) => {
+-          ? calculateAverageColor(data)
++          ? calculateAverageColor(previewImage)

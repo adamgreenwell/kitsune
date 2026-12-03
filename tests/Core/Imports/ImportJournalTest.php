@@ -15,6 +15,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Once;
 use Kitsune\Core\Console\ImportDraftsCommand;
 use Kitsune\Core\Http\Middleware\ResolveSiteFromRequest;
 use Kitsune\Core\Http\Middleware\SetSiteLocale;
@@ -24,6 +25,7 @@ use Kitsune\Core\Imports\ImportPlan;
 use Kitsune\Core\Imports\ImportRedirectPlan;
 use Kitsune\Core\Imports\ImportSchema;
 use Kitsune\Core\Imports\StructuredDraftInput;
+use Kitsune\Core\Imports\WordPressSourceInput;
 use Kitsune\Core\Media\MediaDelivery;
 use Kitsune\Core\Media\MediaDisks;
 use Kitsune\Core\Models\AuditLog;
@@ -109,11 +111,11 @@ it('includes adapter diagnostics in the approved bytes and refuses source blocke
 
 it('keeps a source identity across approved plans and reuses the exact execution on retry', function (): void {
     $draft = journalFixtureDraft($this->type);
-    $first = $this->journal->preview('mactacular:catalogue', 'csv', hash('sha256', 'first'), [$draft], true);
+    $first = $this->journal->preview('demo:catalogue', 'csv', hash('sha256', 'first'), [$draft], true);
     $ids = $this->journal->apply($first->report(), $first->digest());
 
     $fresh = new ImportJournal($this->context);
-    $second = $fresh->preview('mactacular:catalogue', 'json', hash('sha256', 'second'), [$draft], true);
+    $second = $fresh->preview('demo:catalogue', 'json', hash('sha256', 'second'), [$draft], true);
     expect($fresh->apply($second->report(), $second->digest()))->toBe($ids)
         ->and($fresh->apply($first->report(), $first->digest()))->toBe($ids)
         ->and(ImportSource::count())->toBe(1)
@@ -676,15 +678,22 @@ it('approves a local WordPress projection through the command and refuses its so
     $options = ['--source' => 'fixture-wordpress', '--format' => 'wordpress-wxr', '--type' => ['post=catalogue'], '--complete' => true];
     try {
         $blockedInput = array_replace($projection, [
-            'blocked' => true, 'findings' => [['source_id' => '17', 'code' => 'ambiguous-acf-value', 'field' => 'summary']],
+            'blocked' => true,
+            'findings' => [
+                ['source_id' => '17', 'code' => 'ambiguous-acf-value', 'field' => 'summary'],
+                ['source_id' => '17', 'code' => 'ambiguous-acf-value', 'field' => str_repeat('x', 97)],
+                ['source_id' => '17', 'code' => 'unsupported-acf-value', 'field' => null],
+            ],
         ]);
         file_put_contents($path, json_encode($blockedInput, JSON_THROW_ON_ERROR));
         [$exit, $bytes] = $run('preview', $options);
         $blocked = ImportPlan::restore($bytes);
         expect($exit)->toBe(1)
-            ->and($blocked->findings)->toBe([[
-                'position' => 1, 'code' => 'wordpress-finding-ambiguous-acf-value', 'source_id' => '17', 'field' => 'summary',
-            ]])
+            ->and($blocked->findings)->toBe([
+                ['position' => 1, 'code' => 'wordpress-finding-ambiguous-acf-value', 'source_id' => '17', 'field' => 'summary'],
+                ['position' => 1, 'code' => 'wordpress-finding-ambiguous-acf-value', 'source_id' => '17'],
+                ['position' => 1, 'code' => 'wordpress-finding-unsupported-acf-value', 'source_id' => '17'],
+            ])
             ->and($blocked->sourceNotices)->toHaveCount(5);
         file_put_contents($path, $bytes);
         expect($run('digest')[0])->toBe(1)->and(Entry::count())->toBe(0);
@@ -833,6 +842,65 @@ it('streams a local WXR export through the operator command for the confirmed bl
     }
 });
 
+it('preserves explicitly empty optional ACF numbers and image references', function (): void {
+    $destinationFields = [];
+    foreach ([['rating', 'number'], ['image', 'relation']] as [$handle, $type]) {
+        $storage = FieldStorage::create([
+            'handle' => $handle, 'type' => $type, 'settings' => [], 'pii_class' => 'none', 'cardinality' => 1,
+        ]);
+        $destinationFields[$handle] = Field::create([
+            'entry_type_id' => $this->type->id, 'field_storage_id' => $storage->id,
+            'label' => $handle, 'is_required' => false,
+        ]);
+    }
+
+    $acf = static fn (bool $required): string => json_encode(['blocked' => false, 'groups' => [[
+        'post_types' => ['post'],
+        'fields' => [
+            ['name' => 'rating', 'source_key' => 'field_rating', 'required' => $required, 'proposed_kind' => 'number'],
+            ['name' => 'image', 'source_key' => 'field_image', 'required' => $required, 'proposed_kind' => 'media-reference'],
+            ['name' => '123', 'source_key' => 'field_numbered', 'required' => false, 'proposed_kind' => 'text'],
+        ],
+    ]]], JSON_THROW_ON_ERROR);
+    $meta = ['rating' => [''], '_rating' => ['field_rating'], 'image' => [''], '_image' => ['field_image']];
+    $preview = function (array $meta, bool $required = false) use ($acf): ImportPlan {
+        return app(WordPressSourceInput::class)->preview('wxr', [
+            'sha256' => hash('sha256', serialize($meta)), 'blog' => 'https://fixture.example.test',
+            'rows' => [[
+                'id' => '17', 'type' => 'post', 'status' => 'publish', 'parent' => null,
+                'utc' => '2025-01-01 12:00:00', 'content_sha256' => hash('sha256', ''),
+                'title' => 'Article', 'slug' => 'article', 'meta' => $meta,
+            ]],
+        ], 'empty-acf', $acf($required), ['post' => $this->type->id], true, [], null);
+    };
+
+    $plan = $preview($meta);
+    expect($plan->complete)->toBeTrue()
+        ->and($plan->records[0]['values'])->toBe(['rating' => null])
+        ->and($plan->records[0]['links'])->toBe(['image' => []]);
+    expect($this->journal->apply($plan->report(), $plan->digest()))->toHaveCount(1)
+        ->and(Entry::query()->sole()->values)->toBe(['rating' => null]);
+
+    $required = $preview($meta, required: true);
+    $badReference = $preview([...$meta, '_image' => ['unreviewed'], '123' => ['Example'], '_123' => ['unreviewed']]);
+    expect($required->complete)->toBeFalse()
+        ->and(array_column($required->findings, 'code'))->toBe(['wordpress-finding-unsupported-acf-value', 'wordpress-finding-unsupported-acf-value'])
+        ->and($badReference->complete)->toBeFalse()
+        ->and($badReference->findings)->toBe([
+            ['position' => 1, 'code' => 'wordpress-finding-ambiguous-acf-value', 'source_id' => '17', 'field' => 'image'],
+            ['position' => 1, 'code' => 'wordpress-finding-ambiguous-acf-value', 'source_id' => '17', 'field' => '123'],
+        ]);
+
+    $destinationFields['rating']->update(['is_required' => true]);
+    Once::flush();
+    expect(array_column($preview($meta)->findings, 'code'))->toBe(['invalid-field-values']);
+
+    $destinationFields['rating']->update(['is_required' => false]);
+    $destinationFields['image']->update(['is_required' => true]);
+    Once::flush();
+    expect(array_column($preview($meta)->findings, 'code'))->toBe(['required-relation-missing']);
+});
+
 it('validates custom fields through the same contract as the Site API in both formats', function (): void {
     foreach ([
         ['summary', 'text', [], true],
@@ -861,9 +929,18 @@ it('validates custom fields through the same contract as the Site API in both fo
     ]), $types, true);
     $missing = $input->preview('json', 'catalogue', $json($row), $types, true);
     $invalid = $input->preview('json', 'catalogue', $json($row + ['values' => null]), $types, true);
+    $multiple = $input->preview('json', 'catalogue', $json($row + [
+        'values' => ['sort_order' => 'example', 'undeclared' => 'value outside the report'],
+    ]), $types, true);
     expect($incorrect->findings)->toBe([['position' => 1, 'code' => 'invalid-field-values', 'field' => 'permalink']])
         ->and($missing->findings)->toBe([['position' => 1, 'code' => 'invalid-field-values', 'field' => 'summary']])
         ->and($invalid->findings)->toBe([['position' => 1, 'code' => 'structured-invalid-object', 'field' => 'values']])
+        ->and($multiple->findings)->toBe([
+            ['position' => 1, 'code' => 'invalid-field-values'],
+            ['position' => 1, 'code' => 'invalid-field-values', 'field' => 'summary'],
+            ['position' => 1, 'code' => 'invalid-field-values', 'field' => 'sort_order'],
+        ])
+        ->and($multiple->report())->not->toContain('undeclared', 'value outside the report')
         ->and(Entry::count())->toBe(0)
         ->and(ImportSource::count())->toBe(0);
 
@@ -1174,6 +1251,18 @@ it('plans the selected WordPress rich text field and writes only reviewed draft 
         expect($classicStatus)->toBe(0)
             ->and(ImportPlan::restore($classicReport)->records[0]['values']['source_body'])
             ->toBe('<p>First &amp; second.</p><p>Next paragraph.<br>New line.</p>');
+        $classicMarkup = "<p>Opening.</p>\n\n<!-- Editorial marker --><p>Closing.</p>";
+        [$classicMarkupStatus, $classicMarkupBytes] = $preview(
+            $classicMarkup,
+            postMeta: '<category domain="category" nicename="review-fixture">Review fixture term</category>',
+        );
+        expect($classicMarkupStatus)->toBe(0)->and(Entry::count())->toBe(0)
+            ->and(ImportPlan::restore($classicMarkupBytes)->sourceNotices)->toContain(
+                ['position' => 1, 'code' => 'wordpress-body-markup-normalized', 'source_id' => '17', 'field' => 'source_body'],
+                ['position' => 1, 'code' => 'wordpress-body-classic-layout-needs-review', 'source_id' => '17', 'field' => 'source_body'],
+                ['position' => 1, 'code' => 'wordpress-taxonomy-links-not-imported', 'source_id' => '17'],
+            )->and($classicMarkupBytes)->not->toContain('Review fixture term', 'review-fixture');
+
         [$literalStatus] = $preview('<p>Docs show &lt;img&gt; as text.</p>');
         expect($literalStatus)->toBe(0);
 
