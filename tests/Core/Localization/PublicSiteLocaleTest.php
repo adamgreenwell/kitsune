@@ -125,7 +125,7 @@ describe('a public request resolves its site with no org context', function (): 
      */
     it('clears the previous Org and Site when the public address has no match', function (): void {
         config()->set('app.locale', 'en');
-        expect(serve('http://localhost/golfdom-ar'))->toBe('ar')
+        expect(serve('http://localhost'.$this->arabic->base_url))->toBe('ar')
             ->and(app(Context::class)->siteId())->toBe($this->arabic->id)
             ->and(app(Context::class)->orgId())->toBe($this->org->id);
 
