@@ -71,6 +71,6 @@ directory. At the freeze, qualify the first inventory against its own probes. Fo
 new major, use the prior published inventory for comparison, qualify the new
 inventory, and document the removed capabilities in the upgrade guide.
 
-The candidate checker and synthetic regression fixtures prepare this workflow. The
-v1.2 freeze still needs to select the inventory, retain the real consumers, and make
-the check a release admission step. [Versioning and upgrades](versioning-and-upgrades.md)
+Stable signing requires a signed qualification for the exact manifest starting
+at v1.2.0. The freeze still needs to select the inventory and retain the published
+consumers. [Release artifact qualification](release-artifacts.md#qualify-stable-extension-releases) · [Versioning and upgrades](versioning-and-upgrades.md)

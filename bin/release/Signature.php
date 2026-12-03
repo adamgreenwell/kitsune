@@ -17,7 +17,7 @@ use SensitiveParameter;
 /** RSA PKCS#1 v1.5/SHA-256, usable through the already-required OpenSSL extension. */
 final class Signature
 {
-    public static function sign(string $raw, #[SensitiveParameter] string $privatePem, #[SensitiveParameter] string $passphrase, string $publicPem, string $expectedFingerprint, string $version, string $channel): string
+    public static function sign(string $raw, #[SensitiveParameter] string $privatePem, #[SensitiveParameter] string $passphrase, string $publicPem, string $expectedFingerprint, string $version, string $channel, ?ExtensionReleaseQualification $qualification = null): string
     {
         $manifest = Manifest::parse($raw);
         if ($manifest->version !== $version || $manifest->channel !== $channel
@@ -25,6 +25,13 @@ final class Signature
             || ! str_starts_with($privatePem, '-----BEGIN ENCRYPTED PRIVATE KEY-----')) {
             throw new InvalidArgumentException('Signing identity or encrypted private-key input refused.');
         }
+        if ($manifest->extensionContractVersion() !== null) {
+            if ($qualification === null) {
+                throw new InvalidArgumentException('Stable extension releases require a signed compatibility qualification.');
+            }
+            $qualification->requireFor($manifest, $expectedFingerprint);
+        }
+
         $key = @openssl_pkey_get_private($privatePem, $passphrase);
         if ($key === false) {
             throw new InvalidArgumentException('Encrypted signing key could not be opened.');

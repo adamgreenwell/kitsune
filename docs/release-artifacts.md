@@ -155,6 +155,62 @@ capture stdout into a new, exclusively created file in the operator's protected 
 manifest/signature output separate from diagnostic stderr and check exit status before using either file.
 No real signing ceremony or publication has been authorized or performed by adding these commands.
 
+### Qualify stable extension releases
+
+Starting with v1.2.0, a stable release lists the extension inventory as
+`extension-inventory.json` with the `provenance` role and platform `any`.
+It also lists each native runtime archive used for the release. The statement
+qualifies the native runtimes. The candidate manifest binds the checksums of all
+listed artifacts, including any Docker artifacts. Run the tool on the
+qualification host before transferring the manifest to the offline signing host.
+
+```sh
+php bin/qualify-extension-release.php \
+  "$candidate_manifest" "$candidate_artifacts" "$candidate_probes" \
+  > "$qualification_statement"
+```
+
+Capture stdout in a newly and exclusively created file and check the exit status
+before using the statement. This form applies to the initial v1.2.0 contract.
+For a later release, append
+the preceding published manifest, detached signature, public key, independently
+confirmed fingerprint, exact stable version, artifact directory and retained
+probes directory in that order. Select the latest published release for the
+same major. At a new major, use the latest published release from the previous
+major. The check binds the statement to the candidate manifest and, where
+applicable, the authenticated published manifest.
+
+The qualification custodian signs the exact statement bytes with a separate
+approved RSA key using SHA-256. This command produces the raw detached
+signature and prompts the custodian for the encrypted key's passphrase.
+
+```sh
+openssl dgst -sha256 -sign "$encrypted_qualification_key_file" \
+  -out "$qualification_signature" "$qualification_statement"
+```
+
+Confirm the qualification fingerprint against the approved key record prepared
+for the ceremony. For a later release, supply the independently confirmed
+SHA-256 of the retained published manifest.
+
+```sh
+php bin/release-artifacts.php sign \
+  --manifest="$manifest_file" --key="$public_key_file" \
+  --fingerprint="$independently_confirmed_fingerprint" \
+  --version="$requested_version" --channel=stable \
+  --qualification="$qualification_statement" \
+  --qualification-signature="$qualification_signature" \
+  --qualification-key="$qualification_public_key_file" \
+  --qualification-fingerprint="$independently_confirmed_qualification_fingerprint" \
+  --published-manifest-sha256="$independently_confirmed_published_manifest_sha256" \
+  < "$encrypted_private_key_file" 3< "$private_passphrase_input"
+```
+
+Omit the published manifest SHA-256 option for the initial v1.2.0 contract.
+The signer verifies the qualification signature and manifest identities before
+reading the release private key. Test-channel releases and stable releases
+with versions below v1.2.0 use the signing command in the previous section.
+
 ## Offline verifier
 
 After obtaining the manifest, detached signature, public key and artifact directory through the separately
