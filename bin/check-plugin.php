@@ -193,10 +193,9 @@ foreach ($files as $file => $mapped) {
         $ruleConstructor = $node instanceof Node\Expr\New_ && $node->class instanceof Node\Name
             && in_array(strtolower($node->class->toString()), ['illuminate\\validation\\rules\\unique', 'illuminate\\validation\\rules\\exists'], true);
         $possibleRuleString = $node instanceof Node\Scalar\String_ && preg_match('/(?:^|\|)\s*(?:unique|exists)\s*:/i', $node->value) === 1;
-        $ruleValue = $possibleRuleString ? validationValueRoot($node) : null;
-        $bareRuleString = $ruleValue !== null && hasValidationRuleContext($ruleValue);
-        if ($ruleValue !== null && ! $bareRuleString && $ruleValue->getAttribute('parent') instanceof Node\Expr\Assign) {
-            $review[] = $report($relative, $node, 'review-indirect-validation-rule');
+        $validationFinding = $possibleRuleString ? validationLiteralFinding(validationValueRoot($node)) : null;
+        if ($validationFinding !== null && $validationFinding !== 'bare-validation-rule') {
+            $review[] = $report($relative, $node, $validationFinding);
         }
         $ruleMethod = in_array($method, ['unique', 'exists'], true);
         $filamentRule = false;
@@ -208,7 +207,7 @@ foreach ($files as $file => $mapped) {
             $filamentRule = $field instanceof Node\Expr\StaticCall && $field->class instanceof Node\Name
                 && str_starts_with(strtolower($field->class->toString()), 'filament\\forms\\components\\');
         }
-        if ($ruleConstructor || $bareRuleString || $filamentRule || ($ruleMethod && $target === 'illuminate\\validation\\rule')) {
+        if ($ruleConstructor || $validationFinding === 'bare-validation-rule' || $filamentRule || ($ruleMethod && $target === 'illuminate\\validation\\rule')) {
             $issues[] = $report($relative, $node, 'bare-validation-rule');
         }
     }
@@ -381,41 +380,83 @@ function validationValueRoot(Node\Scalar\String_ $node): Node
     return $node;
 }
 
-function hasValidationRuleContext(Node $node): bool
+function validationLiteralFinding(Node $node): ?string
 {
     $parent = $node->getAttribute('parent');
+    if ($parent instanceof Node\Expr\Assign) {
+        return 'review-indirect-validation-rule';
+    }
     if ($parent instanceof Node\Stmt\Return_) {
         $owner = $parent->getAttribute('parent');
         while ($owner instanceof Node && ! $owner instanceof Node\FunctionLike) {
             $owner = $owner->getAttribute('parent');
         }
 
-        return $owner instanceof Node\Stmt\ClassMethod && strtolower($owner->name->toString()) === 'rules';
+        return $owner instanceof Node\Stmt\ClassMethod && strtolower($owner->name->toString()) === 'rules'
+            ? 'bare-validation-rule'
+            : null;
     }
 
     if (! $parent instanceof Node\Arg) {
-        return false;
+        return null;
     }
 
     $call = $parent->getAttribute('parent');
     if ((! $call instanceof Node\Expr\MethodCall && ! $call instanceof Node\Expr\StaticCall)
         || ! $call->name instanceof Node\Identifier) {
-        return false;
+        return null;
     }
 
     $method = strtolower($call->name->toString());
     $validatorFacade = $call instanceof Node\Expr\StaticCall && $call->class instanceof Node\Name
         && strtolower($call->class->toString()) === 'illuminate\\support\\facades\\validator';
-    $firstRuleArgument = match ($method) {
+    $ruleArgument = match ($method) {
         'rules' => 0,
         'validate' => $validatorFacade ? 1 : 0,
         'validatewithbag' => 1,
         'make' => $validatorFacade ? 1 : null,
         default => null,
     };
+    if ($ruleArgument === null) {
+        return null;
+    }
+    if ($parent->name !== null) {
+        return $parent->name->toString() === 'rules' ? 'bare-validation-rule' : null;
+    }
 
-    return $firstRuleArgument !== null
-        && ($parent->name === null ? ($call->args[$firstRuleArgument] ?? null) === $parent : $parent->name->toString() === 'rules');
+    if ($call instanceof Node\Expr\MethodCall && $call->var instanceof Node\Expr\Variable && $call->var->name === 'this'
+        && in_array($method, ['validate', 'validatewithbag'], true)) {
+        // Controller helpers take a Request before the rules. Request macros do not.
+        $controllerArgument = $ruleArgument + 1;
+        if (hasLocalControllerValidationTrait($call, $method)) {
+            $ruleArgument = $controllerArgument;
+        } elseif (($call->args[$ruleArgument] ?? null) === $parent || ($call->args[$controllerArgument] ?? null) === $parent) {
+            return 'review-ambiguous-validation-rule';
+        }
+    }
+
+    return ($call->args[$ruleArgument] ?? null) === $parent ? 'bare-validation-rule' : null;
+}
+
+function hasLocalControllerValidationTrait(Node\Expr\MethodCall $call, string $method): bool
+{
+    $owner = $call->getAttribute('parent');
+    while ($owner instanceof Node && ! $owner instanceof Node\Stmt\ClassLike) {
+        $owner = $owner->getAttribute('parent');
+    }
+    if (! $owner instanceof Node\Stmt\ClassLike || $owner->getMethod($method) !== null) {
+        return false;
+    }
+
+    foreach ($owner->getTraitUses() as $use) {
+        foreach ($use->traits as $trait) {
+            if ($use->adaptations === [] && strtolower($trait->toString()) === 'illuminate\\foundation\\validation\\validatesrequests') {
+                return true;
+            }
+        }
+    }
+
+    return false;
 }
 
 echo json_encode(['files' => count($files), 'issues' => $issues, 'review' => $review], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE).PHP_EOL;

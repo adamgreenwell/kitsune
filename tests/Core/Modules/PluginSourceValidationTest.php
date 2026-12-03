@@ -176,12 +176,82 @@ it('reads facade validation rules separately from submitted data', function (): 
             {
                 return Validator::validate(['label' => 'exists: support availability'], ['label' => ['required', 'string']]);
             }
+
+            public function validateRequest(\Illuminate\Http\Request $request): array
+            {
+                return $request->validateWithBag('labels', ['label' => ['required']], ['label.required' => 'exists: support availability']);
+            }
         }
         SOURCE);
 
     $result = new Process([PHP_BINARY, dirname(__DIR__, 3).'/bin/check-plugin.php', '--strict', $this->plugin]);
     expect($result->run())->toBe(0)
         ->and(json_decode($result->getOutput(), true, flags: JSON_THROW_ON_ERROR))->toMatchArray(['issues' => [], 'review' => []]);
+});
+
+it('checks the controller trait rule arguments separately from messages', function (): void {
+    File::put($this->plugin.'/src/LabelsController.php', <<<'SOURCE'
+        <?php
+        namespace Fixture\Content;
+
+        use Illuminate\Foundation\Validation\ValidatesRequests as ChecksRequests;
+        use Illuminate\Http\Request;
+
+        final class LabelsController
+        {
+            use ChecksRequests;
+
+            public function store(Request $request): array
+            {
+                return $this->validate($request, ['label' => ['unique:public_labels,label']], [
+                    'label.unique' => 'exists: support availability',
+                ]);
+            }
+
+            public function update(Request $request): array
+            {
+                return $this->validateWithBag('labels', $request, ['label' => ['unique:public_labels,label']], [
+                    'label.unique' => 'exists: support availability',
+                ]);
+            }
+        }
+        SOURCE);
+
+    $result = new Process([PHP_BINARY, dirname(__DIR__, 3).'/bin/check-plugin.php', '--strict', $this->plugin]);
+    expect($result->run())->toBe(1)->and($result->getErrorOutput())->toBe('');
+    $report = json_decode($result->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+    expect(array_column($report['issues'], 'rule'))->toBe(['bare-validation-rule', 'bare-validation-rule'])
+        ->and($report['review'])->toBe([]);
+});
+
+it('reports inherited controller validation for review when the signature is ambiguous', function (): void {
+    File::put($this->plugin.'/src/BaseController.php', <<<'SOURCE'
+        <?php
+        namespace Fixture\Content;
+
+        abstract class BaseController
+        {
+            use \Illuminate\Foundation\Validation\ValidatesRequests;
+        }
+        SOURCE);
+    File::put($this->plugin.'/src/LabelsController.php', <<<'SOURCE'
+        <?php
+        namespace Fixture\Content;
+
+        final class LabelsController extends BaseController
+        {
+            public function store(\Illuminate\Http\Request $request): array
+            {
+                return $this->validate($request, ['label' => ['unique:public_labels,label']]);
+            }
+        }
+        SOURCE);
+
+    $result = new Process([PHP_BINARY, dirname(__DIR__, 3).'/bin/check-plugin.php', '--strict', $this->plugin]);
+    expect($result->run())->toBe(3)->and($result->getErrorOutput())->toBe('');
+    $report = json_decode($result->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+    expect($report['issues'])->toBe([])
+        ->and(array_column($report['review'], 'rule'))->toBe(['review-ambiguous-validation-rule']);
 });
 
 it('flags a possible rule literal inside an assigned array for review', function (): void {
