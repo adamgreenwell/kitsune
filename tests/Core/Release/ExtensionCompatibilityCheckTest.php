@@ -124,15 +124,21 @@ function extensionCompatibilityInput(string $directory): array
     return [$source, $old, $new];
 }
 
-function runExtensionCompatibilityFixture(string $directory, array $old, array $new): Process
+/** @param  array{string, string}|null  $archive */
+function runExtensionCompatibilityFixture(string $directory, array $old, array $new, ?array $archive = null): Process
 {
     foreach (['published' => $old, 'candidate' => $new] as $name => $inventory) {
         file_put_contents($directory.'/'.$name.'.json', json_encode($inventory, JSON_THROW_ON_ERROR));
     }
 
     $process = new Process([PHP_BINARY, dirname(__DIR__, 3).'/bin/check-extension-compatibility.php',
-        $directory.'/published.json', $directory.'/candidate.json', $directory.'/autoload.php',
+        ...($archive === null ? [] : ['--runtime-archive']),
+        $directory.'/published.json', $directory.'/candidate.json',
+        ...($archive ?? [$directory.'/autoload.php']),
         $directory.'/published', $directory.'/candidate']);
+    if ($archive !== null) {
+        $process->setEnv(['TMPDIR' => $directory.'/extractions']);
+    }
     $process->run();
 
     return $process;
@@ -153,6 +159,31 @@ it('runs the unchanged plugin and theme plus the replacement consumer on the can
     expect($report->getExitCode())->toBe(0)
         ->and(json_decode($report->getOutput(), true, flags: JSON_THROW_ON_ERROR))
         ->toBe(['published' => '1.2.0', 'candidate' => '1.3.0', 'exports' => 4, 'probes' => 3]);
+});
+
+it('checks the verified runtime archive used to package the candidate', function (): void {
+    $runtime = $this->dir.'/runtime';
+    $extractions = $this->dir.'/extractions';
+    mkdir($runtime.'/vendor', 0700, true);
+    mkdir($extractions, 0700);
+    copy($this->dir.'/autoload.php', $runtime.'/vendor/autoload.php');
+    copy($this->dir.'/contract.php', $runtime.'/vendor/contract.php');
+    $archive = $this->dir.'/runtime.tar.gz';
+    chmod($runtime.'/vendor', 0555);
+    (new Process(['/usr/bin/tar', '-czf', $archive, '-C', $runtime, '.']))->mustRun();
+    chmod($runtime.'/vendor', 0755);
+    $digest = hash_file('sha256', $archive);
+
+    $report = runExtensionCompatibilityFixture($this->dir, $this->published, $this->candidate, [$archive, $digest]);
+    expect($report->getExitCode())->toBe(0)
+        ->and(json_decode($report->getOutput(), true, flags: JSON_THROW_ON_ERROR))
+        ->toBe(['published' => '1.2.0', 'candidate' => '1.3.0', 'exports' => 4, 'probes' => 3, 'runtime_archive_sha256' => $digest])
+        ->and(scandir($extractions))->toBe(['.', '..']);
+
+    $refused = runExtensionCompatibilityFixture($this->dir, $this->published, $this->candidate, [$archive, hash('sha256', 'another release')]);
+    expect($refused->getExitCode())->toBe(1)
+        ->and($refused->getErrorOutput())->toContain('differs from the verified release')
+        ->and(scandir($extractions))->toBe(['.', '..']);
 });
 
 it('refuses runtime visibility or invocation regressions while the inventory is unchanged', function (string $from, string $to, string $diagnostic): void {
