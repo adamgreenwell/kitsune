@@ -33,7 +33,7 @@ uses host-defined keys and the host’s access checks.
   public image delivery remains through the existing Site media path.
 
 Qualify old templates and contract 1, each with its own published probe. Use the real
-Mactacular theme and a second consumer. Cover sibling Sites, another Org, RTL, menu
+personal-site demo theme and a second consumer. Cover sibling Sites, another Org, RTL, menu
 and related link shapes, explicit field selection, and long-lived contexts.
 [Blade theme operator guide](blade-themes.md)
 
@@ -70,7 +70,8 @@ The skeleton and first-party modules also call implementation classes directly.
 The copied reader model implements `AnchorsReaderErasure` and uses
 `ReaderColumnClass` alongside `ReaderAccount`. Review these dependencies as part
 of the host upgrade, including the host-owned erasure anchor. Record direct
-internal usages and migrate the ones that need an independent extension path. The Mactacular importer is the first case for the narrow draft
+internal usages and migrate the ones that need an independent extension path. The personal-site
+demo importer is the first case for the narrow draft
 field and write services. Keep packaged baseline consumers when retiring the old
 first-party calls.
 
