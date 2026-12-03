@@ -32,7 +32,7 @@ beforeEach(function (): void {
     ExportOwnerFx::boot();
     $this->world = ReaderFixture::world();
     DB::table('orgs')->update(['currency' => 'USD']);
-    $this->site = $this->world['sites']['golfdom'];
+    $this->site = $this->world['sites']['publisher'];
     app(Context::class)->setSite($this->site);
     $this->owner = ExportOwnerFx::member();
     Module::create(['handle' => 'kitsune/commerce', 'version' => ModuleDiscovery::version('kitsune/commerce'), 'is_enabled' => true, 'installed_at' => now()]);
@@ -40,7 +40,7 @@ beforeEach(function (): void {
     ModuleKernel::boot(app());
     $this->order = OrderFixture::plant($this->site);
     $this->second = OrderFixture::plant($this->site);
-    $this->sibling = OrderFixture::plant($this->world['sites']['golfdom-fr']);
+    $this->sibling = OrderFixture::plant($this->world['sites']['publisher-fr']);
     $this->foreign = OrderFixture::plant($this->world['sites']['rival']);
 });
 
@@ -53,7 +53,7 @@ function ownerExportRequest(array $body = [], array $query = [], bool $token = t
     if (($query['_token'] ?? null) === 'valid') {
         $query['_token'] = $session->token();
     }
-    $request = Request::create('https://localhost/admin/golfdom/storefront/orders/export?'.http_build_query($query), 'POST',
+    $request = Request::create('https://localhost/admin/publisher/storefront/orders/export?'.http_build_query($query), 'POST',
         ($token ? ['_token' => $session->token()] : []) + $body, [], [],
         ($json ? ['CONTENT_TYPE' => 'application/json'] : []) + ($header ? ['HTTP_X_CSRF_TOKEN' => $session->token()] : []));
     $request->setLaravelSession($session);
@@ -95,7 +95,7 @@ it('continues only with a cursor for the same selected Site and export profile',
     $csv = ownerExportRequest(['format' => 'csv', 'limit' => '1', 'cursor' => $cursor]);
     expect($csv->getStatusCode())->toBe(200)->and($csv->getContent())->toContain($this->second->reference)->not->toContain($this->order->reference);
     expect(ownerExportRequest(['include_billing' => '1', 'cursor' => $cursor])->getStatusCode())->toBe(503);
-    app(Context::class)->setSite($this->world['sites']['golfdom-fr']);
+    app(Context::class)->setSite($this->world['sites']['publisher-fr']);
     expect(ownerExportRequest(['cursor' => $cursor])->getStatusCode())->toBe(503);
 });
 
@@ -122,7 +122,7 @@ it('rechecks owner runtime and Org admission at download time', function (string
         'disabled' => DB::table('modules')->where('handle', 'kitsune/commerce')->update(['is_enabled' => false]),
         'stale' => DB::table('modules')->where('handle', 'kitsune/commerce')->update(['version' => 'old']),
         'foreign Org' => app(Context::class)->setSite($this->world['sites']['rival']),
-        'no Site' => app(Context::class)->forget()->setOrg($this->world['golfdom']),
+        'no Site' => app(Context::class)->forget()->setOrg($this->world['publisher']),
     };
     Permissions::forget();
     $response = ownerExportRequest();
@@ -140,7 +140,7 @@ it('returns no partial attachment when a later retained graph is malformed', fun
 it('redacts admission exceptions and refuses a host callback changing the selected Site', function (string $attack): void {
     $dispatcher = Module::getEventDispatcher();
     Module::setEventDispatcher(clone $dispatcher);
-    $sibling = $this->world['sites']['golfdom-fr'];
+    $sibling = $this->world['sites']['publisher-fr'];
     Module::retrieved(static function () use ($attack, $sibling): void {
         if ($attack === 'exception') {
             throw new RuntimeException('Private admission failure about historical-buyer@example.test');

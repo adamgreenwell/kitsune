@@ -73,6 +73,6 @@ echo json_encode([
     'enabled' => Schema::hasTable('module_uninstalls') ? Module::isEnabled('kitsune/commerce') : null,
     'provider_registered' => $app->getProviders(CommerceServiceProvider::class) !== [],
     'currency_route' => $route?->uri(),
-    'currency_url' => $route === null ? null : CurrencyResource::getUrl('index', ['tenant' => 'golfdom'], panel: 'admin'),
+    'currency_url' => $route === null ? null : CurrencyResource::getUrl('index', ['tenant' => 'publisher'], panel: 'admin'),
     'dashboard_route' => $app->make('router')->getRoutes()->getByName('filament.admin.pages.dashboard')?->uri(),
 ], JSON_THROW_ON_ERROR);

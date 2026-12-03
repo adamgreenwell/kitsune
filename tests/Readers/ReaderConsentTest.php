@@ -23,29 +23,29 @@ use Kitsune\Core\Tests\Fixtures\ReaderFixture;
 
 beforeEach(function (): void {
     $this->world = ReaderFixture::world();
-    ReaderFixture::mode($this->world['golfdom'], 'sign-in');
+    ReaderFixture::mode($this->world['publisher'], 'sign-in');
     ReaderFixture::mode($this->world['rival'], 'sign-in');
-    $site = $this->world['sites']['golfdom'];
+    $site = $this->world['sites']['publisher'];
     $site->settings = [
         'reader_consent_profiling' => ['notice_version' => '2026-11', 'retention_days' => 30],
         'reader_consent_support_widget' => ['notice_version' => '2026-11', 'retention_days' => 7],
     ];
     $site->save();
-    $this->reader = ReaderFixture::reader($this->world['golfdom'], 'reader-consent@kitsune.test');
+    $this->reader = ReaderFixture::reader($this->world['publisher'], 'reader-consent@kitsune.test');
     ReaderFixture::signIn($this->reader);
 });
 
 it('records each purpose from an explicit form and withdraws it on the next request', function (): void {
-    $path = '/golfdom/account/privacy';
-    $this->readerGet('/golfdom/account')->assertOk()->assertSee($path);
-    $this->readerGet($path)->assertOk()->assertSee('These choices apply only to Golfdom.')
+    $path = '/publisher/account/privacy';
+    $this->readerGet('/publisher/account')->assertOk()->assertSee($path);
+    $this->readerGet($path)->assertOk()->assertSee('These choices apply only to Publisher.')
         ->assertHeader('Cache-Control', 'no-store, private')->assertSee('name="notice" value="2026-11"', false);
 
     $grant = ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => '2026-11'];
     $this->readerPost($path, $grant)->assertStatus(303)->assertRedirect($path);
     $this->readerPost($path, $grant)->assertStatus(303);
     $this->readerGet($path)->assertOk()->assertSee('Withdraw permission')->assertSee('Allowed');
-    $this->readerGet('/golfdom-fr/account/privacy')->assertOk()->assertDontSee('Allowed');
+    $this->readerGet('/publisher-fr/account/privacy')->assertOk()->assertDontSee('Allowed');
     $this->readerGet('/rival/account/privacy')->assertRedirect('/rival/account/sign-in');
     $this->readerPost($path, ['purpose' => 'profiling', 'decision' => 'withdraw'])->assertStatus(303);
     $this->readerGet($path)->assertOk()->assertDontSee('Allowed');
@@ -56,16 +56,16 @@ it('records each purpose from an explicit form and withdraws it on the next requ
 
 it('refuses forged or stale choices and missing CSRF tokens', function (): void {
     $payload = ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => '2026-11'];
-    $this->readerPost('/golfdom-fr/account/privacy', $payload)->assertStatus(409);
-    $this->readerPost('/golfdom/account/privacy', ['notice' => 'old'] + $payload)->assertStatus(409);
-    $this->readerPost('/golfdom/account/privacy', ['purpose' => 'undefined'] + $payload)->assertStatus(422);
-    $this->readerPost('/golfdom/account/privacy', $payload, token: false)->assertStatus(419);
+    $this->readerPost('/publisher-fr/account/privacy', $payload)->assertStatus(409);
+    $this->readerPost('/publisher/account/privacy', ['notice' => 'old'] + $payload)->assertStatus(409);
+    $this->readerPost('/publisher/account/privacy', ['purpose' => 'undefined'] + $payload)->assertStatus(422);
+    $this->readerPost('/publisher/account/privacy', $payload, token: false)->assertStatus(419);
 
     expect(DB::table('reader_consent_events')->exists())->toBeFalse();
 });
 
 it('honors GPC alongside an invalid duplicate and keeps the saved state off the shared web', function (): void {
-    $path = '/golfdom/account/privacy';
+    $path = '/publisher/account/privacy';
     $payload = ['purpose' => 'support_widget', 'decision' => 'grant', 'notice' => '2026-11'];
     $this->readerPost($path, $payload)->assertStatus(303);
     $this->readerGet($path, ['Sec-GPC' => '0, 1'])->assertOk()
@@ -78,16 +78,16 @@ it('honors GPC alongside an invalid duplicate and keeps the saved state off the 
 });
 
 it('prevents pruning a newer short-lived grant from reactivating an earlier grant', function (): void {
-    $path = '/golfdom/account/privacy';
+    $path = '/publisher/account/privacy';
     $this->freezeTime();
     $this->readerPost($path, ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => '2026-11'])->assertStatus(303);
-    $site = $this->world['sites']['golfdom'];
+    $site = $this->world['sites']['publisher'];
     $site->settings = ['reader_consent_profiling' => ['notice_version' => '2026-12', 'retention_days' => 1]];
     $site->save();
     $this->readerPost($path, ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => '2026-12'])->assertStatus(303);
     $this->travel(2)->days();
-    app(Context::class)->forget()->setOrg($this->world['golfdom']);
-    expect(app(ReaderConsents::class)->sweep($this->world['golfdom']->id))->toBe(0);
+    app(Context::class)->forget()->setOrg($this->world['publisher']);
+    expect(app(ReaderConsents::class)->sweep($this->world['publisher']->id))->toBe(0);
     expect(ReaderConsentEvent::query()->count())->toBe(2);
     ReaderFixture::forget();
     $site->settings = ['reader_consent_profiling' => ['notice_version' => '2026-11', 'retention_days' => 30]];
@@ -96,13 +96,13 @@ it('prevents pruning a newer short-lived grant from reactivating an earlier gran
 });
 
 it('exports scoped events and erases all of the subjects Sites without touching a matching foreign key', function (): void {
-    $site = $this->world['sites']['golfdom-fr'];
+    $site = $this->world['sites']['publisher-fr'];
     $site->settings = ['reader_consent_profiling' => ['notice_version' => 'v1', 'retention_days' => 30]];
     $site->save();
     $readerKey = (string) $this->reader->getKey();
-    $this->readerPost('/golfdom-fr/account/privacy', ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => 'v1'])->assertStatus(303);
-    $this->readerPost('/golfdom/account/privacy', ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => '2026-11'])->assertStatus(303);
-    $this->readerPost('/golfdom/account/privacy', ['purpose' => 'profiling', 'decision' => 'withdraw'])->assertStatus(303);
+    $this->readerPost('/publisher-fr/account/privacy', ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => 'v1'])->assertStatus(303);
+    $this->readerPost('/publisher/account/privacy', ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => '2026-11'])->assertStatus(303);
+    $this->readerPost('/publisher/account/privacy', ['purpose' => 'profiling', 'decision' => 'withdraw'])->assertStatus(303);
     $row = (array) DB::table('reader_consent_events')->first();
     unset($row['id']);
     DB::table('reader_consent_events')->insert([
@@ -113,19 +113,19 @@ it('exports scoped events and erases all of the subjects Sites without touching 
     app('session.store')->flush();
     ReaderFixture::forget();
     $console = app(Kernel::class);
-    $arguments = ['--org' => 'golfdom', '--reader' => $readerKey];
+    $arguments = ['--org' => 'publisher', '--reader' => $readerKey];
     $exit = $console->call('kitsune:readers', ['action' => 'export'] + $arguments);
     $output = $console->output();
     expect($exit)->toBe(0, $output);
     $export = json_decode($output, true, flags: JSON_THROW_ON_ERROR);
-    expect(array_column($export['consents'], 'site'))->toBe([$site->id, $this->world['sites']['golfdom']->id, $this->world['sites']['golfdom']->id])
+    expect(array_column($export['consents'], 'site'))->toBe([$site->id, $this->world['sites']['publisher']->id, $this->world['sites']['publisher']->id])
         ->and(array_column($export['consents'], 'granted'))->toBe([true, true, false]);
     expect($console->call('kitsune:readers', ['action' => 'erase', '--force' => true] + $arguments))->toBe(0, $console->output())
         ->and(DB::table('reader_consent_events')->pluck('org_id')->all())->toBe([$this->world['rival']->id]);
 });
 
 it('rolls erasure back if a host observer recreates consent custody', function (): void {
-    $this->readerPost('/golfdom/account/privacy', ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => '2026-11'])->assertStatus(303);
+    $this->readerPost('/publisher/account/privacy', ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => '2026-11'])->assertStatus(303);
     $row = (array) DB::table('reader_consent_events')->first();
     $recreated = false;
     $this->reader::deleted(static function () use ($row, &$recreated): void {
@@ -135,7 +135,7 @@ it('rolls erasure back if a host observer recreates consent custody', function (
     app('session.store')->flush();
     ReaderFixture::forget();
     $console = app(Kernel::class);
-    expect($console->call('kitsune:readers', ['action' => 'erase', '--org' => 'golfdom', '--reader' => (string) $this->reader->getKey(), '--force' => true]))
+    expect($console->call('kitsune:readers', ['action' => 'erase', '--org' => 'publisher', '--reader' => (string) $this->reader->getKey(), '--force' => true]))
         ->toBe(1)
         ->and($recreated)->toBeTrue()
         ->and(DB::table('readers')->where('id', $this->reader->getKey())->exists())->toBeTrue()
@@ -156,17 +156,17 @@ it('honors a valid field from separate GPC header values', function (array $valu
 
 it('lets operators set and disable one Sites policy and explicitly sweep expired events', function (): void {
     $console = app(Kernel::class);
-    $arguments = ['action' => 'consent', 'value' => 'profiling', '--org' => 'golfdom', '--site' => 'golfdom-fr'];
+    $arguments = ['action' => 'consent', 'value' => 'profiling', '--org' => 'publisher', '--site' => 'publisher-fr'];
     expect($console->call('kitsune:readers', $arguments + ['--notice' => 'first']))->toBe(1)
         ->and($console->call('kitsune:readers', $arguments + ['--notice' => 'first', '--retention-days' => '1']))->toBe(0);
     $this->freezeTime();
-    $this->readerPost('/golfdom-fr/account/privacy', ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => 'first'])->assertStatus(303);
-    $this->readerGet('/golfdom/account/privacy')->assertOk()->assertDontSee('Allowed');
+    $this->readerPost('/publisher-fr/account/privacy', ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => 'first'])->assertStatus(303);
+    $this->readerGet('/publisher/account/privacy')->assertOk()->assertDontSee('Allowed');
     expect($console->call('kitsune:readers', $arguments + ['--disable' => true]))->toBe(0);
-    $this->readerGet('/golfdom-fr/account/privacy')->assertOk()->assertDontSee('Allowed')->assertSee('Withdraw permission');
+    $this->readerGet('/publisher-fr/account/privacy')->assertOk()->assertDontSee('Allowed')->assertSee('Withdraw permission');
 
     $this->travel(2)->days();
-    $sweep = ['action' => 'consent-sweep', '--org' => 'golfdom'];
+    $sweep = ['action' => 'consent-sweep', '--org' => 'publisher'];
     expect($console->call('kitsune:readers', $sweep))->toBe(1)
         ->and(DB::table('reader_consent_events')->count())->toBe(1)
         ->and($console->call('kitsune:readers', $sweep + ['--force' => true]))->toBe(0)
@@ -177,11 +177,11 @@ it('uses the stored spelling of a case-folded host reader key for export and era
     app('session.store')->flush();
     ReaderFixture::forget();
     EntitlementFixture::declareReaders(FoldingAccount::class);
-    app(Context::class)->setOrg($this->world['golfdom']);
+    app(Context::class)->setOrg($this->world['publisher']);
     FoldingAccount::query()->forceCreate(['id' => 'abc', 'email' => 'folding@kitsune.test']);
     DB::table('reader_consent_events')->insert([
-        'org_id' => $this->world['golfdom']->id,
-        'site_id' => $this->world['sites']['golfdom']->id,
+        'org_id' => $this->world['publisher']->id,
+        'site_id' => $this->world['sites']['publisher']->id,
         'reader_key' => 'abc',
         'purpose' => 'profiling',
         'notice_version' => 'first',
@@ -192,7 +192,7 @@ it('uses the stored spelling of a case-folded host reader key for export and era
     ]);
 
     $console = app(Kernel::class);
-    $arguments = ['--org' => 'golfdom', '--reader' => 'ABC'];
+    $arguments = ['--org' => 'publisher', '--reader' => 'ABC'];
     expect($console->call('kitsune:readers', ['action' => 'export'] + $arguments))->toBe(0);
     $export = json_decode($console->output(), true, flags: JSON_THROW_ON_ERROR);
     expect($export['account']['reader'])->toBe('abc')->and($export['consents'])->toHaveCount(1)

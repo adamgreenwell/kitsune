@@ -79,9 +79,9 @@ blocked states have safe owner summaries; no payload or provider text appears th
 Run as the trusted host operator, explicitly naming the org:
 
 ```sh
-php artisan kitsune:stripe-replay --org=golfdom --limit=100 --seconds=30
-php artisan kitsune:stripe-replay --org=golfdom --event=123 --limit=1 --seconds=30
-php artisan kitsune:stripe-prune --org=golfdom --limit=100
+php artisan kitsune:stripe-replay --org=publisher --limit=100 --seconds=30
+php artisan kitsune:stripe-replay --org=publisher --event=123 --limit=1 --seconds=30
+php artisan kitsune:stripe-prune --org=publisher --limit=100
 ```
 
 Limits accept 1–1000 rows. Replay's time budget accepts 1–300 seconds and stops starting rows when reached; one already

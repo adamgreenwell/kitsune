@@ -21,8 +21,8 @@ use Kitsune\Core\Tenancy\Concerns\EnforcesScope;
  * `ReaderTokens`.
  *
  * ⚠️ ORG-SCOPED, WITH ITS SITE AS DATA. Under org B's context, org A's links do not exist. The site is not a scope: a
- * link is looked up by the site in context as well (`ReaderTokens::live()`), so a link mailed from Golfdom is dead at
- * Golfdom FR, and erasure — which acts from no site — still reaches every link of the org.
+ * link is looked up by the site in context as well (`ReaderTokens::live()`), so a link mailed from Publisher is dead at
+ * Publisher FR, and erasure — which acts from no site — still reaches every link of the org.
  *
  * ⚠️ NO GUARDED WRITE BUILDER, unlike `Entitlement`. A row a stray write gave the wrong site is dead, not dangerous: it
  * opens nothing on any other site, and `OrgScope` still keeps it inside its org. The only thing a row grants is the use

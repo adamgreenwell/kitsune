@@ -17,7 +17,7 @@ const path = require('node:path');
  * `integer` — which would have truncated every value stored in it.
  */
 
-const SITE = '/admin/golfdom';
+const SITE = '/admin/publisher';
 
 /** The ids `e2e/global-setup.js` read out of the database, for what the admin offers no link to. */
 function mediaFixture() {

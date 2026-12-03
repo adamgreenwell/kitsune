@@ -44,8 +44,8 @@ beforeEach(function (): void {
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-10-15 12:00:00', 'UTC'));
     $this->world = ReaderFixture::world();
     DB::table('orgs')->update(['currency' => 'USD']);
-    $this->org = $this->world['golfdom'];
-    $this->site = $this->world['sites']['golfdom'];
+    $this->org = $this->world['publisher'];
+    $this->site = $this->world['sites']['publisher'];
     $this->reader = ReaderFixture::reader($this->org, 'paid-private@example.test');
     app(Context::class)->setOrg($this->org)->setSite($this->site);
     Module::create(['handle' => 'kitsune/commerce', 'version' => 'old-installed-version', 'is_enabled' => false, 'installed_at' => now()]);
@@ -119,11 +119,11 @@ function paidPrivacyPlant(Site $site, ?string $reader = null, ?string $ownerKey 
 it('exports checked paid and refund summaries across the readers sites while commerce is disabled and stale', function (): void {
     $reader = (string) $this->reader->getKey();
     $first = paidPrivacyPlant($this->site, $reader, refundState: 'owed');
-    paidPrivacyPlant($this->world['sites']['golfdom-fr'], $reader);
+    paidPrivacyPlant($this->world['sites']['publisher-fr'], $reader);
     $foreign = paidPrivacyPlant($this->world['sites']['rival'], $reader, refundState: 'failed');
     $orders = app(ReaderExport::class)->for($reader)['module_data']['kitsune/commerce']['orders'];
     $json = json_encode($orders, JSON_THROW_ON_ERROR);
-    expect($orders)->toHaveCount(2)->and(array_column($orders, 'site'))->toBe(['golfdom', 'golfdom-fr'])
+    expect($orders)->toHaveCount(2)->and(array_column($orders, 'site'))->toBe(['publisher', 'publisher-fr'])
         ->and($orders[0]['state'])->toBe('paid')->and($orders[0]['confirmed_total_minor'])->toBe('2100')
         ->and($orders[0]['payment']['amount_minor'])->toBe('2100')->and($orders[0]['refund']['owed_minor'])->toBe('2100')
         ->and($orders[0]['allocations'][0]['unavailable'])->toBe(1)
@@ -137,7 +137,7 @@ it('exports checked paid and refund summaries across the readers sites while com
 it('retains the entire reader account graph for paid orders including completed refunds', function (?string $refundState): void {
     $reader = (string) $this->reader->getKey();
     PaidPrivacyOrders::plant($this->site, $reader);
-    paidPrivacyPlant($this->world['sites']['golfdom-fr'], $reader, refundState: $refundState);
+    paidPrivacyPlant($this->world['sites']['publisher-fr'], $reader, refundState: $refundState);
     EntitlementFixture::plant($this->site, $reader, 'course.saved');
     expect(fn () => app(ReaderErasure::class)->erase($reader))->toThrow(ReaderModuleDataUnavailable::class)
         ->and(DB::table('commerce_orders')->count())->toBe(2)->and(DB::table('commerce_order_lines')->count())->toBe(2)
@@ -175,7 +175,7 @@ it('refuses mismatched paid custody before exporting or erasing a reader graph',
     $reader = (string) $this->reader->getKey();
     $fixture = paidPrivacyPlant($this->site, $reader, refundState: 'owed');
     DB::table($table)->where('order_id', $fixture['order']->id)->update([$column => $column === 'org_id'
-        ? $this->world['rival']->id : $this->world['sites']['golfdom-fr']->id]);
+        ? $this->world['rival']->id : $this->world['sites']['publisher-fr']->id]);
     expect(fn () => app(ReaderExport::class)->for($reader))->toThrow(ReaderModuleDataUnavailable::class)
         ->and(fn () => app(ReaderErasure::class)->erase($reader))->toThrow(ReaderModuleDataUnavailable::class)
         ->and(DB::table('commerce_orders')->count())->toBe(1)->and(Reader::query()->count())->toBe(1);

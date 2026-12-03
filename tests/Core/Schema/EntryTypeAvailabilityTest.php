@@ -25,7 +25,7 @@ use Kitsune\Core\Tenancy\Context;
  */
 
 beforeEach(function (): void {
-    $this->org = Org::create(['name' => 'Golfdom', 'slug' => 'golfdom']);
+    $this->org = Org::create(['name' => 'Publisher', 'slug' => 'publisher']);
     app(Context::class)->setOrg($this->org);
 
     $this->group = SiteGroup::create(['org_id' => $this->org->id, 'handle' => 'g', 'name' => 'Group']);

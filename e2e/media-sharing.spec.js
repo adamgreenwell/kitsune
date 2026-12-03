@@ -14,9 +14,9 @@ const { selectValue, openSelect, callsMethod } = require('./select-control');
  * the same scope through `PanelTenancy` and pins the rule row for row; this file asserts the outcome at the URLs an editor
  * uses — listed, opened, served, offered by a picker and accepted by a save — on the panel as it really boots.
  *
- * The fixtures, which `global-setup.js` refuses to run without: "Shared course photo" is shared across Golfdom's org,
- * "Course map" is kept to `golfdom`, the rival's file is shared across the rival's org, and the global `image` type is
- * switched off at `golfdom-nested`.
+ * The fixtures, which `global-setup.js` refuses to run without: "Shared course photo" is shared across Publisher's org,
+ * "Course map" is kept to `publisher`, the rival's file is shared across the rival's org, and the global `image` type is
+ * switched off at `publisher-nested`.
  *
  * ⚠️ EVERY REFUSAL HAS A CONTROL. "Not listed" is also what a list that failed to render says, and "404" is what a file
  * that was never seeded says; each is paired with the same thing succeeding where it should.
@@ -39,8 +39,8 @@ function tinker(code) {
 /**
  * Types into a searchable select and waits for the server's answer.
  *
- * ⚠️ BY THE RESPONSE, NOT BY THE WORDS. The admin speaks each site's language — `golfdom-fr` is French and
- * `golfdom-nested` Hebrew — so Filament's "No options match your search." is not on those pages to wait for, and a
+ * ⚠️ BY THE RESPONSE, NOT BY THE WORDS. The admin speaks each site's language — `publisher-fr` is French and
+ * `publisher-nested` Hebrew — so Filament's "No options match your search." is not on those pages to wait for, and a
  * negative assertion made before the answer arrives passes against a dropdown that simply has not filled yet. The
  * search is one debounced Livewire request; once it has answered, what the dropdown shows is the answer.
  */
@@ -90,14 +90,14 @@ async function expectNoOptions(page, locale) {
 
 test.describe('a shared file travels across the org', () => {
     test('is listed at a second site, where a file kept to the first is not', async ({ page }) => {
-        await page.goto('/admin/golfdom-fr/c/image');
+        await page.goto('/admin/publisher-fr/c/image');
 
         // A media list is a grid of tiles (ADR-042 decision 6): each entry is a card.
         await expect(page.locator('.fi-ta-record').filter({ hasText: 'Shared course photo' })).toBeVisible();
         await expect(page.getByText('Course map')).toHaveCount(0);
 
         // The control: the first site lists both.
-        await page.goto('/admin/golfdom/c/image');
+        await page.goto('/admin/publisher/c/image');
 
         await expect(page.locator('.fi-ta-record').filter({ hasText: 'Shared course photo' })).toBeVisible();
         await expect(page.locator('.fi-ta-record').filter({ hasText: 'Course map' })).toBeVisible();
@@ -106,32 +106,32 @@ test.describe('a shared file travels across the org', () => {
     test('is served and opened at a second site, where a file kept to the first answers 404', async ({ page }) => {
         const { sharedPhotoId, courseMapId } = media();
 
-        await page.goto('/admin/golfdom-fr');
+        await page.goto('/admin/publisher-fr');
 
-        expect((await page.request.get(`/admin/golfdom-fr/media/${sharedPhotoId}`)).status()).toBe(200);
-        expect((await page.request.get(`/admin/golfdom-fr/media/${courseMapId}`)).status()).toBe(404);
-        expect((await page.request.get(`/admin/golfdom/media/${courseMapId}`)).status()).toBe(200);
+        expect((await page.request.get(`/admin/publisher-fr/media/${sharedPhotoId}`)).status()).toBe(200);
+        expect((await page.request.get(`/admin/publisher-fr/media/${courseMapId}`)).status()).toBe(404);
+        expect((await page.request.get(`/admin/publisher/media/${courseMapId}`)).status()).toBe(200);
 
-        expect((await page.goto(`/admin/golfdom-fr/c/image/${sharedPhotoId}/edit`))?.status()).toBe(200);
-        expect((await page.goto(`/admin/golfdom-fr/c/image/${courseMapId}/edit`))?.status()).toBe(404);
-        expect((await page.goto(`/admin/golfdom/c/image/${courseMapId}/edit`))?.status()).toBe(200);
+        expect((await page.goto(`/admin/publisher-fr/c/image/${sharedPhotoId}/edit`))?.status()).toBe(200);
+        expect((await page.goto(`/admin/publisher-fr/c/image/${courseMapId}/edit`))?.status()).toBe(404);
+        expect((await page.goto(`/admin/publisher/c/image/${courseMapId}/edit`))?.status()).toBe(200);
     });
 
     /* ADR-021: an org-shared entry is not publicly addressable, so its edit page offers no slug to give it one. */
     test('offers no slug on a shared file, and does on one kept to a site', async ({ page }) => {
         const { sharedPhotoId, courseMapId } = media();
 
-        await page.goto(`/admin/golfdom/c/image/${sharedPhotoId}/edit`);
+        await page.goto(`/admin/publisher/c/image/${sharedPhotoId}/edit`);
         await expect(page.locator('[id="form.title"]')).toBeVisible();
         await expect(page.locator('[id="form.slug"]')).toHaveCount(0);
 
-        await page.goto(`/admin/golfdom/c/image/${courseMapId}/edit`);
+        await page.goto(`/admin/publisher/c/image/${courseMapId}/edit`);
         await expect(page.locator('[id="form.slug"]')).toBeVisible();
     });
 
     test('is offered by a picker at a second site, and the choice is saved', async ({ page }) => {
         try {
-            await page.goto('/admin/golfdom-fr/c/product/create');
+            await page.goto('/admin/publisher-fr/c/product/create');
             await page.locator('[id="form.title"]').fill('Sharing probe');
 
             await search(page, /Photo/, 'course');
@@ -164,29 +164,29 @@ test.describe('the media list, and a shared file\'s links', () => {
      * Next and states no total. The article list is the control — it still says how many there are.
      */
     test('pages a media list without a total, and an article list with one', async ({ page }) => {
-        await page.goto('/admin/golfdom/c/image');
+        await page.goto('/admin/publisher/c/image');
         await expect(page.locator('.fi-ta-record').first()).toBeVisible();
         await expect(page.getByText(/Showing \d+ to \d+ of \d+/)).toHaveCount(0);
 
         // Counted, not required visible: Filament hides the overview at narrow widths, and it is there to count.
-        await page.goto('/admin/golfdom/c/article');
+        await page.goto('/admin/publisher/c/article');
         await expect(page.locator('.fi-ta-row').first()).toBeVisible();
         await expect(page.getByText(/Showing \d+ to \d+ of \d+/)).toHaveCount(1);
     });
 
     /*
      * ⚠️ A LINK THIS SITE CANNOT SEE SURVIVES A SAVE HERE — decided by Adam. The shared photo links to an article only
-     * `golfdom` sees. At `golfdom-fr` the form used to be hydrated through the scoped join, which left that link out, and
+     * `publisher` sees. At `publisher-fr` the form used to be hydrated through the scoped join, which left that link out, and
      * the save detached it without anyone having seen it. It is shown withheld now, and kept.
      */
     test('keeps a link it cannot show when a shared file is saved at a second site', async ({ page }) => {
         const { sharedPhotoId, hiddenTargetId } = media();
 
-        await page.goto(`/admin/golfdom-fr/c/image/${sharedPhotoId}/edit`);
+        await page.goto(`/admin/publisher-fr/c/image/${sharedPhotoId}/edit`);
         await expect(selectValue(page, /Subjects/).first())
             .toContainText(`Entry #${hiddenTargetId} — not visible from this site`);
 
-        // Saved from the title field, as `golfdom-fr`'s buttons are in French; the save notice is what confirms it.
+        // Saved from the title field, as `publisher-fr`'s buttons are in French; the save notice is what confirms it.
         await page.locator('[id="form.title"]').press('Enter');
         await expect(page.locator('.fi-no-notification').first()).toBeVisible({ timeout: 15_000 });
 
@@ -201,16 +201,16 @@ test.describe('where a shared file must not reach', () => {
     test('is neither listed, served nor offered where its type is switched off', async ({ page }) => {
         const { sharedPhotoId } = media();
 
-        expect((await page.goto('/admin/golfdom-nested/c/image'))?.status()).toBe(404);
-        expect((await page.request.get(`/admin/golfdom-nested/media/${sharedPhotoId}`)).status()).toBe(404);
+        expect((await page.goto('/admin/publisher-nested/c/image'))?.status()).toBe(404);
+        expect((await page.request.get(`/admin/publisher-nested/media/${sharedPhotoId}`)).status()).toBe(404);
 
-        await page.goto('/admin/golfdom-nested/c/product/create');
+        await page.goto('/admin/publisher-nested/c/product/create');
         await search(page, /Photo/, 'course');
         await expectNoOptions(page, 'he');
         await expect(dropdownOptions(page).filter({ hasText: 'Shared course photo' })).toHaveCount(0);
 
         // The control: the same picker, the same search, at a site where the type is on.
-        await page.goto('/admin/golfdom-fr/c/product/create');
+        await page.goto('/admin/publisher-fr/c/product/create');
         await search(page, /Photo/, 'course');
         await expect(page.getByRole('option', { name: 'Shared course photo' })).toBeVisible({ timeout: 10_000 });
     });
@@ -221,16 +221,16 @@ test.describe('where a shared file must not reach', () => {
         const page = await rival.newPage();
 
         try {
-            expect((await page.request.get(`/admin/rival-golfdom/media/${sharedPhotoId}`)).status()).toBe(404);
-            expect((await page.request.get(`/admin/rival-golfdom/media/${rivalFileId}`)).status()).toBe(200);
+            expect((await page.request.get(`/admin/rival-publisher/media/${sharedPhotoId}`)).status()).toBe(404);
+            expect((await page.request.get(`/admin/rival-publisher/media/${rivalFileId}`)).status()).toBe(200);
 
-            await page.goto('/admin/rival-golfdom/c/confidential/create');
+            await page.goto('/admin/rival-publisher/c/confidential/create');
             await search(page, /Cover/, 'course');
             await expectNoOptions(page, 'en');
 
             // The control: the rival's own shared file is offered by the same picker.
             await page.keyboard.press('Escape');
-            await page.goto('/admin/rival-golfdom/c/confidential/create');
+            await page.goto('/admin/rival-publisher/c/confidential/create');
             await search(page, /Cover/, 'Rival');
             await expect(page.getByRole('option', { name: 'Rival private asset' })).toBeVisible({ timeout: 10_000 });
         } finally {
@@ -242,20 +242,20 @@ test.describe('where a shared file must not reach', () => {
      * ADR-042: not offered by the Attach dialog of a site where its type is switched off — and offered where it is on.
      *
      * ⚠️ EACH DIALOG MUST ANSWER WITH SOMETHING, or an empty one proves nothing: the dialog's search threw on every
-     * term until this test searched in it. At `golfdom-nested` the note itself matches "course", so the search is seen
+     * term until this test searched in it. At `publisher-nested` the note itself matches "course", so the search is seen
      * to run and the shared photo is seen to be missing from what it returned.
      */
     test('is not offered by the Attach dialog where its type is switched off', async ({ page }) => {
         const { nestedNoteId, frNoteId } = media();
 
-        await page.goto(`/admin/golfdom-nested/c/article/${nestedNoteId}/related`);
+        await page.goto(`/admin/publisher-nested/c/article/${nestedNoteId}/related`);
         await page.getByRole('button', { name: translated('filament-actions::attach.single.label', 'he'), exact: true }).first().click();
         await search(page, null, 'course', page.getByRole('dialog'));
         await expect(dropdownOptions(page).filter({ hasText: 'Nested course note' })).toBeVisible({ timeout: 10_000 });
         await expect(dropdownOptions(page).filter({ hasText: 'Shared course photo' })).toHaveCount(0);
 
         // The control: the same dialog, the same search, at a site where the type is on.
-        await page.goto(`/admin/golfdom-fr/c/article/${frNoteId}/related`);
+        await page.goto(`/admin/publisher-fr/c/article/${frNoteId}/related`);
         await page.getByRole('button', { name: translated('filament-actions::attach.single.label', 'fr'), exact: true }).first().click();
         await search(page, null, 'course', page.getByRole('dialog'));
         await expect(dropdownOptions(page).filter({ hasText: 'Shared course photo' })).toBeVisible({ timeout: 10_000 });
@@ -265,7 +265,7 @@ test.describe('where a shared file must not reach', () => {
 test('an owner changes sharing and only authorised sites can use the private file', async ({ page, browser }) => {
     const { courseMapId, rivalFileId } = media();
     const title = `Media sharing ${randomUUID()}`;
-    const context = "$site = Kitsune\\Core\\Models\\Site::withoutScopeBecause('reading the owned browser fixture site', fn ($q) => $q->where('slug', 'golfdom')->firstOrFail());"
+    const context = "$site = Kitsune\\Core\\Models\\Site::withoutScopeBecause('reading the owned browser fixture site', fn ($q) => $q->where('slug', 'publisher')->firstOrFail());"
         + ' $context = app(Kitsune\\Core\\Tenancy\\Context::class);'
         + ' $context->setOrg(Kitsune\\Core\\Models\\Org::query()->findOrFail($site->org_id)); $context->setSite($site);'
         + " auth()->setUser(App\\Models\\User::query()->where('email', 'alpha@kitsune.test')->firstOrFail());";
@@ -277,9 +277,9 @@ test('an owner changes sharing and only authorised sites can use the private fil
         + ' } finally { unlink($temp); }');
     expect(id).toMatch(/^\d+$/);
 
-    const edit = `/admin/golfdom/c/image/${id}/edit`;
-    const ownerFile = `/admin/golfdom/media/${id}`;
-    const siblingFile = `/admin/golfdom-fr/media/${id}`;
+    const edit = `/admin/publisher/c/image/${id}/edit`;
+    const ownerFile = `/admin/publisher/media/${id}`;
+    const siblingFile = `/admin/publisher-fr/media/${id}`;
     const rival = await browser.newContext({ storageState: RIVAL_STATE });
     const change = async (label, confirmation, success) => {
         await page.locator('.fi-header').getByRole('button', { name: label, exact: true }).click();
@@ -290,7 +290,7 @@ test('an owner changes sharing and only authorised sites can use the private fil
     };
 
     try {
-        expect((await page.goto('/admin/golfdom'))?.status()).toBe(200);
+        expect((await page.goto('/admin/publisher'))?.status()).toBe(200);
         expect((await page.goto(edit))?.status()).toBe(200);
         const original = await page.request.get(ownerFile);
         expect(original.status()).toBe(200);
@@ -301,8 +301,8 @@ test('an owner changes sharing and only authorised sites can use the private fil
         const shared = await page.request.get(siblingFile);
         expect(shared.status()).toBe(200);
         expect(await shared.body()).toEqual(bytes);
-        expect((await rival.request.get(`/admin/rival-golfdom/media/${rivalFileId}`)).status()).toBe(200);
-        expect((await rival.request.get(`/admin/rival-golfdom/media/${id}`)).status()).toBe(404);
+        expect((await rival.request.get(`/admin/rival-publisher/media/${rivalFileId}`)).status()).toBe(200);
+        expect((await rival.request.get(`/admin/rival-publisher/media/${id}`)).status()).toBe(404);
 
         await change('Keep to this site', 'their private links and related previews stop working', 'File kept to this site');
         expect((await page.request.get(siblingFile)).status()).toBe(404);

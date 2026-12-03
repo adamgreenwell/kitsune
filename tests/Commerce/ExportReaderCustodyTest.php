@@ -51,13 +51,13 @@ beforeEach(function (): void {
     CarbonImmutable::setTestNow('2026-10-16 12:00:00 UTC');
     $this->world = ReaderFixture::world();
     DB::table('orgs')->update(['currency' => 'USD']);
-    $this->org = $this->world['golfdom'];
+    $this->org = $this->world['publisher'];
     ReaderFixture::mode($this->org, 'sign-in');
     foreach ($this->world['sites'] as $site) {
         app(Context::class)->setSite($site);
         $site->update(['base_url' => 'https://'.$site->handle.'.reader-export.example.test']);
     }
-    $this->site = $this->world['sites']['golfdom'];
+    $this->site = $this->world['sites']['publisher'];
     $this->reader = ReaderFixture::reader($this->org, 'reader-export@example.test');
     $this->other = ReaderFixture::reader($this->org, 'other-export@example.test');
     app(Context::class)->setSite($this->site);
@@ -83,7 +83,7 @@ it('includes checked paid refund and access histories through the real installed
     FinancialAccessFixture::observe($first, [FinancialAccessFixture::refund($first, $refund, 'pending')],
         [FinancialAccessFixture::dispute($first, 'under_review')]);
 
-    $sibling = FinancialAccessFixture::purchase($this->world['sites']['golfdom-fr'], $key);
+    $sibling = FinancialAccessFixture::purchase($this->world['sites']['publisher-fr'], $key);
     app(OrderPrivacy::class)->adoptAsOwner($sibling->reference, $this->policy->version, 'Explicit sibling adoption', true);
     app(AccessFulfillment::class)->reconcile($sibling->reference);
     $foreign = OrderFixture::plant($this->world['sites']['rival'], $key);
@@ -105,7 +105,7 @@ it('includes checked paid refund and access histories through the real installed
     $record = $commerce['orders'][0];
     expect(array_keys($commerce))->toBe(['carts', 'orders'])
         ->and($commerce['carts'])->toHaveCount(1)
-        ->and(array_column($commerce['orders'], 'site'))->toBe(['golfdom', 'golfdom-fr'])
+        ->and(array_column($commerce['orders'], 'site'))->toBe(['publisher', 'publisher-fr'])
         ->and($record['reference'])->toBe($first->reference)
         ->and($record['payment'])->toMatchArray(['amount_minor' => '4200', 'allocation_state' => 'allocated'])
         ->and($record['allocations'][0])->toMatchArray(['awarded' => 2, 'unavailable' => 0])
@@ -159,7 +159,7 @@ it('exports only current exact guest proof and then the real claimant without pr
     $privacy = app(OrderReaderData::class);
     expect($privacy->exportGuest($request, $order->reference)['payment']['amount_minor'])->toBe('2100')
         ->and(fn () => $privacy->exportGuest(OrderFixture::request(), $order->reference))->toThrow(RuntimeException::class);
-    foreach (['golfdom-fr', 'rival'] as $site) {
+    foreach (['publisher-fr', 'rival'] as $site) {
         app(Context::class)->setSite($this->world['sites'][$site]);
         expect(fn () => $privacy->exportGuest($request, $order->reference))->toThrow(RuntimeException::class);
     }
