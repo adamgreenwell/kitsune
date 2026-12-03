@@ -15,7 +15,7 @@ const { test, expect } = require('@playwright/test');
  * directional character in the value. That is the thing under test.
  */
 
-const SITE = 'golfdom';
+const SITE = 'publisher';
 
 /** Seeded by DatabaseSeeder specifically so there is bidirectional content in one org. */
 const ARABIC_TITLE = 'صيانة الملاعب في الأسبوع السابع';
@@ -76,8 +76,8 @@ test.describe('the public route reaches what the model stores', () => {
     test('the admin dashboard is not shadowed by the public route', async ({ page }) => {
         /*
          * ⚠️ THE DASHBOARD SPECIFICALLY, and the first version of this test used
-         * `/admin/golfdom/c/article` and proved nothing — it passed against the shadowing route too.
-         * The URL that broke is `/admin/golfdom`: two segments, matched by a two-segment public
+         * `/admin/publisher/c/article` and proved nothing — it passed against the shadowing route too.
+         * The URL that broke is `/admin/publisher`: two segments, matched by a two-segment public
          * pattern, and the panel's dashboard route is the one that loses. A deeper resource URL was
          * still reached, which is why picking it made the test vacuous.
          *
@@ -485,29 +485,8 @@ test.describe('a field value carries its own direction', () => {
         await page.keyboard.type('مرحبا');
         await expect(editor.locator('p[dir="auto"]')).toHaveCount(1);
 
-        /*
-         * `- ` at the start of the block is the editor's own input rule for a bullet list.
-         *
-         * ⚠️ THE CARET IS PUT AT THE BLOCK'S START THROUGH THE SELECTION, NOT WITH `Home`, which is a platform's key
-         * binding rather than a caret command: on macOS Chrome it scrolls the document and leaves the caret where it
-         * was, so `- ` was typed at the END of the paragraph, the input rule never fired, and this test failed on a Mac
-         * while CI's Linux passed it. ProseMirror reads the DOM selection back before it handles the next input, so the
-         * rule sees `- ` typed at the start of the block on every platform.
-         */
-        await editor.evaluate((el) => {
-            const text = el.querySelector('p')?.firstChild;
-            const selection = window.getSelection();
-
-            if (! text || ! selection) {
-                throw new Error('The paragraph typed into has no text to put the caret before.');
-            }
-
-            const range = document.createRange();
-            range.setStart(text, 0);
-            range.collapse(true);
-            selection.removeAllRanges();
-            selection.addRange(range);
-        });
+        // Set the caret through Tiptap so ProseMirror and the DOM agree before the input rule sees "- ".
+        await editor.evaluate(el => Reflect.get(el, 'editor').commands.setTextSelection(1));
         await page.keyboard.type('- ');
 
         await expect(editor.locator('ul li')).toHaveCount(1);

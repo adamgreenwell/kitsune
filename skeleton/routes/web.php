@@ -27,7 +27,7 @@ use Kitsune\Core\Readers\ReaderRoutes;
 /*
  * ⚠️ `SetSiteLocale` RUNS HERE TOO, even though `/` addresses no site. Review found the gap:
  * under Octane or any long-lived worker, `app()->setLocale()` persists across requests in the
- * same process, so a request to `/golfdom-ar` left the locale Arabic and a following request to
+ * same process, so a request to `/publisher-ar` left the locale Arabic and a following request to
  * `/` rendered the welcome page with the previous site's `lang` and `dir`.
  *
  * The middleware resolves absence as "use the application default", so attaching it to a
@@ -98,7 +98,7 @@ if (class_exists(CartRoutes::class)) {
  * `/{site}` matched ONE segment while `Site::MAX_PREFIX_SEGMENTS` is 4 and the resolver builds
  * candidates to that depth — so `base_url=https://example.test/news/fr` saved, was resolvable, and
  * could never be reached. Widening it to `{site}` with a multi-segment pattern fixed that and broke
- * the admin: `/admin/golfdom` matches a two-segment pattern, this file's routes are registered
+ * the admin: `/admin/publisher` matches a two-segment pattern, this file's routes are registered
  * BEFORE Filament's panel routes, and the dashboard started returning 404. The browser suite caught
  * it; the unit test I wrote for the widening did not, because it asserted the file still contained
  * the phrase "declaration order" rather than asserting that the admin still resolved.

@@ -35,7 +35,7 @@ const AxeBuilder = require('@axe-core/playwright').default;
  * viewport proves the attribute did something.
  */
 
-const SITE = 'golfdom';
+const SITE = 'publisher';
 
 /** WCAG 2.1 A and AA — the level the project is aiming at. */
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
@@ -97,16 +97,16 @@ function tinker(code) {
     return execFileSync('php', ['artisan', 'tinker', '--execute', code], { cwd: path.join(__dirname, '..', 'skeleton'), encoding: 'utf8' }).trim();
 }
 
-/** Golfdom Media's org and Golfdom's site, below Eloquent. */
-const GOLFDOM = "$site = DB::table('sites')->where('slug', 'golfdom')->first();";
+/** Publisher Media's org and Publisher's site, below Eloquent. */
+const PUBLISHER = "$site = DB::table('sites')->where('slug', 'publisher')->first();";
 
 /**
- * A reader in Golfdom Media for each address, and a row on Golfdom for each under its own entitlement — below Eloquent,
+ * A reader in Publisher Media for each address, and a row on Publisher for each under its own entitlement — below Eloquent,
  * as a host could have stored them; idempotent on each table's unique key.
  */
 function plantAddresses(pairs) {
     for (const [address, entitlement] of pairs) {
-        const printed = tinker(GOLFDOM
+        const printed = tinker(PUBLISHER
             + ` DB::table('readers')->insertOrIgnore(['org_id' => $site->org_id, 'email' => '${address}', 'created_at' => now('UTC'), 'updated_at' => now('UTC')]);`
             + ` $id = DB::table('readers')->where('org_id', $site->org_id)->where('email', '${address}')->value('id');`
             + ` DB::table('entitlements')->insertOrIgnore(['org_id' => $site->org_id, 'site_id' => $site->id, 'reader_id' => (string) $id,`
@@ -120,7 +120,7 @@ function plantAddresses(pairs) {
 }
 
 function removeAddresses(addresses) {
-    tinker(GOLFDOM
+    tinker(PUBLISHER
         + " DB::table('entitlements')->where('source', 'e2e.plant:6')->delete();"
         + ` DB::table('readers')->where('org_id', $site->org_id)->whereIn('email', ${JSON.stringify(addresses).replace(/"/g, "'")})->delete();`);
 }
@@ -307,7 +307,7 @@ test.describe('the admin renders right-to-left (ADR-018)', () => {
         await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
         await expect(line).toHaveText('You may no longer see this file.');
         expect(await line.evaluate((el) => getComputedStyle(el).direction)).toBe('ltr');
-        await expect(page.locator('.fi-ta-record').filter({ hasText: 'Golfdom logo' }).locator('.fi-badge')).toHaveText('Did not load');
+        await expect(page.locator('.fi-ta-record').filter({ hasText: 'Publisher logo' }).locator('.fi-badge')).toHaveText('Did not load');
 
         const results = await new AxeBuilder({ page }).include('.fi-ta').withTags(TAGS).analyze();
 
@@ -363,7 +363,7 @@ test.describe('the admin renders right-to-left (ADR-018)', () => {
      * `12345@kitsune.test`'s `1` was drawn right of its last `t` (measured). And the longest address a reader can have —
      * 255 bytes, `64@63.62.61.e` — must be readable whole at a phone's width and a desktop's.
      *
-     * ⚠️ LAST, AND PUT BACK: both readers and their rows are planted below Eloquent in Golfdom Media and removed after,
+     * ⚠️ LAST, AND PUT BACK: both readers and their rows are planted below Eloquent in Publisher Media and removed after,
      * so no scan above meets them and a run after this one starts as this one did.
      */
     test('a reader\'s address reads left to right in its own cell under RTL, and the longest one can be read whole at any width', async ({ page }) => {

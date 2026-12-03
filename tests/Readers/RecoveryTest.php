@@ -29,17 +29,17 @@ use Kitsune\Core\Tests\Fixtures\ShoutingReader;
  * address with an account, a note for one without (Adam, 2026-10-09).
  */
 
-const RECOVER = '/golfdom/account/recover';
+const RECOVER = '/publisher/account/recover';
 
-const RECOVER_RESET = '/golfdom/account/reset';
+const RECOVER_RESET = '/publisher/account/reset';
 
 const RECOVER_PASSWORD = 'a different long password';
 
 beforeEach(function (): void {
     $this->world = ReaderFixture::world();
-    ReaderFixture::mode($this->world['golfdom'], 'sign-in');
-    $this->reader = ReaderFixture::reader($this->world['golfdom'], 'subscriber@kitsune.test');
-    $this->passwordless = ReaderFixture::reader($this->world['golfdom'], 'nopassword@kitsune.test', null);
+    ReaderFixture::mode($this->world['publisher'], 'sign-in');
+    $this->reader = ReaderFixture::reader($this->world['publisher'], 'subscriber@kitsune.test');
+    $this->passwordless = ReaderFixture::reader($this->world['publisher'], 'nopassword@kitsune.test', null);
     $this->timebox = RecordingTimebox::install();
 });
 
@@ -53,7 +53,7 @@ function recoverSeen(TestResponse $response): array
 }
 
 /** Asks for a recovery link for this address and opens it, as a reader's click does. */
-function recoverOpened(string $email = 'subscriber@kitsune.test', string $prefix = '/golfdom'): string
+function recoverOpened(string $email = 'subscriber@kitsune.test', string $prefix = '/publisher'): string
 {
     test()->readerPost($prefix.'/account/recover', ['email' => $email])->assertStatus(303);
     $link = ReaderMailbox::link() ?? throw new LogicException('No link was mailed.');
@@ -77,7 +77,7 @@ function recoverRow(Reader $reader): ?Reader
 // ---- Asking for a link ----------------------------------------------------------------------------------------------
 
 it('answers an address with an account, one with no password, one with none and one over the limit alike', function (): void {
-    ReaderThrottle::mayMail((int) $this->world['golfdom']->getKey(), 'throttled@kitsune.test');
+    ReaderThrottle::mayMail((int) $this->world['publisher']->getKey(), 'throttled@kitsune.test');
 
     $seen = array_map(
         fn (string $email): array => recoverSeen($this->readerPost(RECOVER, ['email' => $email])),
@@ -91,9 +91,9 @@ it('answers an address with an account, one with no password, one with none and 
         ->and($seen[2])->toBe($seen[0])
         ->and($seen[3])->toBe($seen[0])
         ->and(ReaderMailbox::sent())->toBe([
-            ['subscriber@kitsune.test', 'Choose a new password for Golfdom'],
-            ['nopassword@kitsune.test', 'Choose a new password for Golfdom'],
-            ['nobody@kitsune.test', 'No Golfdom account uses this address'],
+            ['subscriber@kitsune.test', 'Choose a new password for Publisher'],
+            ['nopassword@kitsune.test', 'Choose a new password for Publisher'],
+            ['nobody@kitsune.test', 'No Publisher account uses this address'],
         ])
         ->and(array_map(static fn (array $call): array => [$call['microseconds'], $call['early'], $call['lookups']], $this->timebox->calls))
         ->toBe([[200_000, false, 1], [200_000, false, 1], [200_000, false, 1], [200_000, false, 0]])
@@ -113,15 +113,15 @@ it('says the message is on its way without saying whether the address has an acc
 
     $this->readerGet(RECOVER)
         ->assertOk()
-        ->assertSee('<title>Check your email — Golfdom</title>', false)
+        ->assertSee('<title>Check your email — Publisher</title>', false)
         ->assertSeeText('If that address can receive email, we\'ve sent it a message. If it has an account here, the message has a link to choose a new password, which works once, for 60 minutes.');
 });
 
 it('serves recovery wherever a reader can sign in, and nowhere accounts are off', function (): void {
-    ReaderFixture::mode($this->world['golfdom'], 'open');
+    ReaderFixture::mode($this->world['publisher'], 'open');
     $this->readerGet(RECOVER)->assertOk();
 
-    ReaderFixture::mode($this->world['golfdom'], 'off');
+    ReaderFixture::mode($this->world['publisher'], 'off');
     $this->readerGet(RECOVER)->assertNotFound();
     $this->readerPost(RECOVER, ['email' => 'subscriber@kitsune.test'])->assertNotFound();
 
@@ -136,10 +136,10 @@ it('changes the password, keeps this browser signed in, and says so', function (
 
     $this->readerGet(RECOVER_RESET)
         ->assertOk()
-        ->assertSee('<title>Choose a new password — Golfdom</title>', false)
+        ->assertSee('<title>Choose a new password — Publisher</title>', false)
         ->assertSee('value="subscriber@kitsune.test"', false);
 
-    recoverChoose()->assertStatus(303)->assertHeader('Location', '/golfdom/account');
+    recoverChoose()->assertStatus(303)->assertHeader('Location', '/publisher/account');
 
     $after = recoverRow($this->reader);
 
@@ -150,15 +150,15 @@ it('changes the password, keeps this browser signed in, and says so', function (
         ->and(DB::table('reader_tokens')->count())->toBe(0);
 
     // The next request too: the session holds the binding of the row as written, not of the row as it was.
-    $this->readerGet('/golfdom/account')
+    $this->readerGet('/publisher/account')
         ->assertOk()
         ->assertSee('<p class="status" role="status">Your password has been changed, and you&#039;ve been signed out everywhere else.</p>', false);
-    $this->readerGet('/golfdom/account')->assertOk()->assertDontSeeText('changed');
+    $this->readerGet('/publisher/account')->assertOk()->assertDontSeeText('changed');
 });
 
 it('signs every other session out', function (): void {
     ReaderFixture::signIn($this->reader);
-    $this->readerGet('/golfdom/account')->assertOk();
+    $this->readerGet('/publisher/account')->assertOk();
     $elsewhere = app('session.store')->all();
 
     // This browser starts with nothing; the other keeps what it had.
@@ -169,20 +169,20 @@ it('signs every other session out', function (): void {
     app('session.store')->flush();
     app('session.store')->put($elsewhere);
 
-    $this->readerGet('/golfdom/account')->assertStatus(303)->assertHeader('Location', '/golfdom/account/sign-in');
+    $this->readerGet('/publisher/account')->assertStatus(303)->assertHeader('Location', '/publisher/account/sign-in');
 });
 
 it('lets the new password sign in and refuses the old one', function (): void {
     recoverOpened();
     recoverChoose()->assertStatus(303);
-    $this->readerPost('/golfdom/account/sign-out')->assertStatus(303);
+    $this->readerPost('/publisher/account/sign-out')->assertStatus(303);
 
-    $this->readerPost('/golfdom/account/sign-in', ['email' => 'subscriber@kitsune.test', 'password' => ReaderFixture::PASSWORD])->assertStatus(422);
-    $this->readerPost('/golfdom/account/sign-in', ['email' => 'subscriber@kitsune.test', 'password' => RECOVER_PASSWORD])->assertStatus(303);
+    $this->readerPost('/publisher/account/sign-in', ['email' => 'subscriber@kitsune.test', 'password' => ReaderFixture::PASSWORD])->assertStatus(422);
+    $this->readerPost('/publisher/account/sign-in', ['email' => 'subscriber@kitsune.test', 'password' => RECOVER_PASSWORD])->assertStatus(303);
 });
 
 it('lifts the account\'s sign-in limit, so a reader locked out by a stranger gets back in', function (): void {
-    $orgId = (int) $this->world['golfdom']->getKey();
+    $orgId = (int) $this->world['publisher']->getKey();
 
     foreach (range(1, ReaderThrottle::ACCOUNT_LIMIT + 1) as $attempt) {
         ReaderThrottle::accountAttempt($orgId, 'subscriber@kitsune.test');
@@ -198,7 +198,7 @@ it('lifts the account\'s sign-in limit, so a reader locked out by a stranger get
 
 it('lifts the limit sign-in counts, even when the host hands the address back in another case', function (): void {
     config(['auth.providers.readers.model' => ShoutingReader::class]);
-    $orgId = (int) $this->world['golfdom']->getKey();
+    $orgId = (int) $this->world['publisher']->getKey();
 
     foreach (range(1, ReaderThrottle::ACCOUNT_LIMIT + 1) as $attempt) {
         ReaderThrottle::accountAttempt($orgId, 'subscriber@kitsune.test');
@@ -222,7 +222,7 @@ it('refuses a password in place and keeps both the old one and the link', functi
 
     recoverChoose(RECOVER_PASSWORD, 'a different long passwort')
         ->assertStatus(422)
-        ->assertSee('<title>Error: Choose a new password — Golfdom</title>', false)
+        ->assertSee('<title>Error: Choose a new password — Publisher</title>', false)
         ->assertSeeText('The two passwords don\'t match.');
     recoverChoose('subscriber@kitsune.test')->assertStatus(422)->assertSeeText('Your password can\'t be your email address.');
 
@@ -233,23 +233,23 @@ it('refuses a password in place and keeps both the old one and the link', functi
 });
 
 it('replaces another reader signed in on this browser with the one whose password changed', function (): void {
-    $other = ReaderFixture::reader($this->world['golfdom'], 'other@kitsune.test');
+    $other = ReaderFixture::reader($this->world['publisher'], 'other@kitsune.test');
     recoverOpened();
     ReaderFixture::signIn($other);
 
     recoverChoose()->assertStatus(303);
 
     expect((string) app('session.store')->get(Auth::guard(ReaderFixture::GUARD)->getName()))->toBe((string) $this->reader->getKey());
-    $this->readerGet('/golfdom/account')->assertOk()->assertSeeText('Signed in as subscriber@kitsune.test.');
+    $this->readerGet('/publisher/account')->assertOk()->assertSeeText('Signed in as subscriber@kitsune.test.');
 });
 
 it('works once', function (): void {
     $link = recoverOpened();
     recoverChoose()->assertStatus(303);
-    $this->readerPost('/golfdom/account/sign-out')->assertStatus(303);
+    $this->readerPost('/publisher/account/sign-out')->assertStatus(303);
 
     $this->readerGet($link)->assertStatus(303);
-    $this->readerGet(RECOVER_RESET)->assertStatus(410)->assertSee('<a href="/golfdom/account/recover">Ask for a new link</a>', false);
+    $this->readerGet(RECOVER_RESET)->assertStatus(410)->assertSee('<a href="/publisher/account/recover">Ask for a new link</a>', false);
     recoverChoose('yet another long password')->assertStatus(410);
 
     expect(Hash::check(RECOVER_PASSWORD, recoverRow($this->reader)->getAuthPassword()))->toBeTrue();
@@ -266,9 +266,9 @@ it('answers 410 when the reader was erased after the link was mailed, and the li
 });
 
 it('does not open a sign-up link as a recovery link, nor a recovery link as a sign-up link', function (): void {
-    ReaderFixture::mode($this->world['golfdom'], 'open');
+    ReaderFixture::mode($this->world['publisher'], 'open');
 
-    $this->readerPost('/golfdom/account/register', ['email' => 'newcomer@kitsune.test'])->assertStatus(303);
+    $this->readerPost('/publisher/account/register', ['email' => 'newcomer@kitsune.test'])->assertStatus(303);
     $this->travel(ReaderThrottle::MAIL_GAP + 1)->seconds();
     $signUp = (string) ReaderMailbox::secret();
 
@@ -278,8 +278,8 @@ it('does not open a sign-up link as a recovery link, nor a recovery link as a si
     $this->readerPost(RECOVER, ['email' => 'subscriber@kitsune.test'])->assertStatus(303);
     $recovery = (string) ReaderMailbox::secret();
 
-    $this->readerGet('/golfdom/account/register/complete?token='.$recovery)->assertStatus(303);
-    $this->readerGet('/golfdom/account/register/complete')->assertStatus(410);
+    $this->readerGet('/publisher/account/register/complete?token='.$recovery)->assertStatus(303);
+    $this->readerGet('/publisher/account/register/complete')->assertStatus(410);
 });
 
 it('works on the site that mailed it and no other — not a sibling, not another org\'s', function (): void {
@@ -287,7 +287,7 @@ it('works on the site that mailed it and no other — not a sibling, not another
     $this->readerPost(RECOVER, ['email' => 'subscriber@kitsune.test'])->assertStatus(303);
     $secret = (string) ReaderMailbox::secret();
 
-    foreach (['/golfdom-fr', '/rival'] as $prefix) {
+    foreach (['/publisher-fr', '/rival'] as $prefix) {
         $this->readerGet($prefix.'/account/reset?token='.$secret)->assertStatus(303);
         $this->readerGet($prefix.'/account/reset')->assertStatus(410);
         $this->readerPost($prefix.'/account/reset', ['password' => RECOVER_PASSWORD, 'password_confirmation' => RECOVER_PASSWORD])->assertStatus(410);

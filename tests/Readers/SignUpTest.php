@@ -35,18 +35,18 @@ use Kitsune\Core\Tests\Fixtures\UsernameClashReader;
  * ⚠️ ONE ANSWER, WHATEVER THE ADDRESS: a stranger cannot learn from this page which addresses have accounts here.
  */
 
-const SIGN_UP = '/golfdom/account/register';
+const SIGN_UP = '/publisher/account/register';
 
-const SIGN_UP_COMPLETE = '/golfdom/account/register/complete';
+const SIGN_UP_COMPLETE = '/publisher/account/register/complete';
 
-const SIGN_UP_PASSWORD = 'a long new password for golfdom';
+const SIGN_UP_PASSWORD = 'a long new password for publisher';
 
 beforeEach(function (): void {
     $this->world = ReaderFixture::world();
-    ReaderFixture::mode($this->world['golfdom'], 'open');
+    ReaderFixture::mode($this->world['publisher'], 'open');
     ReaderFixture::mode($this->world['rival'], 'open');
-    $this->reader = ReaderFixture::reader($this->world['golfdom'], 'subscriber@kitsune.test');
-    ReaderFixture::reader($this->world['golfdom'], 'nopassword@kitsune.test', null);
+    $this->reader = ReaderFixture::reader($this->world['publisher'], 'subscriber@kitsune.test');
+    ReaderFixture::reader($this->world['publisher'], 'nopassword@kitsune.test', null);
     // Every budget recorded, and none slept: a test that asks thirty times would otherwise wait six seconds.
     $this->timebox = RecordingTimebox::install();
 });
@@ -93,7 +93,7 @@ function signUpSignedIn(): ?string
 // ---- Asking for a link ----------------------------------------------------------------------------------------------
 
 it('answers a new address, one with an account, one with no password and one over the mail limit alike', function (): void {
-    expect(ReaderThrottle::mayMail((int) $this->world['golfdom']->getKey(), 'throttled@kitsune.test'))->toBeTrue();
+    expect(ReaderThrottle::mayMail((int) $this->world['publisher']->getKey(), 'throttled@kitsune.test'))->toBeTrue();
 
     $seen = array_map(
         fn (string $email): array => signUpSeen($this->readerPost(SIGN_UP, ['email' => $email])),
@@ -107,9 +107,9 @@ it('answers a new address, one with an account, one with no password and one ove
         ->and($seen[2])->toBe($seen[0])
         ->and($seen[3])->toBe($seen[0])
         ->and(ReaderMailbox::sent())->toBe([
-            ['newcomer@kitsune.test', 'Finish creating your Golfdom account'],
-            ['subscriber@kitsune.test', 'You already have a Golfdom account'],
-            ['nopassword@kitsune.test', 'You already have a Golfdom account'],
+            ['newcomer@kitsune.test', 'Finish creating your Publisher account'],
+            ['subscriber@kitsune.test', 'You already have a Publisher account'],
+            ['nopassword@kitsune.test', 'You already have a Publisher account'],
         ])
         // The same budget on every branch, never cut short, with the reader lookup inside it past the mail limit.
         ->and(array_map(static fn (array $call): array => [$call['microseconds'], $call['early'], $call['lookups']], $this->timebox->calls))
@@ -123,11 +123,11 @@ it('says the link is on its way, once, on the page the request came from', funct
 
     $this->readerGet(SIGN_UP)
         ->assertOk()
-        ->assertSee('<title>Check your email — Golfdom</title>', false)
+        ->assertSee('<title>Check your email — Publisher</title>', false)
         ->assertSeeText('If that address can receive email, we\'ve sent it a message. If it can be used for a new account here, the message has a link that works once, for 60 minutes. Nothing arrived? Check your spam folder, or ask again after 5 minutes.')
         ->assertDontSee('newcomer@kitsune.test');
 
-    $this->readerGet(SIGN_UP)->assertOk()->assertSee('<title>Create an account — Golfdom</title>', false);
+    $this->readerGet(SIGN_UP)->assertOk()->assertSee('<title>Create an account — Publisher</title>', false);
 });
 
 it('makes no account when a link is asked for — only when it is used', function (): void {
@@ -140,14 +140,14 @@ it('makes no account when a link is asked for — only when it is used', functio
 it('mails the link to the address as normalised, whatever was typed', function (): void {
     $this->readerPost(SIGN_UP, ['email' => '  NewComer@Kitsune.TEST '])->assertStatus(303);
 
-    expect(ReaderMailbox::sent())->toBe([['newcomer@kitsune.test', 'Finish creating your Golfdom account']])
+    expect(ReaderMailbox::sent())->toBe([['newcomer@kitsune.test', 'Finish creating your Publisher account']])
         ->and(DB::table('reader_tokens')->value('subject'))->toBe('newcomer@kitsune.test');
 });
 
 it('refuses an address no reader could have, in place, and mails nothing', function (string $typed): void {
     $this->readerPost(SIGN_UP, ['email' => $typed])
         ->assertStatus(422)
-        ->assertSee('<title>Error: Create an account — Golfdom</title>', false)
+        ->assertSee('<title>Error: Create an account — Publisher</title>', false)
         ->assertSeeText('Enter an email address, like name@example.com.');
 
     expect(ReaderMailbox::messages())->toBe([])
@@ -175,7 +175,7 @@ it('refuses a sixth request in a minute from one connection, and sends nothing f
     }
 
     // Recovery shares the count.
-    $this->readerPost('/golfdom/account/recover', ['email' => 'subscriber@kitsune.test'])
+    $this->readerPost('/publisher/account/recover', ['email' => 'subscriber@kitsune.test'])
         ->assertStatus(429)
         ->assertSeeText('Too many attempts from your connection. Please wait a minute, then try again. Nothing was checked or sent.');
 
@@ -206,7 +206,7 @@ it('refuses a connection\'s thirty-first request in a day, saying how many hours
 
 it('mails one address once in five minutes, and five times in a day, whichever door it is asked at', function (): void {
     $this->readerPost(SIGN_UP, ['email' => 'subscriber@kitsune.test'])->assertStatus(303);
-    $this->readerPost('/golfdom/account/recover', ['email' => 'subscriber@kitsune.test'])->assertStatus(303);
+    $this->readerPost('/publisher/account/recover', ['email' => 'subscriber@kitsune.test'])->assertStatus(303);
 
     expect(ReaderMailbox::messages())->toHaveCount(1);
 
@@ -226,8 +226,8 @@ it('mails one address once in five minutes, and five times in a day, whichever d
 it('sends a signed-in reader to their account instead', function (): void {
     ReaderFixture::signIn($this->reader);
 
-    $this->readerGet(SIGN_UP)->assertStatus(303)->assertHeader('Location', '/golfdom/account');
-    $this->readerPost(SIGN_UP, ['email' => 'newcomer@kitsune.test'])->assertStatus(303)->assertHeader('Location', '/golfdom/account');
+    $this->readerGet(SIGN_UP)->assertStatus(303)->assertHeader('Location', '/publisher/account');
+    $this->readerPost(SIGN_UP, ['email' => 'newcomer@kitsune.test'])->assertStatus(303)->assertHeader('Location', '/publisher/account');
 
     expect(ReaderMailbox::messages())->toBe([]);
 });
@@ -244,7 +244,7 @@ it('keeps the link\'s hash in the session and answers 303 to the same page with 
         ->assertHeader('Referrer-Policy', 'no-referrer')
         ->assertHeader('Cache-Control', 'no-store, private');
 
-    expect(app('session.store')->get(LinkUseController::STASH.'.register.'.$this->world['sites']['golfdom']->getKey()))->toBe(hash('sha256', $secret))
+    expect(app('session.store')->get(LinkUseController::STASH.'.register.'.$this->world['sites']['publisher']->getKey()))->toBe(hash('sha256', $secret))
         // `_previous.url` included: Laravel writes a GET's full URL there after the answer is made.
         ->and(serialize(app('session.store')->all()))->not->toContain($secret)
         ->and(app('session.store')->previousUrl())->toBe('http://localhost'.$prefix.'/account/register/complete')
@@ -252,9 +252,9 @@ it('keeps the link\'s hash in the session and answers 303 to the same page with 
 
     $this->readerGet(SIGN_UP_COMPLETE)
         ->assertOk()
-        ->assertSee('<title>Choose your password — Golfdom</title>', false)
+        ->assertSee('<title>Choose your password — Publisher</title>', false)
         ->assertSeeText('You\'re creating an account for newcomer@kitsune.test.');
-})->with(['as mailed' => ['/golfdom'], 'in another case' => ['/GOLFDOM']]);
+})->with(['as mailed' => ['/publisher'], 'in another case' => ['/PUBLISHER']]);
 
 it('moves the session to a new id before it holds the link, so an id planted in the browser never holds it', function (): void {
     $this->readerPost(SIGN_UP, ['email' => 'newcomer@kitsune.test'])->assertStatus(303);
@@ -267,7 +267,7 @@ it('moves the session to a new id before it holds the link, so an id planted in 
 
     expect($session->getId())->not->toBe($planted)
         ->and($session->getHandler()->read($planted))->toBe('')
-        ->and($session->get(LinkUseController::STASH.'.register.'.$this->world['sites']['golfdom']->getKey()))->not->toBeNull();
+        ->and($session->get(LinkUseController::STASH.'.register.'.$this->world['sites']['publisher']->getKey()))->not->toBeNull();
 });
 
 it('leaves no secret in the session when a link is refused before its page is reached', function (string $why): void {
@@ -275,23 +275,23 @@ it('leaves no secret in the session when a link is refused before its page is re
     $secret = (string) ReaderMailbox::secret();
 
     match ($why) {
-        'sign-up closed' => ReaderFixture::mode($this->world['golfdom'], 'sign-in'),
-        'accounts off' => ReaderFixture::mode($this->world['golfdom'], 'off'),
+        'sign-up closed' => ReaderFixture::mode($this->world['publisher'], 'sign-in'),
+        'accounts off' => ReaderFixture::mode($this->world['publisher'], 'off'),
         'accounts unusable' => config(['kitsune.readers.guard' => null]),
     };
 
     $this->readerGet((string) ReaderMailbox::link())->assertNotFound();
 
     expect(serialize(app('session.store')->all()))->not->toContain($secret)
-        ->and(app('session.store')->previousUrl())->toBe('http://localhost/golfdom/account/register/complete');
+        ->and(app('session.store')->previousUrl())->toBe('http://localhost/publisher/account/register/complete');
 })->with(['sign-up closed', 'accounts off', 'accounts unusable']);
 
 it('drops an opened link at sign-out, so the next person at the browser cannot use it', function (): void {
-    $signedIn = ReaderFixture::reader($this->world['golfdom'], 'other@kitsune.test');
+    $signedIn = ReaderFixture::reader($this->world['publisher'], 'other@kitsune.test');
     signUpOpened();
     ReaderFixture::signIn($signedIn);
 
-    $this->readerPost('/golfdom/account/sign-out')->assertStatus(303);
+    $this->readerPost('/publisher/account/sign-out')->assertStatus(303);
 
     expect(app('session.store')->has(LinkUseController::STASH))->toBeFalse();
     $this->readerGet(SIGN_UP_COMPLETE)->assertStatus(410);
@@ -330,7 +330,7 @@ it('answers 410 for a link that never was, with a way to ask for another and not
     $this->readerGet(SIGN_UP_COMPLETE)
         ->assertStatus(410)
         ->assertSeeText('This link doesn\'t work any more. A link works once, for 60 minutes, and a newer link replaces an older one.')
-        ->assertSee('<a href="/golfdom/account/register">Ask for a new link</a>', false)
+        ->assertSee('<a href="/publisher/account/register">Ask for a new link</a>', false)
         ->assertDontSee('<form', false);
 
     signUpFinish()->assertStatus(410);
@@ -344,19 +344,19 @@ it('makes the account, signs its reader in on a new session id, and says so', fu
     signUpOpened();
     $id = app('session.store')->getId();
 
-    signUpFinish()->assertStatus(303)->assertHeader('Location', '/golfdom/account');
+    signUpFinish()->assertStatus(303)->assertHeader('Location', '/publisher/account');
 
     $reader = Reader::withoutScopeBecause('a test reads the row', static fn ($query) => $query->where('email', 'newcomer@kitsune.test')->firstOrFail());
 
-    expect($reader->org_id)->toBe($this->world['golfdom']->getKey())
+    expect($reader->org_id)->toBe($this->world['publisher']->getKey())
         ->and(Hash::check(SIGN_UP_PASSWORD, $reader->getAuthPassword()))->toBeTrue()
         ->and($reader->email_verified_at)->not->toBeNull()
         ->and(signUpSignedIn())->toBe((string) $reader->getKey())
         ->and(app('session.store')->getId())->not->toBe($id)
-        ->and(app('session.store')->get(LinkUseController::STASH.'.register.'.$this->world['sites']['golfdom']->getKey()))->toBeNull()
+        ->and(app('session.store')->get(LinkUseController::STASH.'.register.'.$this->world['sites']['publisher']->getKey()))->toBeNull()
         ->and(DB::table('reader_tokens')->count())->toBe(0);
 
-    $this->readerGet('/golfdom/account')
+    $this->readerGet('/publisher/account')
         ->assertOk()
         ->assertSee('<p class="status" role="status">Your account is ready.</p>', false)
         ->assertSeeText('Signed in as newcomer@kitsune.test.');
@@ -381,7 +381,7 @@ it('refuses a password it would refuse anywhere, in place, and keeps the link', 
 
     $response = signUpFinish($password, $again)
         ->assertStatus(422)
-        ->assertSee('<title>Error: Choose your password — Golfdom</title>', false)
+        ->assertSee('<title>Error: Choose your password — Publisher</title>', false)
         ->assertSeeText($copy);
 
     expect($response->getContent())->toContain('id="'.$field.'-error"')
@@ -395,7 +395,7 @@ it('refuses a password it would refuse anywhere, in place, and keeps the link', 
     'too long' => [str_repeat('a', 73), null, 'password', 'Your password is longer than 72 bytes, and only the first 72 would count.'],
     'a space at its edge' => [' '.SIGN_UP_PASSWORD, null, 'password', 'Your password can\'t begin or end with a space or an invisible character.'],
     'the address' => ['newcomer@kitsune.test', null, 'password', 'Your password can\'t be your email address.'],
-    'a control character' => ["a long new\x07password for golfdom", null, 'password', 'Your password contains a character this form can\'t send.'],
+    'a control character' => ["a long new\x07password for publisher", null, 'password', 'Your password contains a character this form can\'t send.'],
     'not typed again' => [SIGN_UP_PASSWORD, '', 'password_confirmation', 'Type your new password again.'],
     'typed differently' => [SIGN_UP_PASSWORD, SIGN_UP_PASSWORD.'!', 'password_confirmation', 'The two passwords don\'t match.'],
 ]);
@@ -412,7 +412,7 @@ it('refuses a password POST without the body\'s token, and keeps the link', func
 it('works once: the link is dead after it is used', function (): void {
     $link = signUpOpened();
     signUpFinish()->assertStatus(303);
-    $this->readerPost('/golfdom/account/sign-out')->assertStatus(303);
+    $this->readerPost('/publisher/account/sign-out')->assertStatus(303);
 
     $this->readerGet($link)->assertStatus(303);
     $this->readerGet(SIGN_UP_COMPLETE)->assertStatus(410);
@@ -423,11 +423,11 @@ it('works once: the link is dead after it is used', function (): void {
 
 it('changes nothing when the address has an account by the time the link is used, and uses the link up', function (): void {
     signUpOpened();
-    ReaderFixture::reader($this->world['golfdom'], 'newcomer@kitsune.test', 'the-password-chosen-elsewhere');
+    ReaderFixture::reader($this->world['publisher'], 'newcomer@kitsune.test', 'the-password-chosen-elsewhere');
 
-    signUpFinish()->assertStatus(303)->assertHeader('Location', '/golfdom/account/sign-in');
+    signUpFinish()->assertStatus(303)->assertHeader('Location', '/publisher/account/sign-in');
 
-    $this->readerGet('/golfdom/account/sign-in')
+    $this->readerGet('/publisher/account/sign-in')
         ->assertOk()
         ->assertSeeText('An account with this address already exists here. Sign in, or choose a new password if you\'ve forgotten it. Nothing was changed.');
 
@@ -441,7 +441,7 @@ it('changes nothing when the address has an account by the time the link is used
 it('uses the link up and logs nothing when the insert meets the unique index', function (): void {
     config(['auth.providers.readers.model' => BlindFindReader::class]);
     signUpOpened();
-    ReaderFixture::reader($this->world['golfdom'], 'newcomer@kitsune.test', 'the-password-chosen-elsewhere');
+    ReaderFixture::reader($this->world['publisher'], 'newcomer@kitsune.test', 'the-password-chosen-elsewhere');
 
     $logged = [];
     Event::listen(MessageLogged::class, static function (MessageLogged $message) use (&$logged): void {
@@ -450,7 +450,7 @@ it('uses the link up and logs nothing when the insert meets the unique index', f
 
     // The lookup before the insert misses, as one a moment before the other sign-up committed would; the look after finds it.
     BlindFindReader::$misses = 1;
-    signUpFinish()->assertStatus(303)->assertHeader('Location', '/golfdom/account/sign-in');
+    signUpFinish()->assertStatus(303)->assertHeader('Location', '/publisher/account/sign-in');
 
     expect($logged)->toBe([])
         ->and(BlindFindReader::$misses)->toBe(0)
@@ -477,7 +477,7 @@ it('says nothing is taken when the host refuses the insert for a reason of its o
 
     // Once the host's own constraint lets it, the same link makes the account.
     config(['auth.providers.readers.model' => Reader::class]);
-    signUpFinish()->assertStatus(303)->assertHeader('Location', '/golfdom/account');
+    signUpFinish()->assertStatus(303)->assertHeader('Location', '/publisher/account');
 });
 
 it('leaves a reader signed in at another org alone, and signs the new one in here', function (): void {
@@ -489,7 +489,7 @@ it('leaves a reader signed in at another org alone, and signs the new one in her
     signUpFinish()->assertStatus(303);
 
     expect(signUpSignedIn())->not->toBe((string) $rivalKey);
-    $this->readerGet('/golfdom/account')->assertOk()->assertSeeText('Signed in as newcomer@kitsune.test.');
+    $this->readerGet('/publisher/account')->assertOk()->assertSeeText('Signed in as newcomer@kitsune.test.');
 });
 
 it('fences on the row\'s own org: a host lookup that finds another org\'s reader mails nobody about them', function (): void {
@@ -515,13 +515,13 @@ it('makes the account in the link\'s org, even when a host lookup finds the addr
         ->assertHeader('Location', '/rival/account');
 
     expect(Reader::withoutScopeBecause('a test reads the rows', static fn ($query) => $query->where('email', 'subscriber@kitsune.test')->pluck('org_id')->sort()->values()->all()))
-        ->toBe([$this->world['golfdom']->getKey(), $this->world['rival']->getKey()]);
+        ->toBe([$this->world['publisher']->getKey(), $this->world['rival']->getKey()]);
 });
 
 // ---- Closed ---------------------------------------------------------------------------------------------------------
 
 it('answers 404 on every sign-up page while the site is sign-in only', function (): void {
-    ReaderFixture::mode($this->world['golfdom'], 'sign-in');
+    ReaderFixture::mode($this->world['publisher'], 'sign-in');
 
     $this->readerGet(SIGN_UP)->assertNotFound();
     $this->readerPost(SIGN_UP, ['email' => 'newcomer@kitsune.test'])->assertNotFound();
@@ -533,7 +533,7 @@ it('answers 404 on every sign-up page while the site is sign-in only', function 
 
 it('makes no account from a link mailed before the site stopped taking sign-ups', function (): void {
     signUpOpened();
-    ReaderFixture::mode($this->world['golfdom'], 'sign-in');
+    ReaderFixture::mode($this->world['publisher'], 'sign-in');
 
     signUpFinish()->assertNotFound();
 
@@ -547,7 +547,7 @@ it('answers 503 on both sides of the page when no mail can be sent, reading noth
     $this->readerGet(SIGN_UP)
         ->assertStatus(503)
         ->assertSeeText('Accounts can\'t be created here right now, because this site can\'t send email yet. Signing in still works.')
-        ->assertSee('<a href="/golfdom/account/sign-in">Go to sign in</a>', false)
+        ->assertSee('<a href="/publisher/account/sign-in">Go to sign in</a>', false)
         ->assertDontSee('<form', false);
 
     $this->readerPost(SIGN_UP, ['email' => 'newcomer@kitsune.test'])->assertStatus(503);
@@ -562,14 +562,14 @@ it('returns a newly registered reader only to a validated current-site intended 
     signUpFinish()->assertStatus(303)->assertHeader('Location', $expected);
     expect(app('session.store')->has(RequireReader::INTENDED))->toBeFalse();
 })->with([
-    'exact claim page' => ['/golfdom/account/order-claims/'.str_repeat('a', 32), '/golfdom/account/order-claims/'.str_repeat('a', 32)],
-    'sibling site' => ['/golfdom-fr/account/order-claims/'.str_repeat('a', 32), '/golfdom/account'],
-    'foreign org' => ['/rival/account', '/golfdom/account'],
-    'absolute' => ['https://evil.test/golfdom/account', '/golfdom/account'],
-    'network path' => ['//evil.test/golfdom/account', '/golfdom/account'],
-    'query' => ['/golfdom/account?next=https://evil.test', '/golfdom/account'],
-    'encoded traversal' => ['/golfdom/account/%2e%2e/evil', '/golfdom/account'],
-    'case mismatch' => ['/GOLFDOM/account', '/golfdom/account'],
-    'array' => [['/golfdom/account'], '/golfdom/account'],
-    'missing' => [null, '/golfdom/account'],
+    'exact claim page' => ['/publisher/account/order-claims/'.str_repeat('a', 32), '/publisher/account/order-claims/'.str_repeat('a', 32)],
+    'sibling site' => ['/publisher-fr/account/order-claims/'.str_repeat('a', 32), '/publisher/account'],
+    'foreign org' => ['/rival/account', '/publisher/account'],
+    'absolute' => ['https://evil.test/publisher/account', '/publisher/account'],
+    'network path' => ['//evil.test/publisher/account', '/publisher/account'],
+    'query' => ['/publisher/account?next=https://evil.test', '/publisher/account'],
+    'encoded traversal' => ['/publisher/account/%2e%2e/evil', '/publisher/account'],
+    'case mismatch' => ['/PUBLISHER/account', '/publisher/account'],
+    'array' => [['/publisher/account'], '/publisher/account'],
+    'missing' => [null, '/publisher/account'],
 ]);

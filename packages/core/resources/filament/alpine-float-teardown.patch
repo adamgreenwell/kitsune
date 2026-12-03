@@ -1,0 +1,31 @@
+diff --git a/src/index.js b/src/index.js
+index 3d1060191c1df84e43f7bfe3e84d2df4bcb769f6..d83299bb6b017aa800d03ce96296d7387b7774cc 100644
+--- a/src/index.js
++++ b/src/index.js
+@@ -125 +125 @@ export default function (Alpine) {
+-  Alpine.directive("float", (panel, { modifiers, expression }, { evaluate, effect }) => {
++  Alpine.directive("float", (panel, { modifiers, expression }, { evaluate, effect, cleanup }) => {
+@@ -128 +128 @@ export default function (Alpine) {
+-    let cleanup = null;
++    let stopPositioning = null;
+@@ -136,0 +137,9 @@ export default function (Alpine) {
++    const teardown = () => {
++      stopPositioning?.();
++      stopPositioning = null;
++      window.removeEventListener("click", clickAway);
++      window.removeEventListener("keydown", keyEscape, true);
++    };
++
++    cleanup(teardown);
++
+@@ -199,0 +209 @@ export default function (Alpine) {
++      teardown();
+@@ -208 +218 @@ export default function (Alpine) {
+-      cleanup = autoUpdate(panel.trigger, panel, () => {
++      stopPositioning = autoUpdate(panel.trigger, panel, () => {
+@@ -261,4 +271 @@ export default function (Alpine) {
+-      cleanup();
+-
+-      window.removeEventListener("click", clickAway);
+-      window.removeEventListener("keydown", keyEscape, false);
++      teardown();

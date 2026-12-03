@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use Kitsune\Core\Database\TransactionRecovery;
+use Kitsune\Core\Http\Api\EntryFieldContract;
 use Kitsune\Core\Media\MediaFormats;
 use Kitsune\Core\Media\MediaIntake;
 use Kitsune\Core\Models\Entry;
@@ -169,14 +170,19 @@ final readonly class ImportJournal
         try {
             DraftFieldValues::attributes($type, $entry, ['title' => $action['title'], 'slug' => $action['slug']], $action['values'] ?? []);
         } catch (ValidationException $failure) {
+            $definitions = EntryFieldContract::forType($type)->definitions();
             $invalid = [];
             foreach (array_keys($failure->errors()) as $attribute) {
-                if (preg_match('/^values\.([a-z0-9][a-z0-9_-]{0,95})(?:\.|$)/D', $attribute, $parts) === 1) {
-                    $invalid[$parts[1]] = ['code' => 'invalid-field-values', 'field' => $parts[1]];
-                }
+                $path = explode('.', $attribute, 3);
+                $handle = $path[1] ?? '';
+                $field = $path[0] === 'values' && isset($definitions[$handle]) ? $handle : '';
+                $invalid[$field] = [
+                    'code' => 'invalid-field-values',
+                    ...($field === '' ? [] : ['field' => $field]),
+                ];
             }
 
-            return $invalid === [] ? [['code' => 'invalid-field-values']] : array_values($invalid);
+            return array_values($invalid);
         }
 
         $action['expected_revision_id'] = $expectedRevision;

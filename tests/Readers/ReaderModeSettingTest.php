@@ -32,17 +32,17 @@ beforeEach(function (): void {
 
 it('ships off', function (): void {
     expect(config('kitsune.settings.reader_accounts'))->toBe('off')
-        ->and(app(ReaderAccounts::class)->mode($this->world['sites']['golfdom']))->toBe(ReaderMode::Off);
+        ->and(app(ReaderAccounts::class)->mode($this->world['sites']['publisher']))->toBe(ReaderMode::Off);
 });
 
 it('stores each of its three modes, and inherits them from the org', function (string $mode): void {
-    ReaderFixture::mode($this->world['golfdom'], $mode);
+    ReaderFixture::mode($this->world['publisher'], $mode);
 
-    expect(app(ReaderAccounts::class)->mode($this->world['sites']['golfdom']))->toBe(ReaderMode::from($mode));
+    expect(app(ReaderAccounts::class)->mode($this->world['sites']['publisher']))->toBe(ReaderMode::from($mode));
 })->with(['off', 'sign-in', 'open']);
 
 it('refuses to store anything else, in words', function (mixed $value, string $named): void {
-    $site = $this->world['sites']['golfdom'];
+    $site = $this->world['sites']['publisher'];
 
     expect(fn () => $site->update(['settings' => ['reader_accounts' => $value]]))
         ->toThrow(RuntimeException::class, "Refusing [reader_accounts] on Site {$site->getKey()}: it is off, sign-in or open, and {$named} is none of them. To inherit instead, revert the key rather than storing an empty one.");
@@ -64,7 +64,7 @@ it('reads a host settings map that dropped the key as off', function (): void {
     config(['kitsune.settings' => ['timezone' => 'UTC']]);
     app()->forgetScopedInstances();
 
-    expect(app(ReaderAccounts::class)->mode($this->world['sites']['golfdom']))->toBe(ReaderMode::Off);
+    expect(app(ReaderAccounts::class)->mode($this->world['sites']['publisher']))->toBe(ReaderMode::Off);
 });
 
 // ---- reader_addresses -----------------------------------------------------------------------------------------------
@@ -87,17 +87,17 @@ function readerModeSettingAddresses(Org|SiteGroup|Site $scope, mixed $value): vo
 }
 
 /**
- * A site group of golfdom's with golfdom-fr in it — the level between the org and the site.
+ * A site group of publisher's with publisher-fr in it — the level between the org and the site.
  *
- * @param  array{golfdom: Org, rival: Org, sites: array<string, Site>}  $world
+ * @param  array{publisher: Org, rival: Org, sites: array<string, Site>}  $world
  */
 function readerModeSettingGroup(array $world): SiteGroup
 {
-    app(Context::class)->forget()->setOrg($world['golfdom']);
+    app(Context::class)->forget()->setOrg($world['publisher']);
 
     try {
-        $group = SiteGroup::create(['org_id' => $world['golfdom']->getKey(), 'handle' => 'golfdom-intl', 'name' => 'Golfdom International']);
-        $world['sites']['golfdom-fr']->update(['site_group_id' => $group->getKey()]);
+        $group = SiteGroup::create(['org_id' => $world['publisher']->getKey(), 'handle' => 'publisher-intl', 'name' => 'Publisher International']);
+        $world['sites']['publisher-fr']->update(['site_group_id' => $group->getKey()]);
 
         return $group;
     } finally {
@@ -113,14 +113,14 @@ function readerModeSettingOrgOnly(string $holder): string
 
 it('ships addresses hidden', function (): void {
     expect(config('kitsune.settings.reader_addresses'))->toBe('hidden')
-        ->and(app(ReaderAccounts::class)->addresses($this->world['sites']['golfdom']))->toBeFalse();
+        ->and(app(ReaderAccounts::class)->addresses($this->world['sites']['publisher']))->toBeFalse();
 });
 
 it('stores each of its two values, and inherits them from the org', function (string $value, bool $shown): void {
-    readerModeSettingAddresses($this->world['golfdom'], $value);
+    readerModeSettingAddresses($this->world['publisher'], $value);
 
-    expect(app(ReaderAccounts::class)->addresses($this->world['sites']['golfdom']))->toBe($shown)
-        ->and(app(ReaderAccounts::class)->addresses($this->world['sites']['golfdom-fr']))->toBe($shown)
+    expect(app(ReaderAccounts::class)->addresses($this->world['sites']['publisher']))->toBe($shown)
+        ->and(app(ReaderAccounts::class)->addresses($this->world['sites']['publisher-fr']))->toBe($shown)
         // The other org's sites read their own platform default.
         ->and(app(ReaderAccounts::class)->addresses($this->world['sites']['rival']))->toBeFalse();
 })->with(['hidden' => ['hidden', false], 'shown' => ['shown', true]]);
@@ -129,20 +129,20 @@ it('reads a platform default of shown as shown, and an organisation\'s hidden ov
     config(['kitsune.settings.reader_addresses' => 'shown']);
     app()->forgetScopedInstances();
 
-    expect(app(ReaderAccounts::class)->addresses($this->world['sites']['golfdom']))->toBeTrue()
+    expect(app(ReaderAccounts::class)->addresses($this->world['sites']['publisher']))->toBeTrue()
         ->and(app(ReaderAccounts::class)->addresses($this->world['sites']['rival']))->toBeTrue();
 
-    readerModeSettingAddresses($this->world['golfdom'], 'hidden');
+    readerModeSettingAddresses($this->world['publisher'], 'hidden');
 
-    expect(app(ReaderAccounts::class)->addresses($this->world['sites']['golfdom']))->toBeFalse()
-        ->and(app(ReaderAccounts::class)->addresses($this->world['sites']['golfdom-fr']))->toBeFalse()
-        // ⚠️ The other org, from its side: golfdom's choice is golfdom's.
+    expect(app(ReaderAccounts::class)->addresses($this->world['sites']['publisher']))->toBeFalse()
+        ->and(app(ReaderAccounts::class)->addresses($this->world['sites']['publisher-fr']))->toBeFalse()
+        // ⚠️ The other org, from its side: publisher's choice is publisher's.
         ->and(app(ReaderAccounts::class)->addresses($this->world['sites']['rival']))->toBeTrue();
 });
 
 it('decides per organisation: a site cannot hide them beside a sibling that shows them, nor show them beside one that hides them', function (string $org, string $tried): void {
-    readerModeSettingAddresses($this->world['golfdom'], $org);
-    $fr = $this->world['sites']['golfdom-fr'];
+    readerModeSettingAddresses($this->world['publisher'], $org);
+    $fr = $this->world['sites']['publisher-fr'];
 
     expect(fn () => readerModeSettingAddresses($fr, $tried))->toThrow(RuntimeException::class, readerModeSettingOrgOnly("Site {$fr->getKey()}"));
 
@@ -150,25 +150,25 @@ it('decides per organisation: a site cannot hide them beside a sibling that show
 
     expect(DB::table('sites')->where('id', $fr->getKey())->value('settings'))->toBeNull()
         ->and(app(ReaderAccounts::class)->addresses($fr))->toBe($org === 'shown')
-        ->and(app(ReaderAccounts::class)->addresses($this->world['sites']['golfdom']))->toBe($org === 'shown');
+        ->and(app(ReaderAccounts::class)->addresses($this->world['sites']['publisher']))->toBe($org === 'shown');
 })->with([
     'a site hiding them under an org that shows them' => ['shown', 'hidden'],
     'a site showing them under an org that hides them' => ['hidden', 'shown'],
 ]);
 
 it('refuses an address setting at a site or a site group whatever its value, in words, at every door', function (string $door, mixed $value): void {
-    readerModeSettingAddresses($this->world['golfdom'], 'shown');
+    readerModeSettingAddresses($this->world['publisher'], 'shown');
     $group = readerModeSettingGroup($this->world);
-    $fr = $this->world['sites']['golfdom-fr'];
+    $fr = $this->world['sites']['publisher-fr'];
     $map = ['reader_addresses' => $value];
 
     [$attempt, $holder] = match ($door) {
         'a site saved' => [fn () => $fr->update(['settings' => $map]), "Site {$fr->getKey()}"],
         'a site created' => [function () use ($map): void {
-            app(Context::class)->forget()->setOrg($this->world['golfdom']);
+            app(Context::class)->forget()->setOrg($this->world['publisher']);
 
             try {
-                Site::create(['handle' => 'golfdom-de', 'slug' => 'golfdom-de', 'name' => 'Golfdom DE', 'locale' => 'de', 'base_url' => '/golfdom-de', 'settings' => $map]);
+                Site::create(['handle' => 'publisher-de', 'slug' => 'publisher-de', 'name' => 'Publisher DE', 'locale' => 'de', 'base_url' => '/publisher-de', 'settings' => $map]);
             } finally {
                 ReaderFixture::forget();
             }
@@ -185,13 +185,13 @@ it('refuses an address setting at a site or a site group whatever its value, in 
     expect($attempt)->toThrow(RuntimeException::class, readerModeSettingOrgOnly($holder))
         ->and(DB::table('sites')->where('id', $fr->getKey())->value('settings'))->toBeNull()
         ->and(DB::table('site_groups')->where('id', $group->getKey())->value('settings'))->toBeNull()
-        ->and(DB::table('sites')->where('handle', 'golfdom-de')->exists())->toBeFalse();
+        ->and(DB::table('sites')->where('handle', 'publisher-de')->exists())->toBeFalse();
 
     app()->forgetScopedInstances();
 
     // Still the organisation's choice, on the site the write was aimed at and beside it.
     expect(app(ReaderAccounts::class)->addresses($fr))->toBeTrue()
-        ->and(app(ReaderAccounts::class)->addresses($this->world['sites']['golfdom']))->toBeTrue();
+        ->and(app(ReaderAccounts::class)->addresses($this->world['sites']['publisher']))->toBeTrue();
 })->with([
     'a site saved',
     'a site created',
@@ -216,14 +216,14 @@ it('judges the level a map is held at: the same map is the organisation\'s or th
         ->and(fn () => SettingsGuard::check(['reader_accounts' => 'open'], 'Site 1', 'site'))->not->toThrow(RuntimeException::class);
 
     // Each holder is judged at its own level.
-    expect(SettingsGuard::levelOf($this->world['golfdom']))->toBe('org')
+    expect(SettingsGuard::levelOf($this->world['publisher']))->toBe('org')
         ->and(SettingsGuard::levelOf(new SiteGroup))->toBe('site_group')
-        ->and(SettingsGuard::levelOf($this->world['sites']['golfdom']))->toBe('site');
+        ->and(SettingsGuard::levelOf($this->world['sites']['publisher']))->toBe('site');
 });
 
 it('refuses to store any other address setting at the organisation or as the platform\'s default, in words', function (string $door, mixed $value, string $named): void {
-    $site = $this->world['sites']['golfdom'];
-    $org = $this->world['golfdom'];
+    $site = $this->world['sites']['publisher'];
+    $org = $this->world['publisher'];
 
     [$attempt, $holder] = match ($door) {
         'an org saved' => [fn () => $org->update(['settings' => ['reader_addresses' => $value]]), "Org {$org->getKey()}"],
@@ -258,23 +258,23 @@ it('reads a host settings map that dropped the key as hidden', function (): void
     config(['kitsune.settings' => ['timezone' => 'UTC']]);
     app()->forgetScopedInstances();
 
-    expect(app(ReaderAccounts::class)->addresses($this->world['sites']['golfdom']))->toBeFalse();
+    expect(app(ReaderAccounts::class)->addresses($this->world['sites']['publisher']))->toBeFalse();
 });
 
 it('reads an organisation\'s address setting nothing could have stored as hidden', function (string $stored): void {
-    $id = $this->world['golfdom']->getKey();
+    $id = $this->world['publisher']->getKey();
 
     // Below Eloquent, as only a hand-written query could: `SettingsGuard` refuses it on every save.
     DB::table('orgs')->where('id', $id)->update(['settings' => json_encode(['reader_addresses' => json_decode($stored)])]);
     app()->forgetScopedInstances();
 
-    expect(app(ReaderAccounts::class)->addresses($this->world['sites']['golfdom']))->toBeFalse();
+    expect(app(ReaderAccounts::class)->addresses($this->world['sites']['publisher']))->toBeFalse();
 
     // ⚠️ The control: the same write of `shown` is read as shown, so the hidden above is the value's doing, not the path's.
     DB::table('orgs')->where('id', $id)->update(['settings' => json_encode(['reader_addresses' => 'shown'])]);
     app()->forgetScopedInstances();
 
-    expect(app(ReaderAccounts::class)->addresses($this->world['sites']['golfdom']))->toBeTrue();
+    expect(app(ReaderAccounts::class)->addresses($this->world['sites']['publisher']))->toBeTrue();
 })->with([
     'upper case' => ['"SHOWN"'],
     'title case' => ['"Shown"'],
@@ -286,9 +286,9 @@ it('reads an organisation\'s address setting nothing could have stored as hidden
 ]);
 
 it('reads any address setting a site or a site group holds as hidden, even under an org that shows them — a value only a write below Eloquent could leave', function (string $level, string $stored): void {
-    readerModeSettingAddresses($this->world['golfdom'], 'shown');
+    readerModeSettingAddresses($this->world['publisher'], 'shown');
     $group = readerModeSettingGroup($this->world);
-    $fr = $this->world['sites']['golfdom-fr'];
+    $fr = $this->world['sites']['publisher-fr'];
     [$table, $id] = $level === 'at a site' ? ['sites', $fr->getKey()] : ['site_groups', $group->getKey()];
 
     // Below Eloquent, as only a hand-written query could: `SettingsGuard` refuses it on every save, whatever the value.
@@ -297,7 +297,7 @@ it('reads any address setting a site or a site group holds as hidden, even under
 
     expect(app(ReaderAccounts::class)->addresses($fr))->toBeFalse()
         // The sibling, outside the group and holding nothing, reads the organisation's.
-        ->and(app(ReaderAccounts::class)->addresses($this->world['sites']['golfdom']))->toBeTrue();
+        ->and(app(ReaderAccounts::class)->addresses($this->world['sites']['publisher']))->toBeTrue();
 
     // ⚠️ The control: the same row emptied the same way reads the organisation's shown, so the hidden above is the level's doing, not the path's.
     DB::table($table)->where('id', $id)->update(['settings' => null]);
