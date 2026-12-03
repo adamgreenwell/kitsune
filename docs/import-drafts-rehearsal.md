@@ -35,9 +35,9 @@ php artisan kitsune:import-drafts status review.json --org=demo --site=catalogue
 ```
 
 Use `--complete` when the input covers the intended import. Review the planned actions and findings
-before approving the digest. Field diagnostics identify the affected source or destination field
-when the adapter or validator can name it. Keep the exact report and the approved digest for status checks and a
-restart. The status output reports committed draft and relation actions. Pending actions have no
+before approving the digest. WordPress findings can include a source field name.
+`invalid-field-values` can identify a declared destination field. Keep the exact report and
+approved digest for status checks and restarts. The status output reports committed draft and relation actions. Pending actions have no
 committed receipt. An independently changed destination entry or schema requires a new review.
 
 Structured previews identify document-wide failures at position zero. These include invalid UTF-8,
@@ -172,7 +172,8 @@ Use `--wordpress-body=post=body` in raw WXR or offline database preview to map
 one WordPress post type to an existing single rich-text field on its destination
 entry type. Preview uses paragraph breaks and line breaks for plain-text bodies.
 Review the converted HTML in the report. It flags markup normalization and
-classic layout for review. Blockers identify the affected field.
+classic layout separately. Blockers identify the affected field. The report can
+contain unpublished content. Store it with the private source materials.
 Preview makes no destination changes. Apply checks the reviewed rich text against
 the current field and normalization before writing drafts.
 

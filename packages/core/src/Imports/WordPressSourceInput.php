@@ -80,7 +80,7 @@ final readonly class WordPressSourceInput
 
             [$values, $links, $issues] = self::recordFields($fields[$row['type']] ?? [], $row['meta']);
             foreach ($issues as $field => $code) {
-                $findings[] = ['code' => $code, 'source_id' => $id, 'field' => $field];
+                $findings[] = ['code' => $code, 'source_id' => $id, 'field' => (string) $field];
             }
             $bodyField = $bodyFields[$row['type']] ?? null;
             if ($bodyField === null) {
@@ -112,13 +112,12 @@ final readonly class WordPressSourceInput
                             'relation' => $reviewed['relation'], 'attachments' => $images['attachments'], 'positions' => $images['positions'],
                         ];
                     }
-                    $notice = match (true) {
-                        $normalized !== $row['body'] => 'wordpress-body-markup-normalized',
-                        ! str_contains($row['body'], '<!-- wp:')
-                            && preg_match('/\R[ \t]*\R/u', $row['body']) === 1 => 'wordpress-body-classic-layout-needs-review',
-                        default => null,
-                    };
-                    if ($notice !== null) {
+                    $bodyNoticeFlags = [
+                        'wordpress-body-markup-normalized' => $normalized !== $row['body'],
+                        'wordpress-body-classic-layout-needs-review' => ! str_contains($row['body'], '<!-- wp:')
+                            && preg_match('/\R[ \t]*\R/u', $row['body']) === 1,
+                    ];
+                    foreach (array_keys(array_filter($bodyNoticeFlags)) as $notice) {
                         $notices[] = [
                             'position' => count($records) + 1,
                             'code' => $notice,
