@@ -395,7 +395,7 @@ it('refuses a family it promises but does not have', function (): void {
 });
 
 it('passes only when every promised check reports PASS', function (): void {
-    runbookManifest($this->runbook, "tunnel good G-1\ntunnel good G-2\n");
+    runbookManifest($this->runbook, "tunnel good G-1\ntunnel good G-2\ndns-only cloudflare CF-1\n");
     runbookFamily($this->runbook, 'good', <<<'BASH'
     family good G-1 G-2
     verdict G-1 PASS "the first condition holds"
@@ -409,8 +409,24 @@ it('passes only when every promised check reports PASS', function (): void {
         ->and($run->getOutput())->toContain('PASS  G-2')
         ->and($run->getOutput())->toContain('2 passed, 0 failed, 0 could not be measured')
         ->and($run->getOutput())->toContain('Every promised check passed.')
+        ->and($run->getOutput())->toMatch('/This result covers the tunnel checks in .*manifest\.txt\. See issue #111 for full ADR-034 qualification\./')
+        ->and($run->getOutput())->not->toContain('No --token-file')
         ->and($run->getErrorOutput())->not->toContain('kept in')
         ->and(glob($this->dir.'/tmp/*') ?: [])->toBe([]);
+});
+
+it('reports the missing read-only token when the selected manifest includes Cloudflare', function (): void {
+    runbookManifest($this->runbook, "tunnel cloudflare CF-1\n");
+    runbookFamily($this->runbook, 'cloudflare', <<<'BASH'
+    family cloudflare CF-1
+    verdict CF-1 VOID "provider state could not be measured"
+    BASH);
+
+    $run = runbookRun($this->dir);
+
+    expect($run->isSuccessful())->toBeFalse()
+        ->and($run->getOutput())->toContain('No --token-file', 'VOID  CF-1')
+        ->and($run->getOutput())->not->toContain('Every promised check passed.');
 });
 
 it('fails the run on a FAIL, and says the host was not shown to hold the conditions', function (): void {

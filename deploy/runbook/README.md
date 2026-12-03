@@ -3,7 +3,9 @@
 ADR-034 makes the skeleton trust `127.0.0.1` and `::1` for `X-Forwarded-For` only. That is safe while
 a list of properties holds on the server itself, and those properties are not Kitsune's to test: no
 unit test can see whether a second relay reaches nginx over loopback, or whether sshd still refuses
-port forwarding for a session opened yesterday. Issue #111 lists them. This directory checks them.
+port forwarding for a session opened yesterday. Issue #111 lists the full set. The current
+manifest covers nginx and relays on both topologies, with tunnel logs and PHP throttling on
+tunnel hosts. Measured topology, sshd and Cloudflare account and zone checks are pending.
 
 ## What a verdict means
 
@@ -41,21 +43,24 @@ Three rules make silence fail with everything else:
 ## Running it
 
 ```bash
-deploy/runbook/run.sh --host forge@stage.example --expect tunnel --token-file ~/.config/kitsune/cloudflare-runbook-token
+deploy/runbook/run.sh --host forge@stage.example --expect tunnel
 ```
 
-- `--expect tunnel` for a host behind a Cloudflare Tunnel, `--expect dns-only` for a Forge server with
-  no tunnel. The flag is **asserted equal** to what the checks measure, never used to choose
-  behaviour: a host that looks like a tunnel from outside and has no connector on it is exactly the
-  case ADR-034 forbids, and a flag would hide it.
-- `--token-file` names a **read-only** Cloudflare API token. Without it, the Cloudflare checks are
-  VOID and the run cannot report success; the checks that measure the running host still run.
+- `--expect tunnel` selects the manifest rows for a host behind a Cloudflare Tunnel.
+  `--expect dns-only` selects the rows for a Forge server without a tunnel. Choose the value using
+  the known host configuration. A wrong value selects the wrong checks and can still pass while
+  topology measurement is pending.
+- `--token-file` can supply a **read-only** Cloudflare API token to a selected Cloudflare
+  family. The committed manifest has no such family, so the example can run without a token.
 - `--egress-trace` names an **https** endpoint that answers with this machine's address as a server sees
   it. Behind a tunnel a check asks the edge, on the same connection as the request it is making; a host
   with no edge has nothing to ask, so the operator supplies one. It is the operator's to choose, because
   a default would send every run's address to whoever this file happened to name.
 - The host needs **passwordless sudo** for this user. The scripts arrive on the remote shell's stdin,
   so a sudo that prompted would read the password from the script itself.
+
+A successful run verifies the selected manifest checks. A full ADR-034 qualification also
+requires evidence for the conditions still tracked in #111.
 
 ## Layout
 
@@ -65,7 +70,7 @@ deploy/runbook/run.sh --host forge@stage.example --expect tunnel --token-file ~/
 | `manifest.txt` | The promised check ids, per topology. |
 | `host/common.sh` | Verdicts, records, the sentinel, and the guards every host check needs. Sent ahead of each host family in the same stream, never run on its own. |
 | `host/*.sh` | One file per family that must run **on** the server, as root, piped over ssh. |
-| `host/probe-log.sh` | Not a family: the instrument the outside families drive to see what nginx received. The one part of the runbook that changes a live server, and it undoes itself. |
+| `host/probe-log.sh` | Not a family: the instrument the outside families drive to see what nginx received. It installs a temporary nginx configuration and checks that removal restores the baseline. |
 | `host/throttle-store.php` | Not a family: the instrument `outside/throttle.php` drives to ask the host's own application which rate-limiter bucket filled. Runs as the release owner, never as root, and reads without writing. |
 | `outside/*.php` | One file per family that must reach the server from somewhere else, over the real network. Runs on the operator's machine. |
 | `outside/lib.php` | Not a family: the one copy of the helpers the outside families share — the verdict protocol, running a command, driving an instrument, and reading the running configuration, down to which hostnames it serves and which of those root an application. What each family then does about one that roots none is its own. |
@@ -75,7 +80,8 @@ style of `ReleaseScriptTest`: a deploy script is prose until something executes 
 
 ## What a run does to the server, and to signing in
 
-Nothing here is read-only, and the two parts that are not say so loudly.
+The throttle checks affect sign-in for anyone sharing the operator's egress address. The
+probe log checks temporarily change the running nginx configuration.
 
 - **Sign-in is locked out on purpose, for up to 60 seconds.** The throttle family signs in wrongly
   **seven times plus once more for every hostname the server serves the application at** — ten against a
