@@ -1,0 +1,7 @@
+diff --git a/src/js/index.js b/src/js/index.js
+index f6eda234409d35763de2b3bd76b8c10c3bf8d7a1..e6a936f0df9895b1738b11593f67dab56e05fa65 100644
+--- a/src/js/index.js
++++ b/src/js/index.js
+@@ -25 +25 @@ const plugin = ({ addFilter, utils }) => {
+-                if (!allowCrop(item, query) || !isObject(center)) return;
++                if (!allowCrop(item, query) || !crop || !isObject(crop) || Array.isArray(crop)) return;

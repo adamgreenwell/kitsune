@@ -1,0 +1,10 @@
+diff --git a/src/rectangular-selection.ts b/src/rectangular-selection.ts
+index 692ca97c41aa9f1ef48bc0ca1a8c770351cf3f74..bbc1fce12cae8b30fb5cb1416b8c97a45aeade49 100644
+--- a/src/rectangular-selection.ts
++++ b/src/rectangular-selection.ts
+@@ -19,2 +19,3 @@ function rectangleFor(state: EditorState, a: Pos, b: Pos) {
+-      if (line.length <= endOff)
+-        ranges.push(EditorSelection.range(line.from + startOff, line.to + endOff))
++      let from = line.from + Math.min(startOff, line.length)
++      let to = line.from + Math.min(endOff, line.length)
++      ranges.push(EditorSelection.range(from, to))
