@@ -9,6 +9,7 @@
 declare(strict_types=1);
 
 use Kitsune\Release\ExtensionContract;
+use Kitsune\Release\SelfHostNativeArchive;
 use Symfony\Component\Process\Process;
 
 require __DIR__.'/release/ExtensionContract.php';
@@ -22,14 +23,41 @@ try {
         exit(0);
     }
 
-    if (count($arguments) !== 6) {
-        fwrite(STDERR, 'Usage: php bin/check-extension-compatibility.php PUBLISHED_JSON CANDIDATE_JSON CANDIDATE_AUTOLOAD PUBLISHED_PROBES CANDIDATE_PROBES'.PHP_EOL);
+    $useArchive = ($arguments[1] ?? null) === '--runtime-archive';
+    if (count($arguments) !== ($useArchive ? 8 : 6)) {
+        fwrite(STDERR, 'Usage: php bin/check-extension-compatibility.php PUBLISHED_JSON CANDIDATE_JSON CANDIDATE_AUTOLOAD PUBLISHED_PROBES CANDIDATE_PROBES'.PHP_EOL
+            .'   or: php bin/check-extension-compatibility.php --runtime-archive PUBLISHED_JSON CANDIDATE_JSON ARCHIVE SHA256 PUBLISHED_PROBES CANDIDATE_PROBES'.PHP_EOL);
         exit(2);
     }
 
     require dirname(__DIR__).'/vendor/autoload.php';
 
-    [, $publishedPath, $candidatePath, $autoloadPath, $publishedProbes, $candidateProbes] = $arguments;
+    if ($useArchive) {
+        [, , $publishedPath, $candidatePath, $archive, $digest, $publishedProbes, $candidateProbes] = $arguments;
+        if (preg_match('/\A[0-9a-f]{64}\z/', $digest) !== 1) {
+            throw new InvalidArgumentException('Expected the verified runtime archive SHA-256.');
+        }
+        require __DIR__.'/release/Manifest.php';
+        require __DIR__.'/release/Files.php';
+        require __DIR__.'/release/SelfHostNativeArchive.php';
+        $result = SelfHostNativeArchive::withExtracted($archive, $digest, static fn (string $application): array => checkExtensionRuntime(
+            $publishedPath, $candidatePath, $application.'/vendor/autoload.php', $publishedProbes, $candidateProbes,
+        ));
+        $result['runtime_archive_sha256'] = $digest;
+    } else {
+        [, $publishedPath, $candidatePath, $autoloadPath, $publishedProbes, $candidateProbes] = $arguments;
+        $result = checkExtensionRuntime($publishedPath, $candidatePath, $autoloadPath, $publishedProbes, $candidateProbes);
+    }
+
+    echo json_encode($result, JSON_THROW_ON_ERROR).PHP_EOL;
+} catch (Throwable $error) {
+    fwrite(STDERR, 'Extension compatibility refused: '.$error->getMessage().PHP_EOL);
+    exit(1);
+}
+
+/** @return array{published: string, candidate: string, exports: int, probes: int} */
+function checkExtensionRuntime(string $publishedPath, string $candidatePath, string $autoloadPath, string $publishedProbes, string $candidateProbes): array
+{
     $published = ExtensionContract::read($publishedPath);
     $candidate = ExtensionContract::read($candidatePath);
     $candidate->retain($published);
@@ -54,13 +82,10 @@ try {
         runExtensionCheck([PHP_BINARY, $file, $autoload], $name, "compatible\n");
     }
 
-    echo json_encode([
+    return [
         'published' => $published->release, 'candidate' => $candidate->release,
         'exports' => count($candidate->exports), 'probes' => count($probeFiles),
-    ], JSON_THROW_ON_ERROR).PHP_EOL;
-} catch (Throwable $error) {
-    fwrite(STDERR, 'Extension compatibility refused: '.$error->getMessage().PHP_EOL);
-    exit(1);
+    ];
 }
 
 function requireExtensionProbe(string $root, string $name, string $sha256, string $source): string
