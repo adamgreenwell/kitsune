@@ -277,6 +277,33 @@ it('flags a possible rule literal inside an assigned array for review', function
         ->and(array_column($report['review'], 'rule'))->toBe(['review-indirect-validation-rule']);
 });
 
+it('sends direct scope-write suspension to review', function (): void {
+    File::put($this->plugin.'/src/Settings.php', <<<'SOURCE'
+        <?php
+        namespace Fixture\Content;
+
+        use Kitsune\Core\Tenancy\ScopeWrites as WriteChecks;
+
+        final class Settings
+        {
+            public function marker(): string
+            {
+                self::suspend();
+
+                return WriteChecks::suspend(static fn (): string => 'fixture');
+            }
+
+            private static function suspend(): void {}
+        }
+        SOURCE);
+
+    $result = new Process([PHP_BINARY, dirname(__DIR__, 3).'/bin/check-plugin.php', '--strict', $this->plugin]);
+    expect($result->run())->toBe(3)->and($result->getErrorOutput())->toBe('');
+    $report = json_decode($result->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+    expect($report['issues'])->toBe([])
+        ->and(array_column($report['review'], 'rule'))->toBe(['review-query-boundary']);
+});
+
 it('accepts a known framework service provider in strict mode', function (): void {
     File::put($this->plugin.'/src/HealthProvider.php', <<<'SOURCE'
         <?php
