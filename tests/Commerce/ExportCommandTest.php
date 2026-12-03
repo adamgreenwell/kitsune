@@ -26,12 +26,12 @@ beforeEach(function (): void {
     ExportConsoleFx::boot();
     $this->world = ReaderFixture::world();
     DB::table('orgs')->update(['currency' => 'USD']);
-    $this->org = $this->world['golfdom'];
-    $this->site = $this->world['sites']['golfdom'];
+    $this->org = $this->world['publisher'];
+    $this->site = $this->world['sites']['publisher'];
     app(Context::class)->setSite($this->site);
     Module::create(['handle' => 'kitsune/commerce', 'version' => 'old-installed-version', 'is_enabled' => false, 'installed_at' => now()]);
     $this->order = OrderFixture::plant($this->site);
-    $this->sibling = OrderFixture::plant($this->world['sites']['golfdom-fr']);
+    $this->sibling = OrderFixture::plant($this->world['sites']['publisher-fr']);
     $this->foreign = OrderFixture::plant($this->world['sites']['rival']);
 });
 
@@ -76,9 +76,9 @@ it('refuses malformed options or a foreign Site handle and restores prior contex
     expect($status)->toBe(1)->and($data)->toBe('')->and($error)->toContain('Commerce export could not complete.')
         ->not->toContain('private-bad-value')->and(app(Context::class)->site())->toBe($before);
 })->with([
-    'missing Org' => [[]], 'unknown Org' => [['--org' => 'private-bad-value']], 'format' => [['--org' => 'golfdom', '--format' => 'private-bad-value']],
-    'zero limit' => [['--org' => 'golfdom', '--limit' => '0']], 'excess limit' => [['--org' => 'golfdom', '--limit' => '101']],
-    'foreign Site' => [['--org' => 'golfdom', '--site' => 'rival']], 'empty cursor' => [['--org' => 'golfdom', '--cursor' => '']],
+    'missing Org' => [[]], 'unknown Org' => [['--org' => 'private-bad-value']], 'format' => [['--org' => 'publisher', '--format' => 'private-bad-value']],
+    'zero limit' => [['--org' => 'publisher', '--limit' => '0']], 'excess limit' => [['--org' => 'publisher', '--limit' => '101']],
+    'foreign Site' => [['--org' => 'publisher', '--site' => 'rival']], 'empty cursor' => [['--org' => 'publisher', '--cursor' => '']],
 ]);
 
 it('never treats a signed-in nonowner as console system authority', function (): void {
@@ -97,7 +97,7 @@ it('refuses retrieval callbacks substituting the explicit Org or Site bootstrap 
     $class = $attack === 'Org' ? Org::class : Site::class;
     $dispatcher = $class::getEventDispatcher();
     $class::setEventDispatcher(clone $dispatcher);
-    $target = $attack === 'Org' ? $this->world['rival']->id : $this->world['sites']['golfdom-fr']->id;
+    $target = $attack === 'Org' ? $this->world['rival']->id : $this->world['sites']['publisher-fr']->id;
     $class::retrieved(static function ($model) use ($target): void {
         $model->setAttribute($model->getKeyName(), $target);
     });

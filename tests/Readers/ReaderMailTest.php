@@ -36,9 +36,9 @@ use Symfony\Component\Mailer\Transport\Smtp\EsmtpTransport;
 
 beforeEach(function (): void {
     $this->world = ReaderFixture::world();
-    ReaderFixture::mode($this->world['golfdom'], 'open');
+    ReaderFixture::mode($this->world['publisher'], 'open');
     ReaderFixture::mode($this->world['rival'], 'open');
-    $this->reader = ReaderFixture::reader($this->world['golfdom'], 'subscriber@kitsune.test');
+    $this->reader = ReaderFixture::reader($this->world['publisher'], 'subscriber@kitsune.test');
     RecordingTimebox::install();
     config(['mail.from.address' => 'readers@kitsunecms.org']);
 });
@@ -71,19 +71,19 @@ it('sends after the response has gone, never inside the request', function (): v
         $during = count(ReaderMailbox::messages());
     });
 
-    $this->readerPost('/golfdom/account/register', ['email' => 'newcomer@kitsune.test'])->assertStatus(303);
+    $this->readerPost('/publisher/account/register', ['email' => 'newcomer@kitsune.test'])->assertStatus(303);
 
     expect($during)->toBe(0)
         ->and(ReaderMailbox::messages())->toHaveCount(1);
 });
 
 it('is no queued job: the floor\'s queue would send inside the request, and keep the link in a table', function (): void {
-    expect(new ReaderMail('Subject', 'Body', 'Golfdom'))->not->toBeInstanceOf(ShouldQueue::class);
+    expect(new ReaderMail('Subject', 'Body', 'Publisher'))->not->toBeInstanceOf(ShouldQueue::class);
 });
 
 it('sends nothing for a refusal', function (): void {
-    $this->readerPost('/golfdom/account/register', ['email' => 'not-an-address'])->assertStatus(422);
-    $this->readerPost('/golfdom/account/register', ['email' => 'newcomer@kitsune.test'], token: false)->assertStatus(419);
+    $this->readerPost('/publisher/account/register', ['email' => 'not-an-address'])->assertStatus(422);
+    $this->readerPost('/publisher/account/register', ['email' => 'newcomer@kitsune.test'], token: false)->assertStatus(419);
 
     expect(ReaderMailbox::messages())->toBe([]);
 });
@@ -91,10 +91,10 @@ it('sends nothing for a refusal', function (): void {
 // ---- The bytes ------------------------------------------------------------------------------------------------------
 
 it('sends plain text from the site\'s name on the installation\'s address, and nothing else', function (): void {
-    $this->world['sites']['golfdom']->forceFill(['name' => 'Tom & Jerry\'s <Golf>'])->save();
+    $this->world['sites']['publisher']->forceFill(['name' => 'Tom & Jerry\'s <Golf>'])->save();
     ReaderFixture::forget();
 
-    $this->readerPost('/golfdom/account/register', ['email' => 'newcomer@kitsune.test'])->assertStatus(303);
+    $this->readerPost('/publisher/account/register', ['email' => 'newcomer@kitsune.test'])->assertStatus(303);
     $mail = ReaderMailbox::last();
     $secret = (string) ReaderMailbox::secret();
 
@@ -114,7 +114,7 @@ it('sends plain text from the site\'s name on the installation\'s address, and n
             '',
             'To finish, open this link and choose a password. It works once, for 60 minutes:',
             '',
-            'http://localhost/golfdom/account/register/complete?token='.$secret,
+            'http://localhost/publisher/account/register/complete?token='.$secret,
             '',
             'If you didn\'t ask, you can ignore this email. No account is made unless the link is used.',
             '',
@@ -123,23 +123,23 @@ it('sends plain text from the site\'s name on the installation\'s address, and n
 });
 
 it('lets no line break in a site\'s name add a header', function (): void {
-    $this->world['sites']['golfdom']->forceFill(['name' => "Golfdom\r\nBcc: thief@elsewhere.test"])->save();
+    $this->world['sites']['publisher']->forceFill(['name' => "Publisher\r\nBcc: thief@elsewhere.test"])->save();
     ReaderFixture::forget();
 
-    $this->readerPost('/golfdom/account/register', ['email' => 'newcomer@kitsune.test'])->assertStatus(303);
+    $this->readerPost('/publisher/account/register', ['email' => 'newcomer@kitsune.test'])->assertStatus(303);
     // The header block alone: the name is the org's own text, and in the body a line break is only a line break.
     $headers = explode("\r\n\r\n", (string) ReaderMailbox::last()?->toString(), 2)[0];
 
     expect(ReaderMailbox::last()?->getBcc())->toBe([])
         ->and(preg_match('/^Bcc:/mi', $headers))->toBe(0, $headers)
-        ->and($headers)->toContain('From: "GolfdomBcc: thief@elsewhere.test" <readers@kitsunecms.org>');
+        ->and($headers)->toContain('From: "PublisherBcc: thief@elsewhere.test" <readers@kitsunecms.org>');
 });
 
 it('mails an address with an account where to sign in and recover, and no link that opens anything', function (): void {
-    $this->readerPost('/golfdom/account/register', ['email' => 'subscriber@kitsune.test'])->assertStatus(303);
+    $this->readerPost('/publisher/account/register', ['email' => 'subscriber@kitsune.test'])->assertStatus(303);
 
-    expect(ReaderMailbox::last()?->getTextBody())->toContain("Sign in here:\nhttp://localhost/golfdom/account/sign-in\n")
-        ->toContain("Choose a new one here:\nhttp://localhost/golfdom/account/recover\n")
+    expect(ReaderMailbox::last()?->getTextBody())->toContain("Sign in here:\nhttp://localhost/publisher/account/sign-in\n")
+        ->toContain("Choose a new one here:\nhttp://localhost/publisher/account/recover\n")
         ->not->toContain('token=')
         ->and(DB::table('reader_tokens')->count())->toBe(0);
 });
@@ -168,16 +168,16 @@ it('drops the port a scheme has by default', function (): void {
 });
 
 it('never builds a link from the Host a request sent', function (): void {
-    $this->readerPost('http://evil.test/golfdom/account/register', ['email' => 'newcomer@kitsune.test'])->assertStatus(303);
+    $this->readerPost('http://evil.test/publisher/account/register', ['email' => 'newcomer@kitsune.test'])->assertStatus(303);
 
-    expect((string) ReaderMailbox::last()?->getTextBody())->toContain('http://localhost/golfdom/account/register/complete?token=')
+    expect((string) ReaderMailbox::last()?->getTextBody())->toContain('http://localhost/publisher/account/register/complete?token=')
         ->not->toContain('evil.test');
 });
 
 it('takes APP_URL for a host-less site in development only, and only an origin', function (string $appUrl, bool $opens): void {
     config(['app.url' => $appUrl]);
 
-    $this->readerGet('/golfdom/account/register')->assertStatus($opens ? 200 : 503);
+    $this->readerGet('/publisher/account/register')->assertStatus($opens ? 200 : 503);
 })->with([
     'an origin' => ['http://kitsune.test:8000', true],
     'with a trailing slash' => ['https://kitsune.test/', true],
@@ -196,13 +196,13 @@ it('closes sign-up and recovery in production while mail cannot reach a reader, 
 
     expect(ReaderMail::fault())->toBe($why);
 
-    $this->readerGet('/golfdom/account/register')->assertStatus(503);
-    $this->readerPost('/golfdom/account/register', ['email' => 'newcomer@kitsune.test'])->assertStatus(503);
-    $this->readerGet('/golfdom/account/recover')->assertStatus(503)->assertSeeText('Password recovery isn\'t available here right now, because this site can\'t send email yet.');
-    $this->readerPost('/golfdom/account/recover', ['email' => 'subscriber@kitsune.test'])->assertStatus(503);
+    $this->readerGet('/publisher/account/register')->assertStatus(503);
+    $this->readerPost('/publisher/account/register', ['email' => 'newcomer@kitsune.test'])->assertStatus(503);
+    $this->readerGet('/publisher/account/recover')->assertStatus(503)->assertSeeText('Password recovery isn\'t available here right now, because this site can\'t send email yet.');
+    $this->readerPost('/publisher/account/recover', ['email' => 'subscriber@kitsune.test'])->assertStatus(503);
 
     // Sign-in never asks.
-    $this->readerGet('/golfdom/account/sign-in')->assertOk();
+    $this->readerGet('/publisher/account/sign-in')->assertOk();
 
     expect(DB::table('reader_tokens')->count())->toBe(0)
         ->and(DeliveringTransport::$sent)->toBe([]);
@@ -232,7 +232,7 @@ it('closes them on a site no mailed link can name, whatever the mailer', functio
 
     expect(ReaderMail::fault())->toBeNull();
 
-    $this->readerGet('/golfdom/account/register')->assertStatus(503);
+    $this->readerGet('/publisher/account/register')->assertStatus(503);
     $this->readerPost('https://rival.test/shop/account/register', ['email' => 'newcomer@kitsune.test'])->assertStatus(503);
 
     expect(DeliveringTransport::$sent)->toBe([]);
@@ -282,7 +282,7 @@ it('keeps the pages open in local and testing whatever the mailer, so a develope
     config(['app.env' => $environment, 'mail.default' => 'log', 'mail.from.address' => 'hello@example.com']);
 
     expect(ReaderMail::fault())->toBeNull();
-    $this->readerGet('/golfdom/account/register')->assertOk();
+    $this->readerGet('/publisher/account/register')->assertOk();
 })->with(['local', 'testing']);
 
 it('reads every environment but local and testing as one where mail must be sent', function (string $environment): void {
@@ -296,7 +296,7 @@ it('reads every environment but local and testing as one where mail must be sent
 
     // The mailer sends, and a host-less site still has no host to stand a link on.
     expect(ReaderMail::fault())->toBeNull();
-    $this->readerGet('/golfdom/account/register')->assertStatus(503);
+    $this->readerGet('/publisher/account/register')->assertStatus(503);
     $this->readerGet('https://rival.test/shop/account/register')->assertOk();
 })->with(['staging', 'qa']);
 
@@ -306,8 +306,8 @@ it('closes them everywhere when the HTTP kernel would never send a deferred mail
 
     expect(ReaderMail::fault())->toBe('the HTTP kernel does not run deferred callbacks (InvokeDeferredCallbacks), so a mail would never be sent');
 
-    $this->readerGet('/golfdom/account/register')->assertStatus(503);
-    $this->readerPost('/golfdom/account/recover', ['email' => 'subscriber@kitsune.test'])->assertStatus(503);
+    $this->readerGet('/publisher/account/register')->assertStatus(503);
+    $this->readerPost('/publisher/account/recover', ['email' => 'subscriber@kitsune.test'])->assertStatus(503);
 });
 
 // ---- A mail that cannot be sent -------------------------------------------------------------------------------------
@@ -323,9 +323,9 @@ it('swallows a send that fails into one line naming the mailer alone', function 
         $logged[] = [$message->level, $message->message, $message->context];
     });
 
-    $this->readerPost('/golfdom/account/register', ['email' => 'newcomer@kitsune.test'])
+    $this->readerPost('/publisher/account/register', ['email' => 'newcomer@kitsune.test'])
         ->assertStatus(303)
-        ->assertHeader('Location', '/golfdom/account/register');
+        ->assertHeader('Location', '/publisher/account/register');
 
     Exceptions::assertNothingReported();
 
@@ -342,8 +342,8 @@ it('writes nothing before the response, on any branch — the link is minted aft
         $during[] = DB::table('reader_tokens')->count();
     });
 
-    $this->readerPost('/golfdom/account/register', ['email' => 'newcomer@kitsune.test'])->assertStatus(303);
-    $this->readerPost('/golfdom/account/recover', ['email' => 'subscriber@kitsune.test'])->assertStatus(303);
+    $this->readerPost('/publisher/account/register', ['email' => 'newcomer@kitsune.test'])->assertStatus(303);
+    $this->readerPost('/publisher/account/recover', ['email' => 'subscriber@kitsune.test'])->assertStatus(303);
 
     expect($during)->toBe([0, 1])
         ->and(DB::table('reader_tokens')->count())->toBe(2);
@@ -359,7 +359,7 @@ it('logs one line naming the mailer when the link cannot be minted after the res
         throw new RuntimeException('newcomer@kitsune.test could not be written');
     });
 
-    $this->readerPost('/golfdom/account/register', ['email' => 'newcomer@kitsune.test'])->assertStatus(303);
+    $this->readerPost('/publisher/account/register', ['email' => 'newcomer@kitsune.test'])->assertStatus(303);
 
     Exceptions::assertNothingReported();
 
@@ -381,7 +381,7 @@ it('walks a failover itself, so a member that fails logs nothing — its error w
         $logged[] = $message->message.json_encode($message->context);
     });
 
-    $this->readerPost('/golfdom/account/register', ['email' => 'newcomer@kitsune.test'])->assertStatus(303);
+    $this->readerPost('/publisher/account/register', ['email' => 'newcomer@kitsune.test'])->assertStatus(303);
 
     Exceptions::assertNothingReported();
 
@@ -400,7 +400,7 @@ it('says once, naming the mailer alone, when every member fails', function (): v
         $logged[] = $message->message;
     });
 
-    $this->readerPost('/golfdom/account/register', ['email' => 'newcomer@kitsune.test'])->assertStatus(303);
+    $this->readerPost('/publisher/account/register', ['email' => 'newcomer@kitsune.test'])->assertStatus(303);
 
     expect($logged)->toBe(['A reader email could not be made or sent through the mailer [chain]; the address, the link and the error are not logged.']);
 });

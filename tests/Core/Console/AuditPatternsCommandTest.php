@@ -30,7 +30,7 @@ use Kitsune\Core\Tenancy\Context;
  * fails, telling the author their pattern is invalid on a screen where they changed a label.
  */
 beforeEach(function (): void {
-    $this->org = Org::create(['name' => 'Golfdom', 'slug' => 'golfdom']);
+    $this->org = Org::create(['name' => 'Publisher', 'slug' => 'publisher']);
     app(Context::class)->setOrg($this->org);
 });
 

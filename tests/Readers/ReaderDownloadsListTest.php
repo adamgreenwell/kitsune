@@ -28,11 +28,11 @@ use Kitsune\Core\Tests\Fixtures\ReaderFixture;
 
 beforeEach(function (): void {
     $this->world = ReaderFixture::world();
-    $this->site = $this->world['sites']['golfdom'];
-    ReaderFixture::mode($this->world['golfdom'], 'sign-in');
-    $this->reader = ReaderFixture::reader($this->world['golfdom'], 'downloads@kitsune.test');
-    app(Context::class)->setOrg($this->world['golfdom'])->setSite($this->site);
-    $this->type = EntryType::create(['org_id' => $this->world['golfdom']->id, 'handle' => 'files', 'name' => 'Files', 'plural_name' => 'Files', 'is_media' => true]);
+    $this->site = $this->world['sites']['publisher'];
+    ReaderFixture::mode($this->world['publisher'], 'sign-in');
+    $this->reader = ReaderFixture::reader($this->world['publisher'], 'downloads@kitsune.test');
+    app(Context::class)->setOrg($this->world['publisher'])->setSite($this->site);
+    $this->type = EntryType::create(['org_id' => $this->world['publisher']->id, 'handle' => 'files', 'name' => 'Files', 'plural_name' => 'Files', 'is_media' => true]);
     ReaderFixture::signIn($this->reader);
     EntitlementFixture::plant($this->site, (string) $this->reader->id, 'course.held');
 });
@@ -43,7 +43,7 @@ afterEach(fn () => ReaderFixture::forget());
 function listOffer(string $title, ?string $gate = 'course.held', array $entry = [], array $file = []): int
 {
     $id = DB::table('entries')->insertGetId($entry + [
-        'site_id' => test()->site->id, 'org_id' => test()->world['golfdom']->id,
+        'site_id' => test()->site->id, 'org_id' => test()->world['publisher']->id,
         'entry_type_id' => test()->type->id, 'type_handle' => 'files', 'title' => $title,
         'created_at' => now(), 'updated_at' => now(),
     ]);
@@ -59,7 +59,7 @@ function listOffer(string $title, ?string $gate = 'course.held', array $entry = 
 /** The list's body has no CSRF form or secret; identical body includes identical navigation. */
 function listBody(string $page = ''): string
 {
-    return (string) test()->readerGet('/golfdom/account/downloads'.$page)->assertOk()->getContent();
+    return (string) test()->readerGet('/publisher/account/downloads'.$page)->assertOk()->getContent();
 }
 
 it('shows only current authorized offers and never probes disk or links directly to bytes', function (): void {
@@ -67,7 +67,7 @@ it('shows only current authorized offers and never probes disk or links directly
     listOffer('Unheld confidential title', 'secret.unheld');
     listOffer('Public title', file: ['visibility' => 'public']);
     listOffer('Shared title', entry: ['site_id' => null]);
-    listOffer('Other Site title', entry: ['site_id' => $this->world['sites']['golfdom-fr']->id]);
+    listOffer('Other Site title', entry: ['site_id' => $this->world['sites']['publisher-fr']->id]);
     listOffer('Other Org title', entry: ['site_id' => $this->world['sites']['rival']->id, 'org_id' => $this->world['rival']->id]);
     listOffer('Trashed title', entry: ['deleted_at' => now()]);
     listOffer('Unrelated malformed title', 'COURSE.held');
@@ -81,7 +81,7 @@ it('shows only current authorized offers and never probes disk or links directly
     } finally {
         Lottery::determineResultNormally();
     }
-    expect($body)->toContain('My &lt;private&gt; report', '/golfdom/account/downloads/'.$id, '<bdi>')
+    expect($body)->toContain('My &lt;private&gt; report', '/publisher/account/downloads/'.$id, '<bdi>')
         ->not->toContain('Unheld confidential', 'Public title', 'Shared title', 'Other Site title', 'Other Org title',
             'Trashed title', 'Unrelated malformed', 'course.held', 'never-read', '/file', 'application/pdf');
 });
@@ -91,13 +91,13 @@ it('keeps hidden candidates from changing the body or advertising pages', functi
         listOffer('Owned '.$i);
     }
     $before = listBody();
-    $disabled = EntryType::create(['org_id' => $this->world['golfdom']->id, 'handle' => 'disabled', 'name' => 'Disabled', 'plural_name' => 'Disabled', 'is_media' => true]);
+    $disabled = EntryType::create(['org_id' => $this->world['publisher']->id, 'handle' => 'disabled', 'name' => 'Disabled', 'plural_name' => 'Disabled', 'is_media' => true]);
     EntryTypeAvailability::create(['entry_type_id' => $disabled->id, 'scope_type' => 'site', 'scope_id' => $this->site->id, 'is_enabled' => false]);
 
     for ($i = 0; $i < 150; $i++) {
         listOffer('Hidden '.$i, 'secret.unheld');
         listOffer('Disabled '.$i, entry: ['entry_type_id' => $disabled->id]);
-        listOffer('Foreign '.$i, entry: ['site_id' => $this->world['sites']['golfdom-fr']->id]);
+        listOffer('Foreign '.$i, entry: ['site_id' => $this->world['sites']['publisher-fr']->id]);
     }
     foreach (['COURSE.held', 'cóurse.held', 'course.held ', 'no-dot', ''] as $gate) {
         listOffer('Malformed secret '.$gate, $gate);
@@ -117,13 +117,13 @@ it('paginates eligible offers only with a finite lookahead and no total', functi
     expect($first)->toContain('Owned item 01', 'Owned item 24', 'rel="next"', '/page/2')->not->toContain('Owned item 25', 'rel="prev"')
         ->and($second)->toContain('Owned item 25', 'Owned item 48', 'rel="prev"', '/page/3')->not->toContain('Owned item 49')
         ->and($third)->toContain('Owned item 49', 'rel="prev"')->not->toContain('rel="next"', 'Hidden');
-    $this->readerGet('/golfdom/account/downloads/page/4')->assertNotFound();
-    $this->readerGet('/golfdom/account/downloads/page/1')->assertRedirect('/golfdom/account/downloads')->assertStatus(303);
+    $this->readerGet('/publisher/account/downloads/page/4')->assertNotFound();
+    $this->readerGet('/publisher/account/downloads/page/1')->assertRedirect('/publisher/account/downloads')->assertStatus(303);
 });
 
 it('uses a constant number of reads for one and twenty-four rows', function (): void {
     listOffer('First');
-    app(Context::class)->setOrg($this->world['golfdom'])->setSite($this->site);
+    app(Context::class)->setOrg($this->world['publisher'])->setSite($this->site);
     app(EntitlementRead::class)->current();
     $counts = [];
 
@@ -164,7 +164,7 @@ it('returns an empty list for expired revoked foreign-reader and foreign-org aut
 it('refuses matching malformed persisted authority before any batch or partial metadata', function (): void {
     listOffer('Never show this', 'BROKEN');
     EntitlementFixture::plant($this->site, (string) $this->reader->id, 'BROKEN');
-    $response = $this->readerGet('/golfdom/account/downloads')->assertStatus(503);
+    $response = $this->readerGet('/publisher/account/downloads')->assertStatus(503);
     expect((string) $response->getContent())->toContain('Downloads can’t be checked')
         ->not->toContain('Never show this', 'BROKEN', 'Download pages', 'More downloads');
 });
@@ -173,7 +173,7 @@ it('rechecks lookahead access and availability before advertising another page',
     for ($i = 0; $i < 24; $i++) {
         listOffer('Current '.$i);
     }
-    $edge = EntryType::create(['org_id' => $this->world['golfdom']->id, 'handle' => 'edge', 'name' => 'Edge', 'plural_name' => 'Edges', 'is_media' => true]);
+    $edge = EntryType::create(['org_id' => $this->world['publisher']->id, 'handle' => 'edge', 'name' => 'Edge', 'plural_name' => 'Edges', 'is_media' => true]);
     listOffer('Withdrawn lookahead', 'course.edge', ['entry_type_id' => $edge->id]);
     EntitlementFixture::plant($this->site, (string) $this->reader->id, 'course.edge');
     $changed = false;
@@ -194,20 +194,20 @@ it('rechecks lookahead access and availability before advertising another page',
 })->with(['grant', 'type']);
 
 it('sends guests to sign-in and preserves an exact prefixed page return', function (): void {
-    $this->readerPost('/golfdom/account/sign-out')->assertRedirect();
-    $this->readerGet('/golfdom/account/downloads/page/2')->assertStatus(303)->assertRedirect('/golfdom/account/sign-in');
-    $this->readerPost('/golfdom/account/sign-in', ['email' => $this->reader->email, 'password' => ReaderFixture::PASSWORD])
-        ->assertRedirect('/golfdom/account/downloads/page/2');
+    $this->readerPost('/publisher/account/sign-out')->assertRedirect();
+    $this->readerGet('/publisher/account/downloads/page/2')->assertStatus(303)->assertRedirect('/publisher/account/sign-in');
+    $this->readerPost('/publisher/account/sign-in', ['email' => $this->reader->email, 'password' => ReaderFixture::PASSWORD])
+        ->assertRedirect('/publisher/account/downloads/page/2');
 });
 
 it('keeps account navigation prefix-aware and refuses a disabled Reader Area', function (): void {
-    $this->readerGet('/golfdom/account')->assertOk()->assertSee('href="/golfdom/account/downloads"', false);
-    ReaderFixture::mode($this->world['golfdom'], 'off');
-    $this->readerGet('/golfdom/account/downloads')->assertNotFound();
+    $this->readerGet('/publisher/account')->assertOk()->assertSee('href="/publisher/account/downloads"', false);
+    ReaderFixture::mode($this->world['publisher'], 'off');
+    $this->readerGet('/publisher/account/downloads')->assertNotFound();
 });
 
 it('refuses noncanonical unbounded and malformed page parameters', function (string $page): void {
-    $this->readerGet('/golfdom/account/downloads/page/'.$page)->assertNotFound();
+    $this->readerGet('/publisher/account/downloads/page/'.$page)->assertNotFound();
 })->with(['0', '00', '01', '-1', 'abc', '1e2', '10001', '999999999999999999999999']);
 
 it('uses fallback copy direction while isolating a mixed-direction file title', function (): void {
@@ -229,7 +229,7 @@ it('refuses database failures with one safe notice and no partial file metadata'
         }
     });
     try {
-        $body = (string) $this->readerGet('/golfdom/account/downloads')->assertStatus(503)->getContent();
+        $body = (string) $this->readerGet('/publisher/account/downloads')->assertStatus(503)->getContent();
         expect($body)->toContain('Downloads can’t be checked')
             ->not->toContain('Secret outage title', 'sensitive-reader', 'course.held', 'Download pages');
     } finally {
@@ -241,10 +241,10 @@ it('fails closed before candidate SQL without a current Site Org or reader', fun
     foreach (['site', 'org', 'reader'] as $missing) {
         ReaderFixture::forget();
         if ($missing === 'site') {
-            app(Context::class)->setOrg($this->world['golfdom']);
+            app(Context::class)->setOrg($this->world['publisher']);
         } elseif ($missing === 'reader') {
-            $this->readerPost('/golfdom/account/sign-out');
-            app(Context::class)->setOrg($this->world['golfdom'])->setSite($this->site);
+            $this->readerPost('/publisher/account/sign-out');
+            app(Context::class)->setOrg($this->world['publisher'])->setSite($this->site);
         }
         DB::flushQueryLog();
         DB::enableQueryLog();
@@ -259,7 +259,7 @@ it('fails closed before candidate SQL without a current Site Org or reader', fun
 
 it('uses only owned or global media types and never a planted foreign or non-media type', function (): void {
     $global = EntryType::create(['org_id' => null, 'handle' => 'global-file', 'name' => 'Global', 'plural_name' => 'Global', 'is_media' => true]);
-    $article = EntryType::create(['org_id' => $this->world['golfdom']->id, 'handle' => 'article-list', 'name' => 'Article', 'plural_name' => 'Articles']);
+    $article = EntryType::create(['org_id' => $this->world['publisher']->id, 'handle' => 'article-list', 'name' => 'Article', 'plural_name' => 'Articles']);
     $foreign = EntryType::create(['org_id' => $this->world['rival']->id, 'handle' => 'foreign-file', 'name' => 'Foreign', 'plural_name' => 'Foreign', 'is_media' => true]);
     listOffer('Global available file', entry: ['entry_type_id' => $global->id]);
     listOffer('Non-media secret', entry: ['entry_type_id' => $article->id]);
@@ -268,7 +268,7 @@ it('uses only owned or global media types and never a planted foreign or non-med
 });
 
 it('wraps fixed candidate columns with configured prefixes including native byte equality', function (): void {
-    app(Context::class)->setOrg($this->world['golfdom'])->setSite($this->site);
+    app(Context::class)->setOrg($this->world['publisher'])->setSite($this->site);
     app(EntitlementRead::class)->current(); // Warm the host reader while its real table still has its real name.
     $connection = DB::connection();
     $prefix = $connection->getTablePrefix();
@@ -300,9 +300,9 @@ it('wraps fixed candidate columns with configured prefixes including native byte
 
 it('never renders captured offers after a reader Site or Org switch during a read', function (string $phase, string $scope): void {
     listOffer('Captured confidential title');
-    $other = ReaderFixture::reader($this->world['golfdom'], 'other-list-reader@kitsune.test');
+    $other = ReaderFixture::reader($this->world['publisher'], 'other-list-reader@kitsune.test');
     EntitlementFixture::plant($this->site, (string) $other->id, 'course.held');
-    EntitlementFixture::plant($this->world['sites']['golfdom-fr'], (string) $this->reader->id, 'course.held');
+    EntitlementFixture::plant($this->world['sites']['publisher-fr'], (string) $this->reader->id, 'course.held');
     ReaderFixture::signIn($this->reader);
     $switched = false;
     DB::listen(function (QueryExecuted $query) use ($phase, $scope, $other, &$switched): void {
@@ -320,12 +320,12 @@ it('never renders captured offers after a reader Site or Org switch during a rea
             ReaderFixture::signIn($other);
             $context->setSite($this->site);
         } elseif ($scope === 'site') {
-            $context->forget()->setOrg($this->world['golfdom'])->setSite($this->world['sites']['golfdom-fr']);
+            $context->forget()->setOrg($this->world['publisher'])->setSite($this->world['sites']['publisher-fr']);
         } else {
             $context->forget()->setOrg($this->world['rival'])->setSite($this->world['sites']['rival']);
         }
     });
-    $body = (string) $this->readerGet('/golfdom/account/downloads')->assertStatus(503)->getContent();
+    $body = (string) $this->readerGet('/publisher/account/downloads')->assertStatus(503)->getContent();
     expect($switched)->toBeTrue()->and($body)->not->toContain('Captured confidential title', 'Download pages', 'More downloads');
 })->with([
     ['candidate', 'reader'], ['candidate', 'site'], ['candidate', 'org'],
@@ -347,7 +347,7 @@ it('keeps actual GET rendering and middleware reads flat for one and twenty-four
         SettingsResolver::forgetEverywhere();
         DB::flushQueryLog();
         DB::enableQueryLog();
-        $this->readerGet('/golfdom/account/downloads')->assertOk();
+        $this->readerGet('/publisher/account/downloads')->assertOk();
         $queries = DB::getQueryLog();
         DB::disableQueryLog();
         $counts[] = count($queries);
@@ -379,7 +379,7 @@ it('validates the twenty-fifth lookahead before rendering any partial file metad
     }
     listOffer('Malformed lookahead confidential title', 'BROKEN');
     EntitlementFixture::plant($this->site, (string) $this->reader->id, 'BROKEN');
-    $body = (string) $this->readerGet('/golfdom/account/downloads')->assertStatus(503)->getContent();
+    $body = (string) $this->readerGet('/publisher/account/downloads')->assertStatus(503)->getContent();
     expect($body)->toContain('Downloads can’t be checked')
         ->not->toContain('Partial confidential title', 'Malformed lookahead confidential title', 'BROKEN', 'More downloads', 'Download pages');
 });

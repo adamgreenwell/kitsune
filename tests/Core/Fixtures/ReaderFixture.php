@@ -25,8 +25,8 @@ use Kitsune\Core\Tenancy\Context;
  *
  * | Org | Site | `base_url` |
  * |---|---|---|
- * | golfdom | golfdom | `/golfdom` (host-less) |
- * | golfdom | golfdom-fr | `/golfdom-fr` (host-less, locale `fr`) |
+ * | publisher | publisher | `/publisher` (host-less) |
+ * | publisher | publisher-fr | `/publisher-fr` (host-less, locale `fr`) |
  * | rival | rival | `/rival` (host-less) |
  * | rival | shop | `https://rival.test/shop` |
  *
@@ -42,22 +42,22 @@ final class ReaderFixture
 
     public const GUARD = 'readers';
 
-    /** @return array{golfdom: Org, rival: Org, sites: array<string, Site>} */
+    /** @return array{publisher: Org, rival: Org, sites: array<string, Site>} */
     public static function world(): array
     {
-        $golfdom = Org::create(['slug' => 'golfdom', 'name' => 'Golfdom Media']);
+        $publisher = Org::create(['slug' => 'publisher', 'name' => 'Publisher Media']);
         $rival = Org::create(['slug' => 'rival', 'name' => 'Rival']);
 
         $sites = [
-            'golfdom' => self::site($golfdom, 'golfdom', 'Golfdom', '/golfdom'),
-            'golfdom-fr' => self::site($golfdom, 'golfdom-fr', 'Golfdom FR', '/golfdom-fr', 'fr'),
+            'publisher' => self::site($publisher, 'publisher', 'Publisher', '/publisher'),
+            'publisher-fr' => self::site($publisher, 'publisher-fr', 'Publisher FR', '/publisher-fr', 'fr'),
             'rival' => self::site($rival, 'rival', 'Rival', '/rival'),
             'shop' => self::site($rival, 'shop', 'Rival Shop', 'https://rival.test/shop'),
         ];
 
         self::forget();
 
-        return ['golfdom' => $golfdom, 'rival' => $rival, 'sites' => $sites];
+        return ['publisher' => $publisher, 'rival' => $rival, 'sites' => $sites];
     }
 
     public static function site(Org $org, string $handle, string $name, ?string $baseUrl, string $locale = 'en'): Site

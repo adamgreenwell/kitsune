@@ -24,7 +24,7 @@ beforeEach(function (): void {
     ExportFenceFx::boot();
     $this->world = ReaderFixture::world();
     DB::table('orgs')->update(['currency' => 'USD']);
-    $this->site = $this->world['sites']['golfdom'];
+    $this->site = $this->world['sites']['publisher'];
     app(Context::class)->setSite($this->site);
     $this->owner = ExportFenceFx::member();
     $this->module = Module::create(['handle' => 'kitsune/commerce', 'version' => 'historical-export-version',

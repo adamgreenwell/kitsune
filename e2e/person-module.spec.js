@@ -22,7 +22,7 @@ const { test, expect } = require('@playwright/test');
  * puts its code in vendor.
  */
 
-const SITE = 'golfdom';
+const SITE = 'publisher';
 
 test.describe('the person module reaches the admin', () => {
     test('renders its navigation item on a page that is not its own', async ({ page }) => {

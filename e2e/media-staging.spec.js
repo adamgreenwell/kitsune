@@ -109,13 +109,13 @@ test.describe('who may stage a file', () => {
      * reader — who may view and edit articles and upload nothing — is refused before a byte is written.
      */
     test('refuses a signed-in user who may not upload media, and stages for one who may', async ({ page, browser }) => {
-        await page.goto('/admin/golfdom');
+        await page.goto('/admin/publisher');
         const url = signedUploadPath();
         const readerContext = await browser.newContext({ storageState: READER_STATE });
         const reader = await readerContext.newPage();
 
         try {
-            await reader.goto('/admin/golfdom');
+            await reader.goto('/admin/publisher');
             const before = intake();
             const refused = await stage(reader, url, [png]);
 
@@ -137,7 +137,7 @@ test.describe('who may stage a file', () => {
 
     /** The guest has a valid upload URL and its own session and CSRF token. */
     test('refuses anyone not signed in, whatever URL they hold', async ({ page, browser }) => {
-        await page.goto('/admin/golfdom');
+        await page.goto('/admin/publisher');
         const url = signedUploadPath();
 
         const guestContext = await browser.newContext({ storageState: undefined });
@@ -165,7 +165,7 @@ test.describe('what may be staged', () => {
      * the file or the sidecar that would hold its name.
      */
     test('refuses what MediaIntake refuses before anything is staged, and stages what it accepts', async ({ page }) => {
-        await page.goto('/admin/golfdom');
+        await page.goto('/admin/publisher');
 
         const refusals = [
             [{ bytes: bytesOf('<?php echo 1;'), name: 'evil.php', type: 'image/png' }, 'Refusing [evil.php]: [php] is not an accepted file type.'],
@@ -215,7 +215,7 @@ test.describe('what may be staged', () => {
         write(['fresh-e2e.png', 'fresh-e2e.png.json'], anHourAgo);
 
         try {
-            await page.goto('/admin/golfdom');
+            await page.goto('/admin/publisher');
 
             let survived = false;
 
@@ -273,25 +273,25 @@ test.describe('where an upload may start', () => {
      */
     test('refuses an upload to anything but a schema upload field, on each of Kitsune\'s pages', async ({ page }) => {
         const ids = JSON.parse(tinker(
-            "$site = DB::table('sites')->where('slug', 'golfdom')->first(['id', 'org_id']);"
+            "$site = DB::table('sites')->where('slug', 'publisher')->first(['id', 'org_id']);"
             + " echo json_encode(['type' => DB::table('entry_types')->where('org_id', $site->org_id)->orderBy('id')->value('id'),"
             + " 'role' => DB::table('roles')->where('org_id', $site->org_id)->orderBy('id')->value('id'),"
             + " 'article' => DB::table('entries')->where('site_id', $site->id)->where('type_handle', 'article')->whereNull('deleted_at')->orderBy('id')->value('id')]);",
         ));
 
         const pages = [
-            '/admin/golfdom',
-            '/admin/golfdom/c/article',
-            '/admin/golfdom/c/article/create',
-            `/admin/golfdom/c/article/${ids.article}`,
-            `/admin/golfdom/c/article/${ids.article}/edit`,
-            `/admin/golfdom/c/article/${ids.article}/related`,
-            '/admin/golfdom/entry-types',
-            '/admin/golfdom/entry-types/create',
-            `/admin/golfdom/entry-types/${ids.type}/edit`,
-            '/admin/golfdom/roles',
-            '/admin/golfdom/roles/create',
-            `/admin/golfdom/roles/${ids.role}/edit`,
+            '/admin/publisher',
+            '/admin/publisher/c/article',
+            '/admin/publisher/c/article/create',
+            `/admin/publisher/c/article/${ids.article}`,
+            `/admin/publisher/c/article/${ids.article}/edit`,
+            `/admin/publisher/c/article/${ids.article}/related`,
+            '/admin/publisher/entry-types',
+            '/admin/publisher/entry-types/create',
+            `/admin/publisher/entry-types/${ids.type}/edit`,
+            '/admin/publisher/roles',
+            '/admin/publisher/roles/create',
+            `/admin/publisher/roles/${ids.role}/edit`,
         ];
 
         const seen = new Set();
@@ -341,12 +341,12 @@ test.describe('where an upload may start', () => {
      */
     test('offers no attachment in rich text, and its attach action is no way in', async ({ page }) => {
         const { article } = JSON.parse(tinker(
-            "echo json_encode(['article' => DB::table('entries')->where('site_id', DB::table('sites')->where('slug', 'golfdom')->value('id'))"
+            "echo json_encode(['article' => DB::table('entries')->where('site_id', DB::table('sites')->where('slug', 'publisher')->value('id'))"
             + "->where('type_handle', 'article')->whereNull('deleted_at')->orderBy('id')->value('id')]);",
         ));
         const editPage = 'Kitsune\\Core\\Filament\\Resources\\Entries\\Pages\\EditEntry';
 
-        await page.goto(`/admin/golfdom/c/article/${article}/edit`);
+        await page.goto(`/admin/publisher/c/article/${article}/edit`);
         const editor = page.locator('.fi-fo-rich-editor').first();
 
         // The toolbar is there — the control — and attaching is not.

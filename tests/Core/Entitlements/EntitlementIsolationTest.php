@@ -27,9 +27,9 @@ beforeEach(function (): void {
     Fx::boot();
     Fx::declareReaders();
 
-    $this->orgA = Fx::org('golfdom');
-    $this->fr = Fx::site($this->orgA, 'fr', 'golfdom-fr');
-    $this->en = Fx::site($this->orgA, 'en', 'golfdom-en');
+    $this->orgA = Fx::org('publisher');
+    $this->fr = Fx::site($this->orgA, 'fr', 'publisher-fr');
+    $this->en = Fx::site($this->orgA, 'en', 'publisher-en');
     $this->reader = Fx::reader();
     $this->id = (int) $this->reader->getKey();
     Fx::owner('owner-a@kitsune.test');
