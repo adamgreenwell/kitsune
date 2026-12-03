@@ -43,4 +43,14 @@ it('surveys declared symbols, command signatures, configuration and host imports
         'Kitsune\Core\Readers\Contracts\ReaderAccount',
         'Kitsune\Core\Readers\Contracts\AnchorsReaderErasure',
     );
+
+    $databaseImports = array_filter($report['core_imports'], fn (array $row): bool => str_starts_with($row['path'], 'skeleton/database/'));
+    $importsBySymbol = array_column($databaseImports, null, 'symbol');
+    expect($importsBySymbol['Kitsune\Core\Http\Api\SiteTokenSchema'] ?? null)->toMatchArray([
+        'path' => 'skeleton/database/api-migrations/0001_01_01_000021_create_site_api_tokens.php',
+        'classification' => 'internal',
+    ])->and($importsBySymbol['Kitsune\Core\Media\MediaLibrary'] ?? null)->toMatchArray([
+        'path' => 'skeleton/database/seeders/DatabaseSeeder.php',
+        'classification' => 'internal',
+    ]);
 });
