@@ -17,15 +17,18 @@ use PDOException;
 /**
  * @internal
  *
+ * @phpstan-import-type Source from WordPressWxrExport
  * @phpstan-import-type SourceRow from WordPressWxrExport
+ * @phpstan-import-type Term from WordPressWxrExport
  */
 final class WordPressDatabaseExport
 {
-    /** @return array{sha256: string, blog: string, rows: list<SourceRow>} */
-    public function read(PDO $source, string $prefix, string $blog, ?WordPressBodyRead $bodies = null): array
+    /** @return Source */
+    public function read(PDO $source, string $prefix, string $blog, ?WordPressBodyRead $bodies = null, bool $taxonomies = false): array
     {
         if ($source->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'mysql' || $source->inTransaction()
-            || preg_match('/^[a-zA-Z0-9_]{1,54}$/D', $prefix) !== 1 || $blog === '') {
+            || preg_match('/^[a-zA-Z0-9_]{1,54}$/D', $prefix) !== 1 || $blog === ''
+            || ($taxonomies && strlen($prefix.'term_relationships') > 64)) {
             throw new InvalidArgumentException('Use a separate MySQL source connection and a valid WordPress table prefix.');
         }
 
@@ -36,7 +39,20 @@ final class WordPressDatabaseExport
             }
 
             try {
-                $rows = $this->rows($source, $prefix, $blog, $bodies);
+                $tables = ['options', 'posts', 'postmeta'];
+                if ($taxonomies) {
+                    array_push($tables, 'terms', 'term_taxonomy', 'term_relationships');
+                }
+                $tables = array_map(static fn (string $table): string => $prefix.$table, $tables);
+                $this->lockSourceTables($source, $tables);
+                $this->confirmSourceTables($source, $tables);
+                $this->confirmBlog($source, $prefix, $blog);
+                $rows = $this->rows($source, $prefix, $bodies);
+                $terms = $taxonomies ? $this->terms($source, $prefix) : null;
+                if ($taxonomies) {
+                    $rows = $this->attachMemberships($source, $prefix, $rows);
+                }
+                $rows = array_values($rows);
             } finally {
                 if ($source->exec('ROLLBACK') === false) {
                     throw new InvalidArgumentException('Unable to close the read-only WordPress snapshot.');
@@ -47,26 +63,65 @@ final class WordPressDatabaseExport
         }
 
         return [
-            'sha256' => hash('sha256', json_encode([$prefix, $blog, $rows], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)),
+            'sha256' => hash('sha256', json_encode([$prefix, $blog, $rows, ...($terms === null ? [] : [$terms])], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)),
             'blog' => $blog,
             'rows' => $rows,
+            ...($terms === null ? [] : ['terms' => $terms]),
         ];
     }
 
-    /** @return list<SourceRow> */
-    private function rows(PDO $source, string $prefix, string $blog, ?WordPressBodyRead $bodies): array
+    private function confirmBlog(PDO $source, string $prefix, string $blog): void
     {
         $address = $source->query("SELECT option_value FROM `{$prefix}options` WHERE option_name = 'home'");
         if ($address === false || $address->fetchAll(PDO::FETCH_COLUMN) !== [$blog]) {
             throw new InvalidArgumentException('The confirmed blog address does not match the selected WordPress prefix.');
         }
 
-        $types = $source->prepare('SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (?, ?, ?)');
-        if ($types === false || ! $types->execute([$prefix.'options', $prefix.'posts', $prefix.'postmeta'])
-            || $types->fetchAll(PDO::FETCH_COLUMN) !== ['InnoDB', 'InnoDB', 'InnoDB']) {
+    }
+
+    /**
+     * Open every selected table in one statement without reading any rows.
+     * The transaction holds their metadata locks through validation and the snapshot reads.
+     *
+     * @param  list<string>  $tables
+     */
+    private function lockSourceTables(PDO $source, array $tables): void
+    {
+        $names = implode(' CROSS JOIN ', array_map(static fn (string $table): string => "`{$table}`", $tables));
+        try {
+            $opened = $source->query("SELECT 1 FROM {$names} LIMIT 0");
+        } catch (PDOException $failure) {
+            if (in_array((int) ($failure->errorInfo[1] ?? 0), [1142, 1146], true)) {
+                throw new InvalidArgumentException('One or more selected WordPress source tables are missing or unreadable.', previous: $failure);
+            }
+
+            throw $failure;
+        }
+        if ($opened === false || ! $opened->closeCursor()) {
+            throw new InvalidArgumentException('Unable to open the selected WordPress source tables.');
+        }
+    }
+
+    /** @param list<string> $tables */
+    private function confirmSourceTables(PDO $source, array $tables): void
+    {
+        $parameters = implode(', ', array_fill(0, count($tables), '?'));
+        $types = $source->prepare("SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ({$parameters})");
+        if ($types === false || ! $types->execute($tables)) {
+            throw new InvalidArgumentException('Unable to inspect the selected WordPress source tables.');
+        }
+        $engines = $types->fetchAll(PDO::FETCH_COLUMN);
+        if (count($engines) !== count($tables)) {
+            throw new InvalidArgumentException('One or more selected WordPress source tables are missing or unreadable.');
+        }
+        if ($engines !== array_fill(0, count($tables), 'InnoDB')) {
             throw new InvalidArgumentException('The selected WordPress source tables must support a consistent InnoDB snapshot.');
         }
+    }
 
+    /** @return array<array-key, SourceRow> */
+    private function rows(PDO $source, string $prefix, ?WordPressBodyRead $bodies): array
+    {
         $posts = $source->query("SELECT CAST(ID AS CHAR) AS id, post_type AS type, post_status AS status,
             CAST(post_parent AS CHAR) AS parent, post_name AS slug, post_title AS title, post_date_gmt AS utc,
             SHA2(CONVERT(post_content USING utf8mb4), 256) AS content_sha256
@@ -94,7 +149,63 @@ final class WordPressDatabaseExport
             }
         }
 
-        return array_values($rows);
+        return $rows;
+    }
+
+    /** @return list<Term> */
+    private function terms(PDO $source, string $prefix): array
+    {
+        $query = $source->query("SELECT tt.taxonomy, CAST(tt.term_id AS CHAR) AS id,
+            t.slug, t.name AS title, CAST(tt.parent AS CHAR) AS parent_id
+            FROM `{$prefix}term_taxonomy` AS tt
+            LEFT JOIN `{$prefix}terms` AS t ON t.term_id = tt.term_id
+            ORDER BY CAST(tt.taxonomy AS BINARY), tt.term_id, tt.term_taxonomy_id");
+        if ($query === false) {
+            throw new InvalidArgumentException('Unable to read offline WordPress term definitions.');
+        }
+
+        $terms = [];
+        while (($row = $query->fetch(PDO::FETCH_ASSOC)) !== false) {
+            $terms[] = [
+                'taxonomy' => $row['taxonomy'], 'id' => $row['id'],
+                'slug' => $row['slug'] ?? '', 'title' => $row['title'] ?? '', 'parent' => '',
+                ...($row['slug'] === null ? ['missing_definition' => true] : []),
+                ...($row['parent_id'] === '0' ? [] : ['parent_id' => $row['parent_id']]),
+            ];
+        }
+
+        return $terms;
+    }
+
+    /**
+     * @param  array<array-key, SourceRow>  $rows
+     * @return array<array-key, SourceRow>
+     */
+    private function attachMemberships(PDO $source, string $prefix, array $rows): array
+    {
+        $query = $source->query("SELECT CAST(r.object_id AS CHAR) AS post_id, tt.taxonomy, t.slug
+            FROM `{$prefix}posts` AS wp
+            JOIN `{$prefix}term_relationships` AS r ON wp.ID = r.object_id
+            LEFT JOIN `{$prefix}term_taxonomy` AS tt ON tt.term_taxonomy_id = r.term_taxonomy_id
+            LEFT JOIN `{$prefix}terms` AS t ON t.term_id = tt.term_id
+            WHERE tt.taxonomy IS NULL OR tt.taxonomy <> 'link_category'
+            ORDER BY wp.ID, r.term_order, r.term_taxonomy_id");
+        if ($query === false) {
+            throw new InvalidArgumentException('Unable to read offline WordPress taxonomy memberships.');
+        }
+
+        while (($row = $query->fetch(PDO::FETCH_ASSOC)) !== false) {
+            $id = $row['post_id'];
+            $rows[$id]['has_taxonomy_links'] = true;
+            if ($row['taxonomy'] === null) {
+                $rows[$id]['unresolved_taxonomy_membership'] = true;
+
+                continue;
+            }
+            $rows[$id]['memberships'][] = ['taxonomy' => $row['taxonomy'], 'slug' => $row['slug'] ?? ''];
+        }
+
+        return $rows;
     }
 
     /**

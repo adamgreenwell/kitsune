@@ -99,8 +99,7 @@ destination when the target content needs that hierarchy.
 The raw WXR preview uses `wordpress-taxonomy-links-not-imported` for records
 with WordPress term assignments. These include default categories, tags, post
 formats and custom taxonomies. The notice identifies the post and its position
-in the report. Map and verify its term memberships separately when the
-migration scope includes taxonomy.
+in the report. When taxonomy is in scope, supply the reviewed map below.
 
 
 For a local WXR 1.2 export, use `--format=wxr --wordpress-blog=ADDRESS --acf-schema=REPORT`.
@@ -122,6 +121,50 @@ confirmed blog URL, exact `--wordpress-prefix`, reviewed ACF report, and type ma
 The positional path in database mode is the reviewed ACF report. The reader confirms
 the source URL against the prefix's `home` option and requires InnoDB for a read-only
 repeatable-read snapshot. Configure source credentials in the host environment.
+
+## Review WordPress taxonomy links
+
+Use `--wordpress-taxonomy=reviewed-taxonomy.json` with a local WXR or an
+offline WordPress database. The source must provide term definitions and post
+memberships. Declare the destination type of each term
+with the ordinary type map, for example `--type=wp.term.category=category` and
+`--type=wp.term.post_tag=tag`. On posts, define relations scoped to the matching
+term entry types. The taxonomy map names those relations and, where relevant,
+the parent relation on the term type.
+
+```json
+{
+  "format": 1,
+  "terms": {"category": "parent_category", "post_tag": null},
+  "memberships": {"post": {"category": "categories", "post_tag": "tags"}}
+}
+```
+
+Use `null` for a taxonomy with no parent relation. The source taxonomy and slug
+resolve each assignment to a term ID. The resulting draft identity
+uses the taxonomy and that ID, and each relation keeps the order present
+in WXR. For a database snapshot, the reader uses `term_order` with numeric
+`term_taxonomy_id` as the tie breaker. Switching formats can reorder multi-term
+relations on a newly approved report. WordPress can also attach taxonomies to
+objects other than posts. The offline reader ignores WordPress's built-in
+link categories. Review other taxonomies against the mapped post types when
+preparing the offline copy. A new approved report can clear a previously imported
+relation when the corresponding reviewed membership is now empty. Term
+entries remain drafts, including terms with no attached post in the export.
+
+Preview blocks approval if selected term definitions are absent from WXR, a
+mapped membership or parent is unresolved, or parent links form a cycle. Unmapped
+assignments remain visible as notices. WordPress can omit term definitions
+from filtered exports. Check the coverage before confirming `--complete`.
+The reviewed map and source snapshot contribute to the report's approval. To
+use the map with the offline database reader, grant SELECT on the same prefix's
+`terms`, `term_taxonomy` and `term_relationships` tables in addition to its
+metadata tables. All six tables must use InnoDB. The term tables are read in the
+same read-only snapshot. The reader holds metadata locks on the source tables
+through the snapshot, so an engine change waits for the reader to finish. A
+selected taxonomy can be empty in an offline database. Detached relationships on mapped posts block approval, including
+when the deleted taxonomy row leaves no way to identify the original object
+type. Previously projected WordPress inputs cannot accept a taxonomy map.
 
 ## Review WordPress body fields
 
