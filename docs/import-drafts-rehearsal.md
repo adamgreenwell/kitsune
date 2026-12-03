@@ -73,6 +73,10 @@ local file and streams items. It does not retrieve attachment URLs. The approved
 binds the export bytes, the reviewed ACF report and the projected records. Only the WXR
 path needs PHP XMLReader.
 
+A reviewed optional ACF number or image stored as an empty string clears the mapped value or
+relationship. A missing optional value leaves the destination field alone. Required values and
+invalid field references produce findings in preview.
+
 
 For an offline MySQL or MariaDB copy, configure a separate Laravel connection with a
 read-only account limited to the selected prefix's `options`, `posts`, and `postmeta`

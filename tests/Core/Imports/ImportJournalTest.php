@@ -14,6 +14,7 @@ use Illuminate\Filesystem\Filesystem;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Once;
 use Kitsune\Core\Console\ImportDraftsCommand;
 use Kitsune\Core\Http\Middleware\ResolveSiteFromRequest;
 use Kitsune\Core\Http\Middleware\SetSiteLocale;
@@ -22,6 +23,7 @@ use Kitsune\Core\Imports\ImportPlan;
 use Kitsune\Core\Imports\ImportRedirectPlan;
 use Kitsune\Core\Imports\ImportSchema;
 use Kitsune\Core\Imports\StructuredDraftInput;
+use Kitsune\Core\Imports\WordPressSourceInput;
 use Kitsune\Core\Models\AuditLog;
 use Kitsune\Core\Models\Entry;
 use Kitsune\Core\Models\EntryType;
@@ -709,6 +711,61 @@ it('streams a local WXR export through the operator command for the confirmed bl
         unlink($xml);
         unlink($schema);
     }
+});
+
+it('preserves explicitly empty optional ACF numbers and image references', function (): void {
+    $destinationFields = [];
+    foreach ([['rating', 'number'], ['image', 'relation']] as [$handle, $type]) {
+        $storage = FieldStorage::create([
+            'handle' => $handle, 'type' => $type, 'settings' => [], 'pii_class' => 'none', 'cardinality' => 1,
+        ]);
+        $destinationFields[$handle] = Field::create([
+            'entry_type_id' => $this->type->id, 'field_storage_id' => $storage->id,
+            'label' => $handle, 'is_required' => false,
+        ]);
+    }
+
+    $acf = static fn (bool $required): string => json_encode(['blocked' => false, 'groups' => [[
+        'post_types' => ['post'],
+        'fields' => [
+            ['name' => 'rating', 'source_key' => 'field_rating', 'required' => $required, 'proposed_kind' => 'number'],
+            ['name' => 'image', 'source_key' => 'field_image', 'required' => $required, 'proposed_kind' => 'media-reference'],
+        ],
+    ]]], JSON_THROW_ON_ERROR);
+    $meta = ['rating' => [''], '_rating' => ['field_rating'], 'image' => [''], '_image' => ['field_image']];
+    $preview = function (array $meta, bool $required = false) use ($acf): ImportPlan {
+        return app(WordPressSourceInput::class)->preview('wxr', [
+            'sha256' => hash('sha256', serialize($meta)), 'blog' => 'https://fixture.example.test',
+            'rows' => [[
+                'id' => '17', 'type' => 'post', 'status' => 'publish', 'parent' => null,
+                'utc' => '2025-01-01 12:00:00', 'content_sha256' => hash('sha256', ''),
+                'title' => 'Article', 'slug' => 'article', 'meta' => $meta,
+            ]],
+        ], 'empty-acf', $acf($required), ['post' => $this->type->id], true, [], null);
+    };
+
+    $plan = $preview($meta);
+    expect($plan->complete)->toBeTrue()
+        ->and($plan->records[0]['values'])->toBe(['rating' => null])
+        ->and($plan->records[0]['links'])->toBe(['image' => []]);
+    expect($this->journal->apply($plan->report(), $plan->digest()))->toHaveCount(1)
+        ->and(Entry::query()->sole()->values)->toBe(['rating' => null]);
+
+    $required = $preview($meta, required: true);
+    $badReference = $preview([...$meta, '_image' => ['unreviewed']]);
+    expect($required->complete)->toBeFalse()
+        ->and(array_column($required->findings, 'code'))->toBe(['wordpress-finding-unsupported-acf-value', 'wordpress-finding-unsupported-acf-value'])
+        ->and($badReference->complete)->toBeFalse()
+        ->and(array_column($badReference->findings, 'code'))->toBe(['wordpress-finding-ambiguous-acf-value']);
+
+    $destinationFields['rating']->update(['is_required' => true]);
+    Once::flush();
+    expect(array_column($preview($meta)->findings, 'code'))->toBe(['invalid-field-values']);
+
+    $destinationFields['rating']->update(['is_required' => false]);
+    $destinationFields['image']->update(['is_required' => true]);
+    Once::flush();
+    expect(array_column($preview($meta)->findings, 'code'))->toBe(['required-relation-missing']);
 });
 
 it('validates custom fields through the same contract as the Site API in both formats', function (): void {
