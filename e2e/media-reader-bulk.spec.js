@@ -38,7 +38,7 @@ test.afterEach(async ({ page }) => {
     try {
         // Filament keeps this table preference across sites in the shared authenticated session.
         if (pageSizeBefore !== undefined) {
-            await page.goto('/admin/golfdom/c/image');
+            await page.goto('/admin/publisher/c/image');
             if (await perPage(page).inputValue() !== pageSizeBefore) {
                 const stored = page.waitForResponse((response) => response.url().includes('/livewire')
                     && (response.request().postData() ?? '').includes('tableRecordsPerPage'));

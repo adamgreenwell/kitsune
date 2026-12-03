@@ -29,8 +29,8 @@ beforeEach(function (): void {
     config(['kitsune.settings' => ['timezone' => 'Europe/London', 'theme' => 'default']]);
 
     $this->org = Org::create([
-        'name' => 'Golfdom Media',
-        'slug' => 'golfdom-media',
+        'name' => 'Publisher Media',
+        'slug' => 'publisher-media',
         'settings' => ['timezone' => 'UTC', 'logo' => 'org-logo.svg', 'analytics_id' => null],
     ]);
 
@@ -38,16 +38,16 @@ beforeEach(function (): void {
 
     $this->group = SiteGroup::create([
         'org_id' => $this->org->id,
-        'handle' => 'golfdom',
-        'name' => 'Golfdom',
-        'settings' => ['logo' => 'golfdom-logo.svg'],
+        'handle' => 'publisher',
+        'name' => 'Publisher',
+        'settings' => ['logo' => 'publisher-logo.svg'],
     ]);
 
     $this->site = Site::create([
         'org_id' => $this->org->id,
         'site_group_id' => $this->group->id,
-        'handle' => 'golfdom-fr', 'slug' => 'golfdom-fr',
-        'name' => 'Golfdom FR',
+        'handle' => 'publisher-fr', 'slug' => 'publisher-fr',
+        'name' => 'Publisher FR',
         'locale' => 'fr',
         'settings' => ['analytics_id' => 'UA-FR-1'],
     ]);
@@ -75,9 +75,9 @@ it('lets the org override a platform default', function (): void {
 it('lets the site group override the org', function (): void {
     $resolved = $this->resolver->resolve($this->site, 'logo');
 
-    expect($resolved->value)->toBe('golfdom-logo.svg');
+    expect($resolved->value)->toBe('publisher-logo.svg');
     expect($resolved->origin)->toBe('site_group');
-    expect($resolved->describe())->toBe('inherited from site group Golfdom');
+    expect($resolved->describe())->toBe('inherited from site group Publisher');
 });
 
 it('lets the site override everything above it', function (): void {
@@ -144,7 +144,7 @@ describe('what it reads', function (): void {
     });
 
     it('sees a site-group write made through another instance', function (): void {
-        expect($this->resolver->get($this->site, 'logo'))->toBe('golfdom-logo.svg');
+        expect($this->resolver->get($this->site, 'logo'))->toBe('publisher-logo.svg');
 
         SiteGroup::query()->findOrFail($this->group->id)->update(['settings' => ['logo' => 'rebrand.svg']]);
 
@@ -169,7 +169,7 @@ describe('what it reads', function (): void {
 
         $resolved = $this->resolver->resolve($this->site, 'logo');
 
-        expect($resolved?->value)->toBe('golfdom-logo.svg')
+        expect($resolved?->value)->toBe('publisher-logo.svg')
             ->and($resolved?->origin)->toBe('site_group');
     });
 
@@ -215,7 +215,7 @@ describe('forget() reaches exactly a scope and what is beneath it', function ():
     beforeEach(function (): void {
         $this->sister = Site::create([
             'org_id' => $this->org->id, 'site_group_id' => $this->group->id,
-            'handle' => 'golfdom-en', 'slug' => 'golfdom-en', 'name' => 'Golfdom EN',
+            'handle' => 'publisher-en', 'slug' => 'publisher-en', 'name' => 'Publisher EN',
         ]);
         $this->otherGroup = SiteGroup::create(['org_id' => $this->org->id, 'handle' => 'other', 'name' => 'Other']);
         $this->cousin = Site::create([

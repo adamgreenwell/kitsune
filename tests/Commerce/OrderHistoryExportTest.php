@@ -47,13 +47,13 @@ beforeEach(function (): void {
     Http::preventStrayRequests();
     $this->world = ReaderFixture::world();
     DB::table('orgs')->update(['currency' => 'USD']);
-    $this->org = $this->world['golfdom'];
+    $this->org = $this->world['publisher'];
     ReaderFixture::mode($this->org, 'sign-in');
     foreach ($this->world['sites'] as $site) {
         app(Context::class)->setSite($site);
         $site->update(['base_url' => 'https://'.$site->handle.'.history-export.example.test']);
     }
-    $this->site = $this->world['sites']['golfdom'];
+    $this->site = $this->world['sites']['publisher'];
     $this->reader = ReaderFixture::reader($this->org, 'history-reader@example.test');
     app(Context::class)->setSite($this->site);
     $this->owner = CredentialFixture::member(email: 'history-owner@example.test');
@@ -136,7 +136,7 @@ it('keeps bounded continuation within its original high-water mark while allowin
 
 it('limits owner pages to the selected Site and permits explicit Org-wide cold console history only within that Org', function (string $receipt): void {
     $main = OrderFixture::plant($this->site);
-    $sibling = OrderFixture::plant($this->world['sites']['golfdom-fr']);
+    $sibling = OrderFixture::plant($this->world['sites']['publisher-fr']);
     $foreign = OrderFixture::plant($this->world['sites']['rival']);
     $owner = $this->exports->forOwner('jsonl');
     expect($owner->count)->toBe(1)->and($owner->body)->toContain($main->reference)->not->toContain($sibling->reference, $foreign->reference);
@@ -146,7 +146,7 @@ it('limits owner pages to the selected Site and permits explicit Org-wide cold c
     app(Context::class)->forget()->setOrg($this->org);
     $console = $this->exports->forConsole('jsonl');
     expect($console->count)->toBe(2)->and($console->body)->toContain($main->reference, $sibling->reference)->not->toContain($foreign->reference)
-        ->and(array_column(historyExportKind(historyExportRows($console), 'order'), 'site'))->toBe(['golfdom', 'golfdom-fr'])
+        ->and(array_column(historyExportKind(historyExportRows($console), 'order'), 'site'))->toBe(['publisher', 'publisher-fr'])
         ->and(fn () => $this->exports->forOwner('jsonl'))->toThrow(ExportRefused::class);
 })->with(['disabled', 'stale']);
 
@@ -154,7 +154,7 @@ it('refuses invalid scope profile version types and noncanonical cursor input', 
     $values = ['version' => 1, 'org' => $this->org->id, 'site' => $this->site->id, 'billing' => false, 'after' => 0, 'upper' => 1];
     $values = match ($invalid) {
         'foreign Org' => [...$values, 'org' => $this->world['rival']->id],
-        'sibling Site' => [...$values, 'site' => $this->world['sites']['golfdom-fr']->id],
+        'sibling Site' => [...$values, 'site' => $this->world['sites']['publisher-fr']->id],
         'Org-wide scope' => [...$values, 'site' => null],
         'billing profile' => [...$values, 'billing' => true],
         'future version' => [...$values, 'version' => 2],
@@ -354,7 +354,7 @@ it('refuses context or owner changes made by a read callback before returning an
         }
         $armed = false;
         if ($mutation === 'context') {
-            app(Context::class)->setSite($this->world['sites']['golfdom-fr']);
+            app(Context::class)->setSite($this->world['sites']['publisher-fr']);
         } else {
             DB::table('role_user')->where('user_id', $this->owner->id)->delete();
         }

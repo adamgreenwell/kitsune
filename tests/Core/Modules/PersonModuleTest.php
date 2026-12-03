@@ -139,11 +139,11 @@ it('refuses to uninstall while a person exists in any site', function (): void {
 
     $type = personType();
 
-    $org = Org::create(['name' => 'Golfdom Media', 'slug' => 'golfdom-media']);
+    $org = Org::create(['name' => 'Publisher Media', 'slug' => 'publisher-media']);
     app(Context::class)->setOrg($org);
 
     $site = Site::create([
-        'org_id' => $org->id, 'handle' => 'golfdom-us', 'slug' => 'golfdom-us', 'name' => 'Golfdom US',
+        'org_id' => $org->id, 'handle' => 'publisher-us', 'slug' => 'publisher-us', 'name' => 'Publisher US',
     ]);
     app(Context::class)->setSite($site);
 

@@ -38,7 +38,7 @@ final class Resolved
         return $this->origin === 'default';
     }
 
-    /** Human-readable provenance, e.g. "inherited from site group Golfdom". */
+    /** Human-readable provenance, e.g. "inherited from site group Publisher". */
     public function describe(): string
     {
         return match ($this->origin) {

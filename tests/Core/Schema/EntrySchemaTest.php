@@ -19,7 +19,7 @@ use Kitsune\Core\Models\Site;
 use Kitsune\Core\Tenancy\Context;
 
 beforeEach(function (): void {
-    $this->orgA = Org::create(['name' => 'Golfdom', 'slug' => 'golfdom']);
+    $this->orgA = Org::create(['name' => 'Publisher', 'slug' => 'publisher']);
     $this->orgB = Org::create(['name' => 'Rival', 'slug' => 'rival']);
 
     app(Context::class)->setOrg($this->orgA);

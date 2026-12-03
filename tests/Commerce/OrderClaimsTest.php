@@ -43,15 +43,15 @@ beforeEach(function (): void {
     Cookie::flushQueuedCookies();
     $this->world = ReaderFixture::world();
     DB::table('orgs')->update(['currency' => 'USD']);
-    $this->org = $this->world['golfdom'];
+    $this->org = $this->world['publisher'];
     ReaderFixture::mode($this->org, 'sign-in');
-    $this->site = $this->world['sites']['golfdom'];
+    $this->site = $this->world['sites']['publisher'];
     $this->reader = ReaderFixture::reader($this->org, 'claimed-account@example.test');
     $this->other = ReaderFixture::reader($this->org, 'other-account@example.test');
     app(Context::class)->setSite($this->site);
     $this->request = Orders::request(app('session.store'));
     $this->owner = CartOwner::current($this->request, true);
-    $this->site->base_url = 'https://claim.example.test/golfdom';
+    $this->site->base_url = 'https://claim.example.test/publisher';
     $this->site->save();
     $attempt = PaidFx::attempt($this->site);
     DB::table('commerce_orders')->where('id', $attempt->order_id)->update(['owner_key' => $this->owner->key]);
@@ -147,7 +147,7 @@ it('refuses sibling-site and foreign-org claims with a valid source browser and 
     app(Context::class)->setSite($this->world['sites'][$site]);
     expect(fn () => $this->claims->claim($this->request, $this->order->reference))->toThrow(OrderRefused::class)
         ->and(DB::table(OrderClaims::TABLE)->count())->toBe(0);
-})->with(['golfdom-fr', 'rival']);
+})->with(['publisher-fr', 'rival']);
 
 it('never transfers a committed claim to a second reader or accepts the old mail grant', function (): void {
     claimSignIn($this);
@@ -191,7 +191,7 @@ it('keeps claim custody readonly scoped and inaccessible without a coherent site
     $row = OrderClaim::query()->sole();
     expect(fn () => $row->save())->toThrow(RuntimeException::class)->and(fn () => $row->delete())->toThrow(RuntimeException::class)
         ->and(fn () => OrderClaim::query()->update(['reader_id' => 'forged']))->toThrow(RuntimeException::class);
-    app(Context::class)->setSite($this->world['sites']['golfdom-fr']);
+    app(Context::class)->setSite($this->world['sites']['publisher-fr']);
     expect(OrderClaim::query()->count())->toBe(0);
     app(Context::class)->forget()->setOrg($this->org);
     expect(OrderClaim::query()->count())->toBe(0);

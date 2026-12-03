@@ -43,8 +43,8 @@ beforeEach(function (): void {
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-10-14 12:00:00', 'UTC'));
     $this->world = ReaderFixture::world();
     DB::table('orgs')->update(['currency' => 'USD']);
-    $this->org = $this->world['golfdom'];
-    $this->site = $this->world['sites']['golfdom'];
+    $this->org = $this->world['publisher'];
+    $this->site = $this->world['sites']['publisher'];
     $this->reader = ReaderFixture::reader($this->org, 'checkout-private@example.test');
     app(Context::class)->setOrg($this->org)->setSite($this->site);
     Module::create(['handle' => 'kitsune/commerce', 'version' => 'old-installed-version', 'is_enabled' => false, 'installed_at' => now()]);
@@ -96,7 +96,7 @@ it('exports safe checkout history through disabled stale commerce without exposi
     $reader = (string) $this->reader->getKey();
     $order = Orders::plant($this->site, $reader);
     $attempt = checkoutPrivacyAttempt($order, 'open');
-    $sibling = Orders::plant($this->world['sites']['golfdom-fr'], $reader);
+    $sibling = Orders::plant($this->world['sites']['publisher-fr'], $reader);
     $siblingAttempt = checkoutPrivacyAttempt($sibling, 'completed');
     app(Context::class)->setSite($this->world['sites']['rival']);
     try {
@@ -123,7 +123,7 @@ it('rolls back complete account erasure while any checkout outcome remains unres
     $reader = (string) $this->reader->getKey();
     $first = Orders::plant($this->site, $reader);
     checkoutPrivacyAttempt($first, 'expired');
-    $pending = Orders::plant($this->world['sites']['golfdom-fr'], $reader);
+    $pending = Orders::plant($this->world['sites']['publisher-fr'], $reader);
     checkoutPrivacyAttempt($pending, $state);
     EntitlementFixture::plant($this->site, $reader, 'course.saved');
 
@@ -208,7 +208,7 @@ it('refuses mismatched checkout stamps before export or any order erasure', func
     $reader = (string) $this->reader->getKey();
     $order = Orders::plant($this->site, $reader);
     checkoutPrivacyAttempt($order, 'expired', [$column => $column === 'org_id'
-        ? $this->world['rival']->getKey() : $this->world['sites']['golfdom-fr']->getKey()]);
+        ? $this->world['rival']->getKey() : $this->world['sites']['publisher-fr']->getKey()]);
     expect(fn () => app(ReaderExport::class)->for($reader))->toThrow(ReaderModuleDataUnavailable::class)
         ->and(fn () => app(ReaderErasure::class)->erase($reader))->toThrow(ReaderModuleDataUnavailable::class)
         ->and(DB::table('commerce_orders')->count())->toBe(1)

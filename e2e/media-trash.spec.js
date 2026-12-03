@@ -15,7 +15,7 @@ const { menuItem } = require('./menu');
  * the suite shares one database and the other specs count what the lists hold.
  */
 
-const SITE = 'golfdom';
+const SITE = 'publisher';
 const PROBE = 'Trash probe';
 
 function tinker(code) {
@@ -25,17 +25,17 @@ function tinker(code) {
     }).trim();
 }
 
-/** Golfdom's org and site in context, as a request to its admin would have them. */
-const IN_GOLFDOM = "$site = \\Kitsune\\Core\\Models\\Site::withoutScopeBecause('a browser-test fixture', fn ($q) => $q->where('slug', 'golfdom')->firstOrFail());"
+/** Publisher's org and site in context, as a request to its admin would have them. */
+const IN_PUBLISHER = "$site = \\Kitsune\\Core\\Models\\Site::withoutScopeBecause('a browser-test fixture', fn ($q) => $q->where('slug', 'publisher')->firstOrFail());"
     + ' app(\\Kitsune\\Core\\Tenancy\\Context::class)->setOrg(\\Kitsune\\Core\\Models\\Org::query()->findOrFail($site->org_id));'
     + ' app(\\Kitsune\\Core\\Tenancy\\Context::class)->setSite($site);';
 
 /** A 1×1 PNG. */
 const PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
-/** An article of golfdom's, a draft, trashed or not. */
+/** An article of publisher's, a draft, trashed or not. */
 function article(title, trashed) {
-    tinker(IN_GOLFDOM
+    tinker(IN_PUBLISHER
         + " $type = \\Kitsune\\Core\\Models\\EntryType::withoutScopeBecause('a browser-test fixture', fn ($q) => $q->where('handle', 'article')->where('org_id', $site->org_id)->firstOrFail());"
         + ` $entry = \\Kitsune\\Core\\Models\\Entry::create(['entry_type_id' => $type->id, 'title' => '${title}', 'status' => 'draft']);`
         + (trashed ? ' $entry->delete();' : ''));
@@ -43,7 +43,7 @@ function article(title, trashed) {
 
 /** A public image, stored as an upload stores it and then trashed, which takes it off the web; its path. */
 function trashedPublicImage(title) {
-    return tinker(IN_GOLFDOM
+    return tinker(IN_PUBLISHER
         + " $type = \\Kitsune\\Core\\Models\\EntryType::withoutScopeBecause('a browser-test fixture', fn ($q) => $q->where('handle', 'image')->whereNull('org_id')->firstOrFail());"
         + " $source = tempnam(sys_get_temp_dir(), 'kitsune-trash-'); file_put_contents($source, base64_decode('" + PNG_BASE64 + "'));"
         + ` try { $entry = \\Kitsune\\Core\\Media\\MediaLibrary::store($source, 'probe.png', $type, 'public', '${title}'); } finally { @unlink($source); }`

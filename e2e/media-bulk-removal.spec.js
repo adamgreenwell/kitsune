@@ -26,8 +26,8 @@ function tinker(code) {
     }).trim();
 }
 
-/** Golfdom's org and site in context, as a request to its admin would have them. */
-const IN_GOLFDOM = "$site = \\Kitsune\\Core\\Models\\Site::withoutScopeBecause('a browser-test fixture', fn ($q) => $q->where('slug', 'golfdom')->firstOrFail());"
+/** Publisher's org and site in context, as a request to its admin would have them. */
+const IN_PUBLISHER = "$site = \\Kitsune\\Core\\Models\\Site::withoutScopeBecause('a browser-test fixture', fn ($q) => $q->where('slug', 'publisher')->firstOrFail());"
     + ' app(\\Kitsune\\Core\\Tenancy\\Context::class)->setOrg(\\Kitsune\\Core\\Models\\Org::query()->findOrFail($site->org_id));'
     + ' app(\\Kitsune\\Core\\Tenancy\\Context::class)->setSite($site);';
 
@@ -36,7 +36,7 @@ const PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8
 
 /** Public PNGs stored as an upload stores them, this site's own, in one call — trashed where asked; their paths. */
 function storedPngs(titles, trashed = false) {
-    return JSON.parse(tinker(IN_GOLFDOM
+    return JSON.parse(tinker(IN_PUBLISHER
         + " $type = \\Kitsune\\Core\\Models\\EntryType::withoutScopeBecause('a browser-test fixture', fn ($q) => $q->where('handle', 'image')->whereNull('org_id')->firstOrFail());"
         + ' $paths = [];'
         + ` foreach (${JSON.stringify(titles)} as $title) {`
@@ -47,9 +47,9 @@ function storedPngs(titles, trashed = false) {
         + ' echo json_encode($paths);'));
 }
 
-/** Drafts of golfdom's own article type, titled so, made in one call. */
+/** Drafts of publisher's own article type, titled so, made in one call. */
 function articles(titles) {
-    tinker(IN_GOLFDOM
+    tinker(IN_PUBLISHER
         + " $type = \\Kitsune\\Core\\Models\\EntryType::withoutScopeBecause('a browser-test fixture', fn ($q) => $q->where('handle', 'article')->where('org_id', $site->org_id)->firstOrFail());"
         + ` foreach (${JSON.stringify(titles)} as $title) { \\Kitsune\\Core\\Models\\Entry::create(['entry_type_id' => $type->id, 'title' => $title, 'status' => 'draft']); }`);
 }
@@ -90,14 +90,14 @@ const perPage = (page) => page.locator('.fi-ta select[wire\\:model\\.live="table
 
 /**
  * The image list, searched down to these words and showing `count` cards — never the page's select-all on the whole
- * list: golfdom holds other specs' files.
+ * list: publisher holds other specs' files.
  *
  * ⚠️ AND SETTLED BEFORE ANYTHING IS SELECTED: a search clears the selection when its debounced update lands, so a card
  * ticked before it would be unticked under the test. Its response arriving is not its being applied, so the cards are
  * waited on too.
  */
 async function listed(page, words, count) {
-    await page.goto('/admin/golfdom/c/image');
+    await page.goto('/admin/publisher/c/image');
     const searched = page.waitForResponse((response) => response.url().includes('/livewire') && (response.request().postData() ?? '').includes(words));
     await page.locator('.fi-ta').getByPlaceholder('Search').fill(words);
     await searched;
@@ -110,7 +110,7 @@ async function listed(page, words, count) {
  * ticked before it lands.
  */
 async function listedArticles(page, words, count) {
-    await page.goto('/admin/golfdom/c/article');
+    await page.goto('/admin/publisher/c/article');
     const searched = page.waitForResponse((response) => response.url().includes('/livewire') && (response.request().postData() ?? '').includes(words));
     await page.locator('.fi-ta').getByPlaceholder('Search').fill(words);
     await searched;
@@ -207,7 +207,7 @@ test('says before it is submitted that more than fifty will not be deleted, refu
         await expect(last.getByRole('checkbox')).toBeChecked();
         await expect(selection(page)).toContainText('51 records selected');
     } finally {
-        await page.goto('/admin/golfdom/c/image');
+        await page.goto('/admin/publisher/c/image');
         // Kept once the server has it, which the select's own value does not say.
         const stored = page.waitForResponse((response) => response.url().includes('/livewire') && (response.request().postData() ?? '').includes('tableRecordsPerPage'));
         await perPage(page).selectOption('10');
