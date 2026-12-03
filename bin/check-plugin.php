@@ -13,6 +13,7 @@ use Kitsune\Core\Tenancy\Attributes\OrgScoped;
 use Kitsune\Core\Tenancy\Attributes\OrgScopedThroughPivot;
 use Kitsune\Core\Tenancy\Attributes\SiteScoped;
 use Kitsune\Core\Tenancy\Attributes\Unscoped;
+use Kitsune\Core\Tenancy\ScopeWrites;
 use PhpParser\Error;
 use PhpParser\Node;
 use PhpParser\NodeFinder;
@@ -184,6 +185,7 @@ foreach ($files as $file => $mapped) {
             $review[] = $report($relative, $node, 'review-dynamic-source');
         }
         if (in_array($method, ['withoutscopebecause', 'newmodelquery', 'getquery'], true)
+            || ($method === 'suspend' && $target === strtolower(ScopeWrites::class))
             || in_array($target, ['db', 'illuminate\\support\\facades\\db'], true)) {
             $review[] = $report($relative, $node, 'review-query-boundary');
         }
