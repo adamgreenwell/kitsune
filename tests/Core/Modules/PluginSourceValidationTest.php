@@ -107,6 +107,50 @@ it('scans models and query syntax without executing module source', function ():
     expect(array_column($report['issues'], 'rule'))->toContain('model-scope-outside-manifest');
 });
 
+it('reads facade validation rules separately from submitted data', function (): void {
+    File::put($this->plugin.'/src/Settings.php', <<<'SOURCE'
+        <?php
+        namespace Fixture\Content;
+
+        use Illuminate\Support\Facades\Validator;
+
+        final class Settings
+        {
+            public function validate(): array
+            {
+                return Validator::validate(['label' => 'exists: support availability'], ['label' => ['required', 'string']]);
+            }
+        }
+        SOURCE);
+
+    $result = new Process([PHP_BINARY, dirname(__DIR__, 3).'/bin/check-plugin.php', '--strict', $this->plugin]);
+    expect($result->run())->toBe(0)
+        ->and(json_decode($result->getOutput(), true, flags: JSON_THROW_ON_ERROR))->toMatchArray(['issues' => [], 'review' => []]);
+});
+
+it('flags a possible rule literal inside an assigned array for review', function (): void {
+    File::put($this->plugin.'/src/Settings.php', <<<'SOURCE'
+        <?php
+        namespace Fixture\Content;
+
+        final class Settings
+        {
+            public function fieldDescriptions(): array
+            {
+                $descriptions = ['availability' => ['exists: support availability']];
+
+                return $descriptions;
+            }
+        }
+        SOURCE);
+
+    $result = new Process([PHP_BINARY, dirname(__DIR__, 3).'/bin/check-plugin.php', '--strict', $this->plugin]);
+    expect($result->run())->toBe(3);
+    $report = json_decode($result->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+    expect($report['issues'])->toBe([])
+        ->and(array_column($report['review'], 'rule'))->toBe(['review-indirect-validation-rule']);
+});
+
 it('accepts a known framework service provider in strict mode', function (): void {
     File::put($this->plugin.'/src/HealthProvider.php', <<<'SOURCE'
         <?php

@@ -193,8 +193,9 @@ foreach ($files as $file => $mapped) {
         $ruleConstructor = $node instanceof Node\Expr\New_ && $node->class instanceof Node\Name
             && in_array(strtolower($node->class->toString()), ['illuminate\\validation\\rules\\unique', 'illuminate\\validation\\rules\\exists'], true);
         $possibleRuleString = $node instanceof Node\Scalar\String_ && preg_match('/(?:^|\|)\s*(?:unique|exists)\s*:/i', $node->value) === 1;
-        $bareRuleString = $possibleRuleString && hasValidationRuleContext($node);
-        if ($possibleRuleString && ! $bareRuleString && $node->getAttribute('parent') instanceof Node\Expr\Assign) {
+        $ruleValue = $possibleRuleString ? validationValueRoot($node) : null;
+        $bareRuleString = $ruleValue !== null && hasValidationRuleContext($ruleValue);
+        if ($ruleValue !== null && ! $bareRuleString && $ruleValue->getAttribute('parent') instanceof Node\Expr\Assign) {
             $review[] = $report($relative, $node, 'review-indirect-validation-rule');
         }
         $ruleMethod = in_array($method, ['unique', 'exists'], true);
@@ -358,9 +359,8 @@ function containsDirectory(string $directory, string $path): bool
     return false;
 }
 
-function hasValidationRuleContext(Node\Scalar\String_ $value): bool
+function validationValueRoot(Node\Scalar\String_ $node): Node
 {
-    $node = $value;
     $parent = $node->getAttribute('parent');
 
     // Rule literals can be grouped in field-keyed arrays or nested rule lists.
@@ -369,6 +369,12 @@ function hasValidationRuleContext(Node\Scalar\String_ $value): bool
         $parent = $node->getAttribute('parent');
     }
 
+    return $node;
+}
+
+function hasValidationRuleContext(Node $node): bool
+{
+    $parent = $node->getAttribute('parent');
     if ($parent instanceof Node\Stmt\Return_) {
         $owner = $parent->getAttribute('parent');
         while ($owner instanceof Node && ! $owner instanceof Node\FunctionLike) {
@@ -389,11 +395,13 @@ function hasValidationRuleContext(Node\Scalar\String_ $value): bool
     }
 
     $method = strtolower($call->name->toString());
+    $validatorFacade = $call instanceof Node\Expr\StaticCall && $call->class instanceof Node\Name
+        && strtolower($call->class->toString()) === 'illuminate\\support\\facades\\validator';
     $firstRuleArgument = match ($method) {
-        'rules', 'validate' => 0,
+        'rules' => 0,
+        'validate' => $validatorFacade ? 1 : 0,
         'validatewithbag' => 1,
-        'make' => $call instanceof Node\Expr\StaticCall && $call->class instanceof Node\Name
-            && strtolower($call->class->toString()) === 'illuminate\\support\\facades\\validator' ? 1 : null,
+        'make' => $validatorFacade ? 1 : null,
         default => null,
     };
 
