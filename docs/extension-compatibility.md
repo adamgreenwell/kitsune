@@ -130,6 +130,18 @@ php tools/extension-compatibility/probes/site-drafts.php /path/to/candidate/vend
 
 The v1.2 freeze selects which authoring behaviors the release inventory covers.
 
+## Rehearse additive blueprint upgrades
+
+The upgrade probe registers each version through a service provider in a fresh
+PHP process. It uses the documented apply command with one disposable SQLite
+database. The second version adds a field to the existing type. Applying that
+version again or attempting to change a previously declared field leaves the
+database byte-for-byte unchanged.
+
+```sh
+php tools/extension-compatibility/probes/blueprint-upgrade.php /path/to/candidate/vendor/autoload.php
+```
+
 ## Rehearse an installed module lifecycle
 
 Use a disposable copy of the candidate installation and install the retained
