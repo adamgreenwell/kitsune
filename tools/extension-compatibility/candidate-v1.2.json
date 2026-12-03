@@ -168,6 +168,13 @@
       "status": "stable",
       "probe": "model-scope",
       "probe_sha256": "55d6c23d91a2d5c9e06ad84536b682a2fef514c3782fe7eeca72900410ec9778"
+    },
+    {
+      "name": "blueprint.additive-upgrade",
+      "kind": "behavior",
+      "status": "stable",
+      "probe": "blueprint-upgrade",
+      "probe_sha256": "6e54e7cf9e6499916451af2f284e181e0536ec9ae293a4199bcf919d291f8f6d"
     }
   ]
 }
