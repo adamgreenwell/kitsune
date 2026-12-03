@@ -38,6 +38,9 @@ review. A later approved report reuses an unchanged mapped asset
 without uploading it again. Changed descriptors and independently edited media entries appear as
 conflicts in preview.
 
+Media prune keeps prepared objects until the import adopts them or its staging cleanup releases
+the reservation.
+
 
 ## Review a WordPress projection
 

@@ -210,6 +210,13 @@ final class MediaCustody
         return $query->whereRaw($query->getGrammar()->wrap($column).' in ('.$marks.')', [...$values, ...$values]);
     }
 
+    /** @param list<string> $paths */
+    public static function preparedImportMediaAtPaths(Connection $connection, array $paths): Builder
+    {
+        return self::whereStored($connection->table('import_media_reservations'), 'managed_path', $paths)
+            ->whereNotNull('managed_sha256');
+    }
+
     /** The disk a file belongs on: public while its entry is live and it is public, private otherwise. */
     public static function target(stdClass $entry, stdClass $file): string
     {
@@ -1074,8 +1081,17 @@ final class MediaCustody
         $claimed = str_ends_with($path, MediaBytes::PARTIAL) ? substr($path, 0, -strlen(MediaBytes::PARTIAL)) : $path;
 
         return self::locked($connection, 0, static function () use ($connection, $disk, $path, $claimed): string {
+            $paths = array_values(array_unique([$claimed, $path]));
+            // Lock even adopted reservations, then read media_files as of the end of any concurrent adoption.
+            // Staging is marked purged only after abandoned-import cleanup has handled its unadopted managed file.
+            $reservations = self::preparedImportMediaAtPaths($connection, $paths)
+                ->lockForUpdate()->get(['entry_id', 'staging_purged']);
+            if ($reservations->contains(static fn (stdClass $row): bool => $row->entry_id === null && ! $row->staging_purged)) {
+                return self::CLAIMED;
+            }
+
             // A partial copy's path, and its name itself, which a row written past `MediaFile` may give (review of 5c).
-            if (self::whereStored($connection->table('media_files'), 'path', array_values(array_unique([$claimed, $path])))->exists()) {
+            if (self::whereStored($connection->table('media_files'), 'path', $paths)->lockForUpdate()->first(['id']) !== null) {
                 return self::CLAIMED;
             }
 
