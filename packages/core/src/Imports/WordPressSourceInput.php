@@ -44,7 +44,7 @@ final readonly class WordPressSourceInput
         $inventory = $inlineInventory === null ? [] : WordPressInlineImages::read($inlineInventory);
         $placements = [];
         $findings = [];
-        $bodyNotices = $bodyFields === [] ? [] : [[
+        $notices = $bodyFields === [] ? [] : [[
             'position' => 0, 'code' => 'wordpress-body-source-rendering-not-reproduced',
         ]];
         $bodyBytes = 0;
@@ -106,13 +106,13 @@ final readonly class WordPressSourceInput
                             'relation' => $reviewed['relation'], 'attachments' => $images['attachments'], 'positions' => $images['positions'],
                         ];
                     }
-                    $notices = [
+                    $bodyNoticeFlags = [
                         'wordpress-body-markup-normalized' => $normalized !== $row['body'],
                         'wordpress-body-classic-layout-needs-review' => ! str_contains($row['body'], '<!-- wp:')
                             && preg_match('/\R[ \t]*\R/u', $row['body']) === 1,
                     ];
-                    foreach (array_keys(array_filter($notices)) as $notice) {
-                        $bodyNotices[] = [
+                    foreach (array_keys(array_filter($bodyNoticeFlags)) as $notice) {
+                        $notices[] = [
                             'position' => count($records) + 1,
                             'code' => $notice,
                             'source_id' => $id,
@@ -120,6 +120,11 @@ final readonly class WordPressSourceInput
                         ];
                     }
                 }
+            }
+            if (isset($row['has_taxonomy_links'])) {
+                $notices[] = [
+                    'position' => count($records) + 1, 'code' => 'wordpress-taxonomy-links-not-imported', 'source_id' => $id,
+                ];
             }
             $records[] = [
                 'source' => ['type' => $row['type'], 'id' => $id],
@@ -151,7 +156,7 @@ final readonly class WordPressSourceInput
 
         return $this->drafts->preview(
             $mode, $sourceKey, $projection, $destinationTypes, $complete, $approved, $mediaRoot, $snapshot,
-            $source['blog'], $bodyNotices, $metadataOnly, $bodyFields, $placements,
+            $source['blog'], $notices, $metadataOnly, $bodyFields, $placements,
         );
     }
 

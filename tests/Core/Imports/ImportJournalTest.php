@@ -795,6 +795,42 @@ it('streams a local WXR export through the operator command for the confirmed bl
             ->and($child->digest())->not->toBe($plan->digest())
             ->and(Entry::count())->toBe(0);
 
+        $taggedItem = <<<'XML'
+            <item><title>Taxonomy article</title><wp:post_id>18</wp:post_id><wp:post_type>post</wp:post_type>
+              <wp:status>publish</wp:status><wp:post_parent>0</wp:post_parent><wp:post_name>taxonomy-article</wp:post_name>
+              <wp:post_date_gmt>2025-01-01 12:00:00</wp:post_date_gmt><content:encoded>Second body</content:encoded>
+              <category domain="category" nicename="operations">Operations desk</category>
+              <category domain="post_tag" nicename="route-review">Route review</category>
+            </item>
+            XML;
+        $withTaxonomy = str_replace('</channel>', $taggedItem.'</channel>', $fixture);
+        file_put_contents($xml, $withTaxonomy);
+        [$exit, $bytes] = $run($blog);
+        $taxonomy = ImportPlan::restore($bytes);
+        expect($exit)->toBe(0)
+            ->and($taxonomy->sourceNotices)->toHaveCount(5)
+            ->toContain(['position' => 2, 'code' => 'wordpress-taxonomy-links-not-imported', 'source_id' => '18'])
+            ->and($taxonomy->records[0])->toBe($plan->records[0])
+            ->and($bytes)->not->toContain('Route review', 'route-review', 'Operations desk', 'post_tag');
+
+        file_put_contents($xml, str_replace('route-review', 'writing', $withTaxonomy));
+        [$exit, $bytes] = $run($blog);
+        $changed = ImportPlan::restore($bytes);
+        file_put_contents($xml, $bytes);
+        $output = new BufferedOutput;
+        $applied = $kernel->call('kitsune:import-drafts', [
+            'action' => 'apply', 'path' => $xml, '--org' => 'home', '--site' => 'home',
+            '--approval' => $taxonomy->digest(),
+        ], $output);
+        expect($exit)->toBe(0)
+            ->and($changed->records)->toBe($taxonomy->records)
+            ->and($changed->sourceNotices)->toBe($taxonomy->sourceNotices)
+            ->and($changed->digest())->not->toBe($taxonomy->digest())
+            ->and($bytes)->not->toContain('writing')
+            ->and($applied)->toBe(1)
+            ->and($output->fetch())->toContain('The import report differs from the approved report.')
+            ->and(Entry::count())->toBe(0);
+
         file_put_contents($xml, str_replace('Original body', 'Changed body', $fixture));
         [$exit, $bytes] = $run($blog);
         expect($exit)->toBe(0)->and(ImportPlan::restore($bytes)->digest())->not->toBe($plan->digest());
@@ -1216,12 +1252,16 @@ it('plans the selected WordPress rich text field and writes only reviewed draft 
             ->and(ImportPlan::restore($classicReport)->records[0]['values']['source_body'])
             ->toBe('<p>First &amp; second.</p><p>Next paragraph.<br>New line.</p>');
         $classicMarkup = "<p>Opening.</p>\n\n<!-- Editorial marker --><p>Closing.</p>";
-        [$classicMarkupStatus, $classicMarkupBytes] = $preview($classicMarkup);
-        expect($classicMarkupStatus)->toBe(0)
+        [$classicMarkupStatus, $classicMarkupBytes] = $preview(
+            $classicMarkup,
+            postMeta: '<category domain="category" nicename="review-fixture">Review fixture term</category>',
+        );
+        expect($classicMarkupStatus)->toBe(0)->and(Entry::count())->toBe(0)
             ->and(ImportPlan::restore($classicMarkupBytes)->sourceNotices)->toContain(
                 ['position' => 1, 'code' => 'wordpress-body-markup-normalized', 'source_id' => '17', 'field' => 'source_body'],
                 ['position' => 1, 'code' => 'wordpress-body-classic-layout-needs-review', 'source_id' => '17', 'field' => 'source_body'],
-            );
+                ['position' => 1, 'code' => 'wordpress-taxonomy-links-not-imported', 'source_id' => '17'],
+            )->and($classicMarkupBytes)->not->toContain('Review fixture term', 'review-fixture');
 
         [$literalStatus] = $preview('<p>Docs show &lt;img&gt; as text.</p>');
         expect($literalStatus)->toBe(0);
