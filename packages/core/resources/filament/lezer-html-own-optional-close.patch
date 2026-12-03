@@ -1,0 +1,14 @@
+diff --git a/src/tokens.js b/src/tokens.js
+index e2fc3bd..8e87f9b 100644
+--- a/src/tokens.js
++++ b/src/tokens.js
+@@ -112 +112 @@ export const tagStart = new ExternalTokenizer((input, stack) => {
+-    if (parent && implicitlyClosed[parent]) return input.acceptToken(missingCloseTag, -2)
++    if (parent && Object.prototype.hasOwnProperty.call(implicitlyClosed, parent)) return input.acceptToken(missingCloseTag, -2)
+@@ -121,2 +121,4 @@ export const tagStart = new ExternalTokenizer((input, stack) => {
+-    if (parent && closeOnOpen[parent] && closeOnOpen[parent][name]) input.acceptToken(missingCloseTag, -1)
+-    else input.acceptToken(StartTag)
++    if (parent && Object.prototype.hasOwnProperty.call(closeOnOpen, parent) &&
++        Object.prototype.hasOwnProperty.call(closeOnOpen[parent], name)) {
++      input.acceptToken(missingCloseTag, -1)
++    } else input.acceptToken(StartTag)

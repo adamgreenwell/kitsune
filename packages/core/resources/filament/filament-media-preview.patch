@@ -1,0 +1,44 @@
+diff --git a/packages/forms/resources/js/components/file-upload/filepond-plugin-media-preview.js b/packages/forms/resources/js/components/file-upload/filepond-plugin-media-preview.js
+index 0a7ae9135b5c158a460489a39bb92bb625a934b1..79c4a15f749c3d438181fb01f34bd7688180be53 100644
+--- a/packages/forms/resources/js/components/file-upload/filepond-plugin-media-preview.js
++++ b/packages/forms/resources/js/components/file-upload/filepond-plugin-media-preview.js
+@@ -24,0 +25 @@ class AudioPlayer {
++        this.listenerScope = new AbortController()
+@@ -32,0 +34 @@ class AudioPlayer {
++        const options = { signal: this.listenerScope.signal }
+@@ -36 +38 @@ class AudioPlayer {
+-            false,
++            options,
+@@ -41 +43 @@ class AudioPlayer {
+-            false,
++            options,
+@@ -46 +48 @@ class AudioPlayer {
+-            false,
++            options,
+@@ -50,0 +53 @@ class AudioPlayer {
++            options,
+@@ -55 +58 @@ class AudioPlayer {
+-            false,
++            options,
+@@ -60 +63 @@ class AudioPlayer {
+-            false,
++            options,
+@@ -62 +65 @@ class AudioPlayer {
+-        window.addEventListener('mouseup', this.mouseUpHandler, false)
++        window.addEventListener('mouseup', this.mouseUpHandler, options)
+@@ -103 +106,4 @@ class AudioPlayer {
+-        window.addEventListener('mousemove', this.movePlayheadHandler, true)
++        window.addEventListener('mousemove', this.movePlayheadHandler, {
++            capture: true,
++            signal: this.listenerScope.signal,
++        })
+@@ -119 +125 @@ class AudioPlayer {
+-                false,
++                { signal: this.listenerScope.signal },
+@@ -140,2 +146,2 @@ class AudioPlayer {
+-        window.removeEventListener('mousemove', this.movePlayheadHandler, true)
+-        window.removeEventListener('mouseup', this.mouseUpHandler, false)
++        this.listenerScope.abort()
++        this.onPlayhead = false
+@@ -207,0 +214 @@ const createMediaView = (_) =>
++                    root.ref.audioPlayer?.destroy()
