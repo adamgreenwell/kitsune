@@ -14,16 +14,20 @@ use Illuminate\Filesystem\Filesystem;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Once;
 use Kitsune\Core\Console\ImportDraftsCommand;
 use Kitsune\Core\Http\Middleware\ResolveSiteFromRequest;
 use Kitsune\Core\Http\Middleware\SetSiteLocale;
 use Kitsune\Core\Imports\ImportJournal;
+use Kitsune\Core\Imports\ImportMediaAsset;
 use Kitsune\Core\Imports\ImportPlan;
 use Kitsune\Core\Imports\ImportRedirectPlan;
 use Kitsune\Core\Imports\ImportSchema;
 use Kitsune\Core\Imports\StructuredDraftInput;
 use Kitsune\Core\Imports\WordPressSourceInput;
+use Kitsune\Core\Media\MediaDelivery;
+use Kitsune\Core\Media\MediaDisks;
 use Kitsune\Core\Models\AuditLog;
 use Kitsune\Core\Models\Entry;
 use Kitsune\Core\Models\EntryType;
@@ -872,6 +876,90 @@ it('resolves ordered forward links by typed source ID and resumes atomically aft
     expect($clear->complete)->toBeTrue()
         ->and($this->journal->apply($clear->report(), $clear->digest()))->toBe([$parent])
         ->and($entry->fresh()->relationState())->toBe([]);
+});
+
+it('reuses ordered draft links and private media when a reviewed CSV becomes JSON', function (): void {
+    $assetType = EntryType::create(['handle' => 'catalogue_asset', 'name' => 'Asset', 'plural_name' => 'Assets', 'is_media' => true]);
+    $fields = [];
+    foreach (['related' => [$this->type->handle, 2], 'illustration' => [$assetType->handle, 1]] as $handle => [$target, $cardinality]) {
+        $storage = FieldStorage::create([
+            'handle' => $handle, 'type' => 'relation', 'settings' => ['targetTypes' => [$target]],
+            'pii_class' => 'none', 'cardinality' => $cardinality,
+        ]);
+        Field::create(['entry_type_id' => $this->type->id, 'field_storage_id' => $storage->id, 'label' => ucfirst($handle)]);
+        $fields[$handle] = $storage->id;
+    }
+
+    $rows = [
+        ['article', '0042', 'Notebook', 'notebook', [
+            'related' => [
+                ['source_type' => 'review', 'source_id' => '42'],
+                ['source_type' => 'article', 'source_id' => '42'],
+            ],
+            'illustration' => [['source_type' => 'attachment', 'source_id' => '01']],
+        ]],
+        ['article', '42', 'Monitor', 'monitor', (object) []],
+        ['review', '42', 'Monitor review', 'monitor-review', (object) []],
+    ];
+    $csv = fopen('php://memory', 'w+');
+    fputcsv($csv, ['source_type', 'source_id', 'entry_type', 'title', 'slug', 'links_json'], escape: '');
+    $json = [];
+    foreach ($rows as [$kind, $id, $title, $slug, $links]) {
+        fputcsv($csv, [$kind, $id, 'device', $title, $slug, json_encode($links, JSON_THROW_ON_ERROR)], escape: '');
+        $json[] = ['source_type' => $kind, 'source_id' => $id, 'entry_type' => 'device', 'title' => $title, 'slug' => $slug, 'links' => $links];
+    }
+
+    rewind($csv);
+    $csvBytes = stream_get_contents($csv);
+    fclose($csv);
+
+    $root = sys_get_temp_dir().'/kitsune-import-format-'.bin2hex(random_bytes(8));
+    $disk = Storage::fake(MediaDisks::PRIVATE);
+    mkdir($root, 0700);
+    try {
+        $image = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXWQAAAAASUVORK5CYII=', true);
+        file_put_contents($root.'/photo.png', $image);
+        $checksum = hash('sha256', $image);
+        $media = [ImportMediaAsset::fromDescriptor((object) [
+            'source_type' => 'attachment', 'source_id' => '01', 'path' => 'photo.png',
+            'original_name' => 'photo.png', 'size' => strlen($image), 'sha256' => $checksum, 'entry_type_id' => $assetType->id,
+        ])];
+        $input = app(StructuredDraftInput::class);
+        $types = ['device' => $this->type->id];
+        $csvPlan = $input->preview('csv', 'catalogue', $csvBytes, $types, true, $media, $root);
+        expect($csvPlan->complete)->toBeTrue()
+            ->and(Entry::count())->toBe(0)
+            ->and($disk->allFiles())->toBe([]);
+
+        $this->journal->stageMedia($csvPlan->report(), $csvPlan->digest(), $root);
+        [$notebook, $article, $review] = $ids = $this->journal->apply($csvPlan->report(), $csvPlan->digest());
+        $this->journal->purgeStagedMedia($csvPlan->report(), $csvPlan->digest());
+        $asset = Entry::where('entry_type_id', $assetType->id)->sole();
+        $entry = Entry::findOrFail($notebook);
+        $links = [$fields['related'] => [$review, $article], $fields['illustration'] => [$asset->id]];
+        expect($entry->relationState())->toBe($links);
+        $revision = $entry->revisions()->latest('id')->firstOrFail()->id;
+
+        $jsonPlan = $input->preview('json', 'catalogue', json_encode($json, JSON_THROW_ON_ERROR), $types, true, $media, $root);
+        expect($jsonPlan->complete)->toBeTrue()->and($jsonPlan->digest())->not->toBe($csvPlan->digest());
+        $this->journal->stageMedia($jsonPlan->report(), $jsonPlan->digest(), $root);
+        expect($this->journal->apply($jsonPlan->report(), $jsonPlan->digest()))->toBe($ids)
+            ->and($this->journal->executionReport($jsonPlan->report(), $jsonPlan->digest())['media'][0]['outcome'])->toBe('reused')
+            ->and($this->journal->apply($jsonPlan->report(), $jsonPlan->digest()))->toBe($ids);
+        $this->journal->purgeStagedMedia($jsonPlan->report(), $jsonPlan->digest());
+
+        $file = MediaDelivery::fileFor($asset->fresh());
+        expect($file)->not->toBeNull();
+        expect($entry->fresh()->relationState())->toBe($links)
+            ->and($entry->revisions()->latest('id')->firstOrFail()->id)->toBe($revision)
+            ->and(ImportMapping::count())->toBe(4)
+            ->and(Entry::count())->toBe(4)
+            ->and($file->visibility)->toBe('private')
+            ->and($disk->allFiles())->toBe([$file->path])
+            ->and($disk->get($file->path))->toBe($image);
+    } finally {
+        (new Filesystem)->deleteDirectory($root);
+    }
 });
 
 it('requires a fresh approval when a destination field changes without changing the source bytes', function (): void {
