@@ -34,8 +34,8 @@ beforeEach(function (): void {
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-10-14 12:00:00', 'UTC'));
     $this->world = ReaderFixture::world();
     DB::table('orgs')->update(['currency' => 'USD']);
-    $this->org = $this->world['golfdom'];
-    $this->site = $this->world['sites']['golfdom'];
+    $this->org = $this->world['publisher'];
+    $this->site = $this->world['sites']['publisher'];
     $this->reader = ReaderFixture::reader($this->org, 'private-order@example.test');
     app(Context::class)->setOrg($this->org)->setSite($this->site);
     Module::create(['handle' => 'kitsune/commerce', 'version' => 'old-installed-version', 'is_enabled' => false, 'installed_at' => now()]);
@@ -53,7 +53,7 @@ it('exports frozen order references and amounts with retained carts through disa
     $one = Orders::plant($this->site, $reader);
     $token = bin2hex(random_bytes(32));
     Orders::token($one, $token);
-    $two = Orders::plant($this->world['sites']['golfdom-fr'], $reader, overrides: [
+    $two = Orders::plant($this->world['sites']['publisher-fr'], $reader, overrides: [
         'state' => 'cancelled', 'active_cart_key' => null, 'cancelled_at' => Orders::now(),
     ]);
     $guest = Orders::plant($this->site);
@@ -64,7 +64,7 @@ it('exports frozen order references and amounts with retained carts through disa
 
     $export = app(ReaderExport::class)->for($reader)['module_data']['kitsune/commerce'];
     expect(array_keys($export))->toBe(['carts', 'orders'])
-        ->and($export['carts'])->toHaveCount(1)->and(array_column($export['orders'], 'site'))->toBe(['golfdom', 'golfdom-fr'])
+        ->and($export['carts'])->toHaveCount(1)->and(array_column($export['orders'], 'site'))->toBe(['publisher', 'publisher-fr'])
         ->and($export['orders'][0]['lines'][0])->toMatchArray(['sellable_ref' => '7', 'listing_ref' => '8', 'entry_ref' => '9',
             'sku' => 'SAVED-COURSE', 'unit_price_minor' => '2000', 'net_minor' => '2000', 'tax_minor' => '100', 'gross_minor' => '2100'])
         ->and($export['orders'][0]['billing']['name'])->toBe('Historical Buyer')
@@ -86,7 +86,7 @@ it('returns a singular guest projection only to the exact current site owner and
     $order = Orders::plant($this->site, ownerKey: $owner->key);
     Orders::token($order, bin2hex(random_bytes(32)));
     expect($this->privacy->exportGuest($request, $order->reference)['reference'])->toBe($order->reference);
-    app(Context::class)->setSite($this->world['sites']['golfdom-fr']);
+    app(Context::class)->setSite($this->world['sites']['publisher-fr']);
     expect(fn () => $this->privacy->exportGuest($request, $order->reference))->toThrow(RuntimeException::class);
     app(Context::class)->setSite($this->site);
     expect($this->privacy->eraseGuest($request, $order->reference))->toBe(1)
@@ -165,7 +165,7 @@ it('inspects unfiltered raw child stamps rather than hiding cross-org or sibling
     $reader = (string) $this->reader->getKey();
     $order = Orders::plant($this->site, $reader);
     Orders::token($order, bin2hex(random_bytes(32)));
-    $value = $column === 'org_id' ? $this->world['rival']->getKey() : $this->world['sites']['golfdom-fr']->getKey();
+    $value = $column === 'org_id' ? $this->world['rival']->getKey() : $this->world['sites']['publisher-fr']->getKey();
     DB::table($table)->where('order_id', $order->id)->update([$column => $value]);
     expect(fn () => $this->privacy->export(DB::connection(), (int) $this->org->getKey(), $reader))->toThrow(RuntimeException::class)
         ->and(fn () => $this->privacy->erase(DB::connection(), (int) $this->org->getKey(), $reader))->toThrow(RuntimeException::class)
@@ -209,7 +209,7 @@ it('recomputes a frozen physical shipping quote and exports only its exact publi
 
 it('checks the current exact Org and Site before an operator erases a checked record', function (): void {
     $order = Orders::plant($this->site);
-    app(Context::class)->setSite($this->world['sites']['golfdom-fr']);
+    app(Context::class)->setSite($this->world['sites']['publisher-fr']);
     expect(fn () => $this->privacy->eraseRecord(DB::connection(), $order))->toThrow(RuntimeException::class);
     app(Context::class)->setOrg($this->world['rival'])->setSite($this->world['sites']['rival']);
     expect(fn () => $this->privacy->eraseRecord(DB::connection(), $order))->toThrow(RuntimeException::class);

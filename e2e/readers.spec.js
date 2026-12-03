@@ -19,7 +19,7 @@ const { callsMethod } = require('./select-control');
  */
 
 const SKELETON = path.join(__dirname, '..', 'skeleton');
-const GOLFDOM = READERS.golfdom;
+const PUBLISHER = READERS.publisher;
 const RIVAL = READERS.rival;
 
 function artisan(...args) {
@@ -44,20 +44,20 @@ test.describe.configure({ mode: 'serial' });
 
 test.beforeEach(() => artisan('cache:clear'));
 
-test('signs reader 1 in at Golfdom, to an account page that names them — accessible, and fetching nothing from elsewhere', async ({ page }) => {
+test('signs reader 1 in at Publisher, to an account page that names them — accessible, and fetching nothing from elsewhere', async ({ page }) => {
     const requested = [];
     page.on('request', (request) => requested.push(request.url()));
 
-    await page.goto('/golfdom/account/sign-in');
-    await expect(page).toHaveTitle('Sign in — Golfdom');
+    await page.goto('/publisher/account/sign-in');
+    await expect(page).toHaveTitle('Sign in — Publisher');
     await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
     await axe(page);
 
-    await signIn(page, '/golfdom', GOLFDOM);
+    await signIn(page, '/publisher', PUBLISHER);
 
-    await expect(page).toHaveURL(/\/golfdom\/account$/);
-    await expect(page).toHaveTitle('Your account — Golfdom');
-    await expect(page.getByText(`Signed in as ${GOLFDOM.email}.`, { exact: true })).toBeVisible();
+    await expect(page).toHaveURL(/\/publisher\/account$/);
+    await expect(page).toHaveTitle('Your account — Publisher');
+    await expect(page.getByText(`Signed in as ${PUBLISHER.email}.`, { exact: true })).toBeVisible();
     await axe(page);
 
     const own = new URL(page.url()).host;
@@ -67,17 +67,17 @@ test('signs reader 1 in at Golfdom, to an account page that names them — acces
 });
 
 test('works from the keyboard alone: a refusal focuses its summary, whose link reaches the field', async ({ page }) => {
-    await page.goto('/golfdom/account/sign-in');
+    await page.goto('/publisher/account/sign-in');
 
     await page.keyboard.press('Tab');
     await expect(page.getByLabel('Email address', { exact: true })).toBeFocused();
-    await page.keyboard.type(GOLFDOM.email);
+    await page.keyboard.type(PUBLISHER.email);
     await page.keyboard.press('Tab');
     await expect(page.getByLabel('Password', { exact: true })).toBeFocused();
     await page.keyboard.type('not-the-password-at-all');
     await page.keyboard.press('Enter');
 
-    await expect(page).toHaveTitle('Error: Sign in — Golfdom');
+    await expect(page).toHaveTitle('Error: Sign in — Publisher');
 
     const summary = page.getByRole('alert');
     await expect(summary).toBeFocused();
@@ -92,7 +92,7 @@ test('works from the keyboard alone: a refusal focuses its summary, whose link r
     const email = page.getByLabel('Email address', { exact: true });
     await expect(email).toBeFocused();
     await expect(email).toHaveAttribute('aria-invalid', 'true');
-    await expect(email).toHaveValue(GOLFDOM.email);
+    await expect(email).toHaveValue(PUBLISHER.email);
     await expect(page.getByLabel('Password', { exact: true })).toHaveValue('');
 
     const describedBy = await email.getAttribute('aria-describedby');
@@ -101,52 +101,52 @@ test('works from the keyboard alone: a refusal focuses its summary, whose link r
 });
 
 test('signs out, says so, and the account page then asks to sign in', async ({ page }) => {
-    await signIn(page, '/golfdom', GOLFDOM);
-    await expect(page).toHaveURL(/\/golfdom\/account$/);
+    await signIn(page, '/publisher', PUBLISHER);
+    await expect(page).toHaveURL(/\/publisher\/account$/);
 
     await page.getByRole('button', { name: 'Sign out', exact: true }).click();
 
-    await expect(page).toHaveURL(/\/golfdom\/account\/sign-in$/);
+    await expect(page).toHaveURL(/\/publisher\/account\/sign-in$/);
     await expect(page.getByRole('status')).toHaveText('You\'ve signed out.');
     await axe(page);
 
-    await page.goto('/golfdom/account');
-    await expect(page).toHaveURL(/\/golfdom\/account\/sign-in$/);
+    await page.goto('/publisher/account');
+    await expect(page).toHaveURL(/\/publisher\/account\/sign-in$/);
 });
 
 test('keeps one org\'s reader out of another\'s, from the attacker\'s side', async ({ page }) => {
-    await signIn(page, '/golfdom', GOLFDOM);
-    await expect(page).toHaveURL(/\/golfdom\/account$/);
+    await signIn(page, '/publisher', PUBLISHER);
+    await expect(page).toHaveURL(/\/publisher\/account$/);
 
-    // Signed in at Golfdom is nobody at Rival.
+    // Signed in at Publisher is nobody at Rival.
     await page.goto('/rival/account');
     await expect(page).toHaveURL(/\/rival\/account\/sign-in$/);
 
-    // The same address, with Golfdom's password: Rival's reader 3 has their own.
-    await signIn(page, '/rival', { email: RIVAL.email, password: GOLFDOM.password });
-    await expect(page).toHaveTitle('Error: Sign in — Rival Golfdom');
+    // The same address, with Publisher's password: Rival's reader 3 has their own.
+    await signIn(page, '/rival', { email: RIVAL.email, password: PUBLISHER.password });
+    await expect(page).toHaveTitle('Error: Sign in — Rival Publisher');
 
     await signIn(page, '/rival', RIVAL);
     await expect(page).toHaveURL(/\/rival\/account$/);
     await expect(page.getByText(`Signed in as ${RIVAL.email}.`, { exact: true })).toBeVisible();
 
-    // One reader slot per browser: signing in at Rival replaced Golfdom's.
-    await page.goto('/golfdom/account');
-    await expect(page).toHaveURL(/\/golfdom\/account\/sign-in$/);
+    // One reader slot per browser: signing in at Rival replaced Publisher's.
+    await page.goto('/publisher/account');
+    await expect(page).toHaveURL(/\/publisher\/account\/sign-in$/);
 });
 
 test('keeps a reader signed in across the sites of one org', async ({ page }) => {
-    await signIn(page, '/golfdom', GOLFDOM);
-    await expect(page).toHaveURL(/\/golfdom\/account$/);
+    await signIn(page, '/publisher', PUBLISHER);
+    await expect(page).toHaveURL(/\/publisher\/account$/);
 
-    await page.goto('/golfdom-fr/account');
-    await expect(page).toHaveURL(/\/golfdom-fr\/account$/);
-    await expect(page.getByText(`Signed in as ${GOLFDOM.email}.`, { exact: true })).toBeVisible();
+    await page.goto('/publisher-fr/account');
+    await expect(page).toHaveURL(/\/publisher-fr\/account$/);
+    await expect(page.getByText(`Signed in as ${PUBLISHER.email}.`, { exact: true })).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
 });
 
 test('puts the site\'s language on the document and the copy\'s on its words, at any depth', async ({ page }) => {
-    await page.goto('/golfdom-ar/account/sign-in');
+    await page.goto('/publisher-ar/account/sign-in');
 
     await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
@@ -156,7 +156,7 @@ test('puts the site\'s language on the document and the copy\'s on its words, at
     await axe(page);
 
     await page.goto('/news/fr/account/sign-in');
-    await expect(page).toHaveTitle('Sign in — Golfdom Nested');
+    await expect(page).toHaveTitle('Sign in — Publisher Nested');
     await expect(page.locator('html')).toHaveAttribute('lang', 'he');
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
 });
@@ -172,7 +172,7 @@ test('cannot drive a panel\'s component as a reader, even with a snapshot the pa
     await admin.locator('input[type="password"]').fill('password');
     await admin.locator('form').getByRole('button', { name: 'Sign in' }).click();
     await admin.waitForURL((url) => url.pathname.startsWith('/admin/') && ! url.pathname.endsWith('/login'), { timeout: 30_000 });
-    await admin.goto('/admin/golfdom/c/article');
+    await admin.goto('/admin/publisher/c/article');
     const sent = admin.waitForRequest((request) => request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/update'));
     await admin.locator('.fi-ta').getByPlaceholder('Search').fill('a');
     const request = await sent;
@@ -192,8 +192,8 @@ test('cannot drive a panel\'s component as a reader, even with a snapshot the pa
     // The same request from a browser where only a reader is signed in, carrying that session's own token.
     const readerContext = await browser.newContext();
     const page = await readerContext.newPage();
-    await signIn(page, '/golfdom', GOLFDOM);
-    await expect(page).toHaveURL(/\/golfdom\/account$/);
+    await signIn(page, '/publisher', PUBLISHER);
+    await expect(page).toHaveURL(/\/publisher\/account$/);
     const token = await page.locator('input[name="_token"]').first().inputValue();
 
     const replayed = await page.request.post(url, {
@@ -215,15 +215,15 @@ for (const delayed of [false, true]) {
             if (diagnostic.update_statuses.length < 16 && callsMethod(response, 'authenticate')) diagnostic.update_statuses.push(response.status());
         });
         try {
-            await signIn(page, '/golfdom', GOLFDOM);
-            await expect(page).toHaveURL(/\/golfdom\/account$/);
+            await signIn(page, '/publisher', PUBLISHER);
+            await expect(page).toHaveURL(/\/publisher\/account$/);
 
             if (delayed) await page.route('**/js/filament/forms/components/text-input/password-reveal.js*', async (route) => {
                 // Controlled network latency exposes a visible input whose binding has not initialized (#278).
                 await new Promise((resolve) => setTimeout(resolve, 250));
                 await route.continue();
             });
-            for (const panelPath of ['/admin', '/admin/golfdom', '/admin/golfdom/entitlements']) {
+            for (const panelPath of ['/admin', '/admin/publisher', '/admin/publisher/entitlements']) {
                 await page.goto(panelPath, { waitUntil: 'domcontentloaded' });
                 await expect(page).toHaveURL(/\/admin\/login$/);
                 diagnostic.panel_redirects.push(true);
@@ -234,8 +234,8 @@ for (const delayed of [false, true]) {
             await waitForAdminPassword(page);
             diagnostic.component_ready = true;
             diagnostic.stage = 'credentials';
-            await page.locator('input[type="email"]').fill(GOLFDOM.email);
-            await page.locator('input[type="password"]').fill(GOLFDOM.password);
+            await page.locator('input[type="email"]').fill(PUBLISHER.email);
+            await page.locator('input[type="password"]').fill(PUBLISHER.password);
 
             // A throttle can still return HTTP 200. Watch the toast from before submission.
             throttleObservation = staffThrottleToast(page).waitFor({ timeout: 8_000 })
@@ -249,8 +249,8 @@ for (const delayed of [false, true]) {
 
             // And the reader is still signed in where readers are.
             diagnostic.stage = 'reader-account';
-            await page.goto('/golfdom/account');
-            await expect(page.getByText(`Signed in as ${GOLFDOM.email}.`, { exact: true })).toBeVisible();
+            await page.goto('/publisher/account');
+            await expect(page.getByText(`Signed in as ${PUBLISHER.email}.`, { exact: true })).toBeVisible();
             diagnostic.reader_account_accessible = true;
             diagnostic.stage = 'complete';
         } finally {
@@ -258,7 +258,7 @@ for (const delayed of [false, true]) {
             // already-running observation to finish before retaining positive evidence.
             const throttleVisible = diagnostic.rejection_visible ? undefined : await throttleObservation;
             const pathname = new URL(page.url()).pathname;
-            diagnostic.page = pathname === '/admin/login' ? 'staff-login' : pathname === '/golfdom/account' ? 'reader-account' : 'other';
+            diagnostic.page = pathname === '/admin/login' ? 'staff-login' : pathname === '/publisher/account' ? 'reader-account' : 'other';
             await testInfo.attach('reader-staff-boundary', {
                 body: JSON.stringify({ ...diagnostic, throttle_visible: throttleVisible }),
                 contentType: 'application/json',

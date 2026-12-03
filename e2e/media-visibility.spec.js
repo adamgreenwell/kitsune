@@ -26,8 +26,8 @@ function tinker(code) {
     }).trim();
 }
 
-/** Golfdom's org and site in context, as a request to its admin would have them. */
-const IN_GOLFDOM = "$site = \\Kitsune\\Core\\Models\\Site::withoutScopeBecause('a browser-test fixture', fn ($q) => $q->where('slug', 'golfdom')->firstOrFail());"
+/** Publisher's org and site in context, as a request to its admin would have them. */
+const IN_PUBLISHER = "$site = \\Kitsune\\Core\\Models\\Site::withoutScopeBecause('a browser-test fixture', fn ($q) => $q->where('slug', 'publisher')->firstOrFail());"
     + ' app(\\Kitsune\\Core\\Tenancy\\Context::class)->setOrg(\\Kitsune\\Core\\Models\\Org::query()->findOrFail($site->org_id));'
     + ' app(\\Kitsune\\Core\\Tenancy\\Context::class)->setSite($site);';
 
@@ -43,7 +43,7 @@ const sha256 = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex'
 
 /** A JPEG stored as an upload stores it, private; shared with every site unless `siteOnly`. Its entry id. */
 function storedJpeg(title, expression = 'photo(true)', siteOnly = true) {
-    return Number(tinker(IN_GOLFDOM
+    return Number(tinker(IN_PUBLISHER
         + " $type = \\Kitsune\\Core\\Models\\EntryType::withoutScopeBecause('a browser-test fixture', fn ($q) => $q->where('handle', 'image')->whereNull('org_id')->firstOrFail());"
         + " $source = tempnam(sys_get_temp_dir(), 'kitsune-visibility-e2e-'); file_put_contents($source, base64_decode('" + locatedJpeg(expression).toString('base64') + "'));"
         + ` try { $entry = \\Kitsune\\Core\\Media\\MediaLibrary::store($source, 'probe.jpg', $type, 'private', '${title}', ${siteOnly ? 'true' : 'false'}); } finally { @unlink($source); }`
@@ -64,7 +64,7 @@ function removeFixtures() {
 
 /** Grant or revoke `entry.image.{action}` on the copy-editor's role, as `media-upload.spec.js` does. */
 function copyEditor(method, actions) {
-    tinker("app(\\Kitsune\\Core\\Tenancy\\Context::class)->setOrg(\\Kitsune\\Core\\Models\\Org::query()->findOrFail(DB::table('sites')->where('slug', 'golfdom')->value('org_id')));"
+    tinker("app(\\Kitsune\\Core\\Tenancy\\Context::class)->setOrg(\\Kitsune\\Core\\Models\\Org::query()->findOrFail(DB::table('sites')->where('slug', 'publisher')->value('org_id')));"
         + " $role = \\Kitsune\\Core\\Models\\Role::query()->where('handle', 'copy-editor')->firstOrFail();"
         + ` foreach (${JSON.stringify(actions.map((action) => `entry.image.${action}`))} as $p) { if (${method === 'grant' ? '! ' : ''}$role->permissions()->where('permission', $p)->exists()) { $role->${method}($p); } }`);
 }
@@ -85,7 +85,7 @@ const PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8
 
 /** A PNG stored as an upload stores it, this site's own; its entry id. */
 function storedPng(title, visibility) {
-    return Number(tinker(IN_GOLFDOM
+    return Number(tinker(IN_PUBLISHER
         + " $type = \\Kitsune\\Core\\Models\\EntryType::withoutScopeBecause('a browser-test fixture', fn ($q) => $q->where('handle', 'image')->whereNull('org_id')->firstOrFail());"
         + " $source = tempnam(sys_get_temp_dir(), 'kitsune-visibility-e2e-'); file_put_contents($source, base64_decode('" + PNG_BASE64 + "'));"
         + ` try { $entry = \\Kitsune\\Core\\Media\\MediaLibrary::store($source, 'probe.png', $type, '${visibility}', '${title}', true); } finally { @unlink($source); }`
@@ -93,7 +93,7 @@ function storedPng(title, visibility) {
 }
 
 /**
- * The image list, searched down to these words and showing `count` cards — never the page's select-all: golfdom holds
+ * The image list, searched down to these words and showing `count` cards — never the page's select-all: publisher holds
  * other specs' files.
  *
  * ⚠️ AND SETTLED BEFORE ANYTHING IS SELECTED: a search clears the selection when its debounced update lands, so a card
@@ -101,7 +101,7 @@ function storedPng(title, visibility) {
  * are waited on too: the list holds other files before the search, and these alone after it.
  */
 async function listed(page, words, count) {
-    await page.goto('/admin/golfdom/c/image');
+    await page.goto('/admin/publisher/c/image');
     const searched = page.waitForResponse((response) => response.url().includes('/livewire') && (response.request().postData() ?? '').includes(words));
     await page.locator('.fi-ta').getByPlaceholder('Search').fill(words);
     await searched;
@@ -146,18 +146,18 @@ test('hides the switch from a reader, and disables it without publish, naming th
 
     try {
         copyEditor('grant', ['view']);
-        await page.goto(`/admin/golfdom/c/image/${id}`);
+        await page.goto(`/admin/publisher/c/image/${id}`);
         await expect(page.locator('.fi-header')).toBeVisible();
         await expect(headerAction(page, 'Make public')).toHaveCount(0);
 
         copyEditor('grant', ['update']);
-        await page.goto(`/admin/golfdom/c/image/${id}`);
+        await page.goto(`/admin/publisher/c/image/${id}`);
         await expect(headerAction(page, 'Make public')).toBeDisabled();
         await headerAction(page, 'Make public').hover({ force: true });
         await expect(page.getByText(/entry\.image\.publish/)).toBeVisible();
 
         copyEditor('grant', ['publish']);
-        await page.goto(`/admin/golfdom/c/image/${id}`);
+        await page.goto(`/admin/publisher/c/image/${id}`);
         await expect(headerAction(page, 'Make public')).toBeEnabled();
     } finally {
         copyEditor('revoke', ['view', 'update', 'publish']);
@@ -178,7 +178,7 @@ test('makes a private JPEG public without its GPS data, private again, and publi
 
     expect((await page.request.get(`/storage/${before.path}`)).status()).not.toBe(200);
 
-    await page.goto(`/admin/golfdom/c/image/${id}`);
+    await page.goto(`/admin/publisher/c/image/${id}`);
     await headerAction(page, 'Make public').click();
     const dialog = modal(page, 'Make public');
     await expect(dialog).toContainText('A JPEG loses the GPS coordinates in its EXIF and XMP data as it is made public');
@@ -228,7 +228,7 @@ test('makes a private JPEG public without its GPS data, private again, and publi
 
     expect(row(id).visibility).toBe('private');
     expect((await page.request.get(`/storage/${published.path}`)).status()).not.toBe(200);
-    const opened = await page.request.get(`/admin/golfdom/media/${id}`);
+    const opened = await page.request.get(`/admin/publisher/media/${id}`);
     expect(opened.status()).toBe(200);
     expect(sha256(await opened.body())).toBe(published.checksum);
 
@@ -247,7 +247,7 @@ test('makes a private JPEG public without its GPS data, private again, and publi
 test('says a shared file becomes public for every site', async ({ page }) => {
     const id = storedJpeg(`${PROBE} shared`, 'photo(true)', false);
 
-    await page.goto(`/admin/golfdom/c/image/${id}`);
+    await page.goto(`/admin/publisher/c/image/${id}`);
     await headerAction(page, 'Make public').click();
 
     await expect(modal(page, 'Make public')).toContainText('This file is shared with every site in the organisation, so it becomes public for all of them.');
@@ -257,7 +257,7 @@ test('says a shared file becomes public for every site', async ({ page }) => {
 test('keeps a JPEG private whose GPS data cannot be removed, and says why', async ({ page }) => {
     const id = storedJpeg(`${PROBE} unremovable`, 'unremovable()');
 
-    await page.goto(`/admin/golfdom/c/image/${id}`);
+    await page.goto(`/admin/publisher/c/image/${id}`);
     await headerAction(page, 'Make public').click();
     const dialog = modal(page, 'Make public');
     await dialog.getByLabel('Make this file public').check();
@@ -352,7 +352,7 @@ test('makes the selected files private, says what that does, and clears the sele
     for (const [i, id] of ids.entries()) {
         expect(row(id).visibility).toBe('private');
         expect((await page.request.get(`/storage/${before[i].path}`)).status()).not.toBe(200);
-        const opened = await page.request.get(`/admin/golfdom/media/${id}`);
+        const opened = await page.request.get(`/admin/publisher/media/${id}`);
         expect(opened.status()).toBe(200);
         expect(sha256(await opened.body())).toBe(before[i].checksum);
     }
@@ -395,7 +395,7 @@ test('hides the selection switches from a reader, and disables them without publ
 /* Not offered while the list shows only the trash, as Delete selected is not. */
 test('does not offer the selection switches while the list shows only the trash', async ({ page }) => {
     const id = storedPng(`${PROBE} bulk trashed`, 'private');
-    tinker(IN_GOLFDOM + ` \\Kitsune\\Core\\Models\\Entry::query()->findOrFail(${id})->delete();`);
+    tinker(IN_PUBLISHER + ` \\Kitsune\\Core\\Models\\Entry::query()->findOrFail(${id})->delete();`);
 
     await listed(page, `${PROBE} bulk trashed`, 0);
     await showTrash(page, '0');
@@ -416,11 +416,11 @@ test('does not offer the selection switches while the list shows only the trash'
 test('keeps a restored JPEG changed outside Kitsune off the web, and publishes it stripped once made private and then public', async ({ page }) => {
     const photo = locatedJpeg('photo(true)');
     const id = storedJpeg(`${PROBE} restored`);
-    tinker(IN_GOLFDOM + ` \\Kitsune\\Core\\Media\\MediaVisibility::makePublic(\\Kitsune\\Core\\Models\\Entry::query()->findOrFail(${id}));`);
+    tinker(IN_PUBLISHER + ` \\Kitsune\\Core\\Media\\MediaVisibility::makePublic(\\Kitsune\\Core\\Models\\Entry::query()->findOrFail(${id}));`);
     const stripped = row(id);
     expect((await page.request.get(`/storage/${stripped.path}`)).status()).toBe(200);
 
-    tinker(IN_GOLFDOM + ` \\Kitsune\\Core\\Models\\Entry::query()->findOrFail(${id})->delete();`);
+    tinker(IN_PUBLISHER + ` \\Kitsune\\Core\\Models\\Entry::query()->findOrFail(${id})->delete();`);
     tinker(`\\Illuminate\\Support\\Facades\\Storage::disk(\\Kitsune\\Core\\Media\\MediaDisks::configured(config(), 'private'))->put('${stripped.path}', base64_decode('${photo.toString('base64')}'));`);
 
     await listed(page, `${PROBE} restored`, 0);
@@ -434,7 +434,7 @@ test('keeps a restored JPEG changed outside Kitsune off the web, and publishes i
     expect(row(id).visibility).toBe('public');
     expect(row(id).checksum).toBe(stripped.checksum);
 
-    await page.goto(`/admin/golfdom/c/image/${id}`);
+    await page.goto(`/admin/publisher/c/image/${id}`);
     await expect(page.getByText('If its file was changed outside Kitsune, making it private and then public publishes it, or says what stands in the way')).toBeVisible();
 
     await headerAction(page, 'Make private').click();

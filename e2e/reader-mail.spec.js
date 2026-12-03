@@ -20,8 +20,8 @@ const { mailMark, mailTo, mailSubject, mailLink, mailFacts } = require('./mail')
  */
 
 const SKELETON = path.join(__dirname, '..', 'skeleton');
-const GOLFDOM = READERS.golfdom;
-const GOLFDOM2 = READERS.golfdom2;
+const PUBLISHER = READERS.publisher;
+const PUBLISHER2 = READERS.publisher2;
 const CHOSEN = 'surf the left break at dawn';
 
 function artisan(...args) {
@@ -31,9 +31,9 @@ function artisan(...args) {
 /** Reader 2's password, as the seeder set it. */
 function resetReader2() {
     const printed = artisan('tinker', '--execute', [
-        "app(Kitsune\\Core\\Tenancy\\Context::class)->forget()->setOrg(Kitsune\\Core\\Models\\Org::query()->where('slug', 'golfdom-media')->firstOrFail());",
-        `$r = App\\Models\\Reader::findByEmail('${GOLFDOM2.email}');`,
-        `$r->forceFill(['password' => Illuminate\\Support\\Facades\\Hash::make('${GOLFDOM2.password}')])->save();`,
+        "app(Kitsune\\Core\\Tenancy\\Context::class)->forget()->setOrg(Kitsune\\Core\\Models\\Org::query()->where('slug', 'publisher-media')->firstOrFail());",
+        `$r = App\\Models\\Reader::findByEmail('${PUBLISHER2.email}');`,
+        `$r->forceFill(['password' => Illuminate\\Support\\Facades\\Hash::make('${PUBLISHER2.password}')])->save();`,
         "echo 'reset';",
     ].join(' '));
 
@@ -98,30 +98,30 @@ test.beforeEach(() => {
 test('signs up from the keyboard, end to end — and the link works no more', async ({ page }, testInfo) => {
     const email = fresh(testInfo, 'newcomer');
 
-    await page.goto('/golfdom/account/sign-in');
+    await page.goto('/publisher/account/sign-in');
     await page.getByRole('link', { name: 'Create an account', exact: true }).click();
-    await expect(page).toHaveURL(/\/golfdom\/account\/register$/);
-    await expect(page).toHaveTitle('Create an account — Golfdom');
+    await expect(page).toHaveURL(/\/publisher\/account\/register$/);
+    await expect(page).toHaveTitle('Create an account — Publisher');
 
     const mark = mailMark();
     await page.getByLabel('Email address', { exact: true }).focus();
     await page.keyboard.type(email);
     await page.keyboard.press('Enter');
 
-    await expect(page).toHaveURL(/\/golfdom\/account\/register$/);
-    await expect(page).toHaveTitle('Check your email — Golfdom');
+    await expect(page).toHaveURL(/\/publisher\/account\/register$/);
+    await expect(page).toHaveTitle('Check your email — Publisher');
 
     const mail = await mailTo(email, mark);
     const link = mailLink(mail);
 
-    expect(mailSubject(mail)).toBe('Finish creating your Golfdom account');
-    expect(link).toMatch(/^\/golfdom\/account\/register\/complete\?token=[A-Za-z0-9]{43}$/);
+    expect(mailSubject(mail)).toBe('Finish creating your Publisher account');
+    expect(link).toMatch(/^\/publisher\/account\/register\/complete\?token=[A-Za-z0-9]{43}$/);
 
     await page.goto(String(link));
 
     // The secret is out of the address bar, and so out of the history and any later Referer.
-    await expect(page).toHaveURL(/\/golfdom\/account\/register\/complete$/);
-    await expect(page).toHaveTitle('Choose your password — Golfdom');
+    await expect(page).toHaveURL(/\/publisher\/account\/register\/complete$/);
+    await expect(page).toHaveTitle('Choose your password — Publisher');
     await expect(page.getByLabel('Account', { exact: true })).toHaveValue(email);
     await expect(page.getByLabel('Account', { exact: true })).toHaveAttribute('readonly', '');
     await expect(page.locator('[data-password-feedback]')).toBeVisible();
@@ -133,101 +133,101 @@ test('signs up from the keyboard, end to end — and the link works no more', as
     await page.keyboard.type(CHOSEN);
     await page.keyboard.press('Enter');
 
-    await expect(page).toHaveURL(/\/golfdom\/account$/);
+    await expect(page).toHaveURL(/\/publisher\/account$/);
     await expect(page.getByRole('status')).toHaveText('Your account is ready.');
     await expect(page.getByText(`Signed in as ${email}.`, { exact: true })).toBeVisible();
 
     await page.getByRole('button', { name: 'Sign out', exact: true }).click();
-    await expect(page).toHaveURL(/\/golfdom\/account\/sign-in$/);
+    await expect(page).toHaveURL(/\/publisher\/account\/sign-in$/);
 
     const used = await page.goto(String(link));
     expect(used?.status()).toBe(410);
     await expect(page.getByText('This link doesn\'t work any more.', { exact: false })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Ask for a new link', exact: true })).toHaveAttribute('href', '/golfdom/account/register');
+    await expect(page.getByRole('link', { name: 'Ask for a new link', exact: true })).toHaveAttribute('href', '/publisher/account/register');
 
     // And the password chosen signs in.
-    await signIn(page, '/golfdom', { email, password: CHOSEN });
-    await expect(page).toHaveURL(/\/golfdom\/account$/);
+    await signIn(page, '/publisher', { email, password: CHOSEN });
+    await expect(page).toHaveURL(/\/publisher\/account$/);
 });
 
 test('answers an address that has an account with the same page, and mails it where to sign in instead', async ({ page }) => {
-    await page.goto('/golfdom/account/register');
-    const mail = await ask(page, GOLFDOM.email);
+    await page.goto('/publisher/account/register');
+    const mail = await ask(page, PUBLISHER.email);
     const origin = new URL(mailFacts().url).origin;
 
-    expect(mailSubject(mail)).toBe('You already have a Golfdom account');
-    expect(mail).toContain(`${origin}/golfdom/account/sign-in`);
-    expect(mail).toContain(`${origin}/golfdom/account/recover`);
+    expect(mailSubject(mail)).toBe('You already have a Publisher account');
+    expect(mail).toContain(`${origin}/publisher/account/sign-in`);
+    expect(mail).toContain(`${origin}/publisher/account/recover`);
     expect(mailLink(mail)).toBeNull();
 });
 
 test('recovers reader 2: a new password, and the browser signed in with the old one is signed out', async ({ page, browser }) => {
     const elsewhere = await browser.newContext();
     const other = await elsewhere.newPage();
-    await signIn(other, '/golfdom', GOLFDOM2);
-    await expect(other).toHaveURL(/\/golfdom\/account$/);
+    await signIn(other, '/publisher', PUBLISHER2);
+    await expect(other).toHaveURL(/\/publisher\/account$/);
 
-    await page.goto('/golfdom/account/sign-in');
+    await page.goto('/publisher/account/sign-in');
     await page.getByRole('link', { name: 'Forgotten your password?', exact: true }).click();
-    await expect(page).toHaveTitle('Forgotten your password? — Golfdom');
+    await expect(page).toHaveTitle('Forgotten your password? — Publisher');
 
-    const mail = await ask(page, GOLFDOM2.email);
-    expect(mailSubject(mail)).toBe('Choose a new password for Golfdom');
+    const mail = await ask(page, PUBLISHER2.email);
+    expect(mailSubject(mail)).toBe('Choose a new password for Publisher');
 
     await page.goto(String(mailLink(mail)));
-    await expect(page).toHaveURL(/\/golfdom\/account\/reset$/);
-    await expect(page).toHaveTitle('Choose a new password — Golfdom');
+    await expect(page).toHaveURL(/\/publisher\/account\/reset$/);
+    await expect(page).toHaveTitle('Choose a new password — Publisher');
     await page.getByLabel('New password', { exact: true }).fill(CHOSEN);
     await page.getByLabel('Type the same password again', { exact: true }).fill(CHOSEN);
     await page.getByRole('button', { name: 'Change my password', exact: true }).click();
 
-    await expect(page).toHaveURL(/\/golfdom\/account$/);
+    await expect(page).toHaveURL(/\/publisher\/account$/);
     await expect(page.getByRole('status')).toHaveText('Your password has been changed, and you\'ve been signed out everywhere else.');
 
     await other.reload();
-    await expect(other).toHaveURL(/\/golfdom\/account\/sign-in$/);
+    await expect(other).toHaveURL(/\/publisher\/account\/sign-in$/);
 
-    await signIn(other, '/golfdom', GOLFDOM2);
-    await expect(other).toHaveTitle('Error: Sign in — Golfdom');
-    await signIn(other, '/golfdom', { email: GOLFDOM2.email, password: CHOSEN });
-    await expect(other).toHaveURL(/\/golfdom\/account$/);
+    await signIn(other, '/publisher', PUBLISHER2);
+    await expect(other).toHaveTitle('Error: Sign in — Publisher');
+    await signIn(other, '/publisher', { email: PUBLISHER2.email, password: CHOSEN });
+    await expect(other).toHaveURL(/\/publisher\/account$/);
 
     await elsewhere.close();
 });
 
-test('opens Golfdom\'s link at Golfdom only — not at its French sibling, not at another org\'s site', async ({ page }) => {
-    await page.goto('/golfdom/account/recover');
-    const link = String(mailLink(await ask(page, GOLFDOM2.email)));
+test('opens Publisher\'s link at Publisher only — not at its French sibling, not at another org\'s site', async ({ page }) => {
+    await page.goto('/publisher/account/recover');
+    const link = String(mailLink(await ask(page, PUBLISHER2.email)));
 
-    for (const prefix of ['/golfdom-fr', '/rival']) {
-        const elsewhere = await page.goto(link.replace(/^\/golfdom/, prefix));
+    for (const prefix of ['/publisher-fr', '/rival']) {
+        const elsewhere = await page.goto(link.replace(/^\/publisher/, prefix));
         expect(elsewhere?.status(), prefix).toBe(410);
     }
 
     const own = await page.goto(link);
     expect(own?.status()).toBe(200);
-    await expect(page).toHaveTitle('Choose a new password — Golfdom');
+    await expect(page).toHaveTitle('Choose a new password — Publisher');
 });
 
 test('follows each site\'s mode: sign-up where accounts are open, recovery wherever a reader can sign in', async ({ page }) => {
-    expect((await page.goto('/golfdom-fr/account/register'))?.status()).toBe(404);
-    expect((await page.goto('/golfdom-fr/account/recover'))?.status()).toBe(200);
+    expect((await page.goto('/publisher-fr/account/register'))?.status()).toBe(404);
+    expect((await page.goto('/publisher-fr/account/recover'))?.status()).toBe(200);
 
-    await page.goto('/golfdom-fr/account/sign-in');
-    await expect(page.getByRole('link', { name: 'Forgotten your password?', exact: true })).toHaveAttribute('href', '/golfdom-fr/account/recover');
+    await page.goto('/publisher-fr/account/sign-in');
+    await expect(page.getByRole('link', { name: 'Forgotten your password?', exact: true })).toHaveAttribute('href', '/publisher-fr/account/recover');
     await expect(page.getByRole('link', { name: 'Create an account', exact: true })).toHaveCount(0);
 
-    await page.goto('/golfdom/account/sign-in');
-    await expect(page.getByRole('link', { name: 'Create an account', exact: true })).toHaveAttribute('href', '/golfdom/account/register');
+    await page.goto('/publisher/account/sign-in');
+    await expect(page.getByRole('link', { name: 'Create an account', exact: true })).toHaveAttribute('href', '/publisher/account/register');
 });
 
 test('answers an address with no account with the same page, and mails it a note with no link', async ({ page }, testInfo) => {
     const email = fresh(testInfo, 'nobody');
 
-    await page.goto('/golfdom/account/recover');
+    await page.goto('/publisher/account/recover');
     const mail = await ask(page, email);
 
-    expect(mailSubject(mail)).toBe('No Golfdom account uses this address');
+    expect(mailSubject(mail)).toBe('No Publisher account uses this address');
     expect(mailLink(mail)).toBeNull();
 });
 
@@ -235,16 +235,16 @@ test('passes axe on every new page in both colour schemes, and reflows at 320 px
     // A long address with no hyphen, which a browser cannot break at `@` or `.` on its own (review).
     const long = `alexandrakonstantinopoulou${Date.now()}r${testInfo.retry}@universityofcambridgealumni.kitsune.test`;
 
-    await page.goto('/golfdom/account/register');
+    await page.goto('/publisher/account/register');
     const link = String(mailLink(await ask(page, long)));
 
     const pages = [
-        ['the sign-up page', async () => page.goto('/golfdom/account/register')],
+        ['the sign-up page', async () => page.goto('/publisher/account/register')],
         ['a refused address', async () => {
-            await page.goto('/golfdom/account/recover');
+            await page.goto('/publisher/account/recover');
             await page.getByLabel('Email address', { exact: true }).fill('not-an-address');
             await page.getByRole('button', { name: 'Send me a link', exact: true }).click();
-            await expect(page).toHaveTitle('Error: Forgotten your password? — Golfdom');
+            await expect(page).toHaveTitle('Error: Forgotten your password? — Publisher');
         }],
         ['the password page', async () => {
             await page.goto(link);
@@ -254,13 +254,13 @@ test('passes axe on every new page in both colour schemes, and reflows at 320 px
             await expect(page.locator('#password-strength')).toContainText('weak pattern');
         }],
         ['a refused password', async () => {
-            await page.goto('/golfdom/account/register/complete');
+            await page.goto('/publisher/account/register/complete');
             await page.getByLabel('New password', { exact: true }).fill(CHOSEN);
             await page.getByLabel('Type the same password again', { exact: true }).fill(`${CHOSEN}!`);
             await page.getByRole('button', { name: 'Create my account', exact: true }).click();
-            await expect(page).toHaveTitle('Error: Choose your password — Golfdom');
+            await expect(page).toHaveTitle('Error: Choose your password — Publisher');
         }],
-        ['a link that does not work', async () => page.goto('/golfdom/account/reset')],
+        ['a link that does not work', async () => page.goto('/publisher/account/reset')],
     ];
 
     for (const scheme of ['light', 'dark']) {
@@ -283,7 +283,7 @@ test('passes axe on every new page in both colour schemes, and reflows at 320 px
 
 test('keeps strength feedback local, textual and quiet, without changing keyboard or pasted values', async ({ page }, testInfo) => {
     const email = fresh(testInfo, 'strength');
-    await page.goto('/golfdom/account/register');
+    await page.goto('/publisher/account/register');
     await page.goto(String(mailLink(await ask(page, email))));
     const password = page.getByLabel('New password', { exact: true });
     const visual = page.locator('#password-strength');
@@ -339,8 +339,8 @@ test('keeps strength feedback local, textual and quiet, without changing keyboar
 });
 
 test('accepts a generated password change event on reset and still leaves refusal to the server', async ({ page }) => {
-    await page.goto('/golfdom/account/recover');
-    await page.goto(String(mailLink(await ask(page, GOLFDOM2.email))));
+    await page.goto('/publisher/account/recover');
+    await page.goto(String(mailLink(await ask(page, PUBLISHER2.email))));
     const password = page.getByLabel('New password', { exact: true });
     const generated = 'L8v#pZ4^sW2!nJ6@qT9%rB3&';
     await password.evaluate((input, value) => {
@@ -351,7 +351,7 @@ test('accepts a generated password change event on reset and still leaves refusa
     await expect(password).toHaveValue(generated);
     await page.getByLabel('Type the same password again', { exact: true }).fill('different');
     await page.getByRole('button', { name: 'Change my password', exact: true }).click();
-    await expect(page).toHaveTitle('Error: Choose a new password — Golfdom');
+    await expect(page).toHaveTitle('Error: Choose a new password — Publisher');
     await expect(page.locator('.summary a')).toHaveText('The two passwords don\'t match.');
     await expect(page.locator('#password_confirmation-error')).toContainText('The two passwords don\'t match.');
     await expect(password).toHaveValue('');
@@ -366,7 +366,7 @@ test('creates and resets passwords with scripts disabled, retaining all server c
         for (const purpose of ['register', 'recover']) {
             // The two mail flows share an address cooldown. Start recovery with a fresh fixture budget.
             if (purpose === 'recover') artisan('cache:clear');
-            await page.goto(`/golfdom/account/${purpose}`);
+            await page.goto(`/publisher/account/${purpose}`);
             await page.goto(String(mailLink(await ask(page, email))));
             await expect(page.locator('[data-password-feedback]')).toBeHidden();
             await expect(page.locator('#password-hint')).toContainText('At least 15 characters');
@@ -376,7 +376,7 @@ test('creates and resets passwords with scripts disabled, retaining all server c
                 await page.getByLabel('Type the same password again', { exact: true }).fill(value);
                 await page.getByRole('button', { name: purpose === 'register' ? 'Create my account' : 'Change my password', exact: true }).click();
                 if (value === 'short') await expect(page).toHaveTitle(/^Error:/);
-                else await expect(page).toHaveURL(/\/golfdom\/account$/);
+                else await expect(page).toHaveURL(/\/publisher\/account$/);
             }
             await page.getByRole('button', { name: 'Sign out', exact: true }).click();
         }

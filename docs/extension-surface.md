@@ -27,13 +27,15 @@ uses host-defined keys and the host’s access checks.
 
 - `menu($handle)` provides authored links with labels, paths, and children.
 - `related($handle)` supplies eligible published links in configured order.
-- `field($handle)` supplies an allowlisted inline value, its type, and cardinality.
-  Use normal Blade escaping for that value.
+- `field($handle)` supplies an allowlisted inline field as `type`, `multiple`,
+  and `value`, or returns `null` when unavailable. `multiple` is a boolean.
+  A multi-select field supplies a list of option keys. Use Blade escaping for
+  the displayed values.
 - `richText($handle)` supplies sanitized rich text for a selected field. Authorized
   public image delivery remains through the existing Site media path.
 
 Qualify old templates and contract 1, each with its own published probe. Use the real
-Mactacular theme and a second consumer. Cover sibling Sites, another Org, RTL, menu
+personal-site demo theme and a second consumer. Cover sibling Sites, another Org, RTL, menu
 and related link shapes, explicit field selection, and long-lived contexts.
 [Blade theme operator guide](blade-themes.md)
 
@@ -70,7 +72,8 @@ The skeleton and first-party modules also call implementation classes directly.
 The copied reader model implements `AnchorsReaderErasure` and uses
 `ReaderColumnClass` alongside `ReaderAccount`. Review these dependencies as part
 of the host upgrade, including the host-owned erasure anchor. Record direct
-internal usages and migrate the ones that need an independent extension path. The Mactacular importer is the first case for the narrow draft
+internal usages and migrate the ones that need an independent extension path. The personal-site
+demo importer is the first case for the narrow draft
 field and write services. Keep packaged baseline consumers when retiring the old
 first-party calls.
 
@@ -89,10 +92,11 @@ their owning class using each property's read visibility, including properties
 declared by private constructors. It preserves
 `@internal` and labels the remaining declarations unclassified. Review inherited
 and dynamic behavior, named routes, service bindings, setting and environment
-keys, and operator commands against the actual host and package workflows. The
-survey on the current audit base found 557 named PHP declarations, 30 command
-signatures, 14 configuration paths, and 181 direct Core import occurrences of
-symbols marked internal. These counts describe the survey input.
+keys, and operator commands against the actual host and package workflows.
+The source survey of [main at `6d14c7e6`](https://github.com/adamgreenwell/kitsune/commit/6d14c7e6681d9318a06c7415bd1f30e641cf5dcb)
+found 564 named PHP declarations, 30 command signatures, and 14 configuration
+paths. Of 545 direct Core import occurrences, 181 referred to symbols marked
+internal.
 
 The operator contract covers documented commands such as `kitsune:site`,
 `kitsune:theme`, `kitsune:blueprint`, and `kitsune:module`. Keep the CLI signatures

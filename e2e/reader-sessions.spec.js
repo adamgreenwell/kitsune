@@ -20,8 +20,8 @@ const { mailMark, mailTo, mailLink } = require('./mail');
  */
 
 const SKELETON = path.join(__dirname, '..', 'skeleton');
-const GOLFDOM = READERS.golfdom;
-const GOLFDOM2 = READERS.golfdom2;
+const PUBLISHER = READERS.publisher;
+const PUBLISHER2 = READERS.publisher2;
 
 function artisan(...args) {
     return execFileSync('php', ['artisan', ...args], { cwd: SKELETON, encoding: 'utf8' }).trim();
@@ -41,11 +41,11 @@ async function csrfToken(page) {
 }
 
 async function readerSignsIn(page) {
-    await page.goto('/golfdom/account/sign-in');
-    await page.getByLabel('Email address', { exact: true }).fill(GOLFDOM.email);
-    await page.getByLabel('Password', { exact: true }).fill(GOLFDOM.password);
+    await page.goto('/publisher/account/sign-in');
+    await page.getByLabel('Email address', { exact: true }).fill(PUBLISHER.email);
+    await page.getByLabel('Password', { exact: true }).fill(PUBLISHER.password);
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-    await expect(page).toHaveURL(/\/golfdom\/account$/);
+    await expect(page).toHaveURL(/\/publisher\/account$/);
 }
 
 test.describe.configure({ mode: 'serial' });
@@ -62,17 +62,17 @@ test('keeps the owner signed in while a reader signs in and out in the same brow
 
     // The staff session survived the reader's sign-in.
     await admin.reload();
-    await expect(admin).toHaveURL(/\/admin\/golfdom$/);
+    await expect(admin).toHaveURL(/\/admin\/publisher$/);
     await expect(admin.getByRole('heading', { level: 1 })).toBeVisible();
 
     // The token the admin tab now holds, then the reader signs out.
-    await admin.goto('/admin/golfdom/c/article');
+    await admin.goto('/admin/publisher/c/article');
     const token = await csrfToken(admin);
     await reader.getByRole('button', { name: 'Sign out', exact: true }).click();
     await expect(reader.getByRole('status')).toHaveText('You\'ve signed out.');
 
     // The same token is still the session's: a form posted with it is checked, not refused as forged.
-    const posted = await admin.request.post('/golfdom/account/sign-in', { form: { _token: token, email: 'nobody@kitsune.test', password: 'not-the-password-at-all' }, maxRedirects: 0 });
+    const posted = await admin.request.post('/publisher/account/sign-in', { form: { _token: token, email: 'nobody@kitsune.test', password: 'not-the-password-at-all' }, maxRedirects: 0 });
     expect(posted.status()).toBe(422);
 
     // And the admin tab carries on.
@@ -89,12 +89,12 @@ test('rotates the token at a reader\'s sign-in, which a browser\'s same-origin r
     const reader = await context.newPage();
 
     await ownerSignsIn(admin);
-    await admin.goto('/admin/golfdom/c/article');
+    await admin.goto('/admin/publisher/c/article');
     const before = await csrfToken(admin);
     await readerSignsIn(reader);
 
     // Checked by the token alone, as a client that sends no Fetch Metadata is: the old token is refused.
-    const stale = await admin.request.post('/golfdom/account/sign-out', { form: { _token: before }, maxRedirects: 0 });
+    const stale = await admin.request.post('/publisher/account/sign-out', { form: { _token: before }, maxRedirects: 0 });
     expect(stale.status()).toBe(419);
 
     // A browser marks its own request same-origin, and Laravel's check lets that through before it compares tokens,
@@ -114,15 +114,15 @@ test('signs the reader out with the owner when Filament logs out — a named res
     await readerSignsIn(page);
 
     // Filament's own logout route, posted as its user menu posts it: with the page's token.
-    await page.goto('/admin/golfdom');
+    await page.goto('/admin/publisher');
     const out = await page.request.post('/admin/logout', { form: { _token: await csrfToken(page) }, maxRedirects: 0 });
     expect(out.status()).toBe(302);
 
-    await page.goto('/admin/golfdom');
+    await page.goto('/admin/publisher');
     await expect(page).toHaveURL(/\/admin\/login$/);
 
-    await page.goto('/golfdom/account');
-    await expect(page).toHaveURL(/\/golfdom\/account\/sign-in$/);
+    await page.goto('/publisher/account');
+    await expect(page).toHaveURL(/\/publisher\/account\/sign-in$/);
 
     await context.close();
 });
@@ -133,22 +133,22 @@ test('keeps the owner working after a reader chooses a new password in the same 
     const reader = await context.newPage();
 
     await ownerSignsIn(admin);
-    await admin.goto('/admin/golfdom/c/article');
+    await admin.goto('/admin/publisher/c/article');
 
     // Reader 2's recovery, in the owner's browser: a reset signs its reader in, which rotates the session as sign-in does.
     const mark = mailMark();
-    await reader.goto('/golfdom/account/recover');
-    await reader.getByLabel('Email address', { exact: true }).fill(GOLFDOM2.email);
+    await reader.goto('/publisher/account/recover');
+    await reader.getByLabel('Email address', { exact: true }).fill(PUBLISHER2.email);
     await reader.getByRole('button', { name: 'Send me a link', exact: true }).click();
-    await reader.goto(String(mailLink(await mailTo(GOLFDOM2.email, mark))));
-    await reader.getByLabel('New password', { exact: true }).fill(GOLFDOM2.password);
-    await reader.getByLabel('Type the same password again', { exact: true }).fill(GOLFDOM2.password);
+    await reader.goto(String(mailLink(await mailTo(PUBLISHER2.email, mark))));
+    await reader.getByLabel('New password', { exact: true }).fill(PUBLISHER2.password);
+    await reader.getByLabel('Type the same password again', { exact: true }).fill(PUBLISHER2.password);
     await reader.getByRole('button', { name: 'Change my password', exact: true }).click();
-    await expect(reader).toHaveURL(/\/golfdom\/account$/);
+    await expect(reader).toHaveURL(/\/publisher\/account$/);
 
     // The staff session survived it, and after one reload the admin carries on.
     await admin.reload();
-    await expect(admin).toHaveURL(/\/admin\/golfdom\/c\/article$/);
+    await expect(admin).toHaveURL(/\/admin\/publisher\/c\/article$/);
     const update = admin.waitForResponse((response) => new URL(response.url()).pathname.endsWith('/update'));
     await admin.locator('.fi-ta').getByPlaceholder('Search').fill('a');
     expect((await update).status()).toBe(200);

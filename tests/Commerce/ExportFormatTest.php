@@ -17,7 +17,7 @@ use Kitsune\Commerce\Exports\ExportRefused;
 function exportFormatRecord(array $data = []): array
 {
     return ['schema' => 'kitsune.commerce.export', 'version' => 1, 'type' => 'line', 'org' => 'publisher',
-        'site' => 'golfdom', 'order_reference' => str_repeat('a', 32), 'customer_reference' => 'customer-1',
+        'site' => 'publisher', 'order_reference' => str_repeat('a', 32), 'customer_reference' => 'customer-1',
         'reference' => 'line-1', 'parent_reference' => null, 'data' => $data];
 }
 

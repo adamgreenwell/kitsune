@@ -60,7 +60,7 @@ async function updateResponseFor(page, url) {
 
 test.describe('an explicitly localized admin URL survives a Livewire update', () => {
     test('the update renders in the requested locale, not the stored one', async ({ page }) => {
-        const body = await updateResponseFor(page, '/admin/golfdom/c/article?locale=ar');
+        const body = await updateResponseFor(page, '/admin/publisher/c/article?locale=ar');
 
         expect(body).toContain(CHROME.ar);
         // And not both, which would mean a half-translated render rather than a locale.
@@ -74,7 +74,7 @@ test.describe('an explicitly localized admin URL survives a Livewire update', ()
          * so the same interaction must come back in English — otherwise the first test
          * would pass against an admin that is simply always Arabic.
          */
-        const body = await updateResponseFor(page, '/admin/golfdom/c/article');
+        const body = await updateResponseFor(page, '/admin/publisher/c/article');
 
         expect(body).toContain(CHROME.en);
         expect(body).not.toContain(CHROME.ar);

@@ -62,6 +62,9 @@ try {
             @if ($blurb = $kitsune->field('blurb'))
                 <p data-field="{{ $blurb['type'] }}" data-multiple="{{ $blurb['multiple'] ? 'yes' : 'no' }}">{{ $blurb['value'] }}</p>
             @endif
+            @if ($topics = $kitsune->field('topics'))
+                <p data-field="{{ $topics['type'] }}" data-multiple="{{ $topics['multiple'] ? 'yes' : 'no' }}">{{ implode(' / ', $topics['value']) }}</p>
+            @endif
             @if ($body = $kitsune->richText('body'))
                 <section>{{ $body }}</section>
             @endif
@@ -193,7 +196,7 @@ function seedThemeProbe(Context $context, SiteMenus $menus): array
     $cases = [];
 
     foreach ([
-        ['org' => $news, 'name' => 'English', 'title' => null, 'locale' => 'en', 'address' => 'https://news.worker.test', 'home' => '/', 'direction' => 'ltr', 'fields' => ['blurb', 'body', 'links']],
+        ['org' => $news, 'name' => 'English', 'title' => null, 'locale' => 'en', 'address' => 'https://news.worker.test', 'home' => '/', 'direction' => 'ltr', 'fields' => ['blurb', 'body', 'links', 'topics']],
         ['org' => $news, 'name' => 'العربية', 'title' => null, 'locale' => 'ar', 'address' => 'https://news.worker.test/ar', 'home' => '/ar', 'direction' => 'rtl', 'fields' => ['blurb']],
         ['org' => $library, 'name' => 'Library', 'title' => 'Library story', 'locale' => 'en', 'address' => 'https://library.worker.test', 'home' => '/', 'direction' => 'ltr', 'fields' => ['body']],
     ] as $fixture) {
@@ -206,20 +209,22 @@ function seedThemeProbe(Context $context, SiteMenus $menus): array
         $context->setSite($site);
         $type = EntryType::firstOrCreate(['handle' => 'article'], ['name' => 'Article', 'plural_name' => 'Articles']);
         $storages = [];
-        foreach (['blurb' => 'text', 'body' => 'rich_text', 'links' => 'relation'] as $handle => $kind) {
+        foreach (['blurb' => 'text', 'body' => 'rich_text', 'links' => 'relation', 'topics' => 'multi_select'] as $handle => $kind) {
             $storage = FieldStorage::firstOrCreate(['handle' => $handle], [
                 'type' => $kind, 'cardinality' => $kind === 'relation' ? -1 : 1, 'pii_class' => 'none',
+                'settings' => $kind === 'multi_select' ? ['options' => ['guide' => 'Guide', 'lab' => 'Lab']] : [],
             ]);
             $type->fields()->firstOrCreate(['field_storage_id' => $storage->id], ['label' => $handle]);
             $storages[$handle] = $storage;
         }
         $source = Entry::create([
             'entry_type_id' => $type->id, 'title' => $fixture['title'], 'slug' => 'story', 'status' => 'published',
-            'values' => ['blurb' => "{$name} <text>", 'body' => "<p><strong>{$name} body</strong></p>"],
+            'values' => ['blurb' => "{$name} <text>", 'body' => "<p><strong>{$name} body</strong></p>", 'topics' => ['guide', 'lab']],
         ]);
         $older = Entry::create(['entry_type_id' => $type->id, 'title' => null, 'slug' => 'earlier', 'status' => 'published']);
         $newer = Entry::create(['entry_type_id' => $type->id, 'title' => "{$name} related", 'slug' => 'later', 'status' => 'published']);
-        $source->syncFieldRelations($storages['links'], [$newer->id, $older->id]);
+        $unpublished = Entry::create(['entry_type_id' => $type->id, 'title' => 'Unpublished reference', 'slug' => 'draft-reference', 'status' => 'draft']);
+        $source->syncFieldRelations($storages['links'], [$newer->id, $unpublished->id, $older->id]);
         $menus->save($site, 'main', 'Main', [
             [
                 'target' => 'home', 'label' => "Home {$name}",
@@ -261,9 +266,13 @@ function verifyThemeProbeView(array $case, string $body, bool $entry): void
     $shows = static fn (string $handle): bool => in_array($handle, $case['fields'], true);
     requireThemeProbeCondition(str_contains($body, '<p data-field="text" data-multiple="no">'.$name.' &lt;text&gt;</p>') === $shows('blurb'),
         "Wrong inline field selection for {$name}.");
+    requireThemeProbeCondition(str_contains($body, '<p data-field="multi_select" data-multiple="yes">guide / lab</p>') === $shows('topics'),
+        "Wrong list field selection or representation for {$name}.");
     requireThemeProbeCondition(str_contains($body, "<strong>{$name} body</strong>") === $shows('body'), "Wrong rich text selection for {$name}.");
     $first = strpos($body, '<a href="'.$path.'/article/later">'.$name.' related</a>');
     $second = strpos($body, '<a href="'.$path.'/article/earlier">Untitled link</a>');
     requireThemeProbeCondition($shows('links') ? $first !== false && $second !== false && $first < $second : $first === false && $second === false,
         "Wrong related links for {$name}.");
+    requireThemeProbeCondition(! str_contains($body, 'draft-reference') && ! str_contains($body, 'Unpublished reference'),
+        "An unpublished relation appeared for {$name}.");
 }

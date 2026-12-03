@@ -18,7 +18,7 @@ use Kitsune\Core\Tests\Fixtures\ReaderFixture;
 // ADR-041, canonical prefix amendment: claims and emitted addresses are canonical; old spellings remain aliases.
 beforeEach(function (): void {
     $this->world = ReaderFixture::world();
-    $this->mixed = ReaderFixture::site($this->world['golfdom'], 'mixed-prefix', 'Mixed prefix', '/NeWs/Fr');
+    $this->mixed = ReaderFixture::site($this->world['publisher'], 'mixed-prefix', 'Mixed prefix', '/NeWs/Fr');
     ReaderFixture::mode($this->mixed, 'sign-in');
 });
 
@@ -79,7 +79,7 @@ it('keeps root reader paths exact while a prefixed site cannot claim them', func
 });
 
 it('returns a real mixed-case guest sign-in to its canonical downloads page without retaining the query', function (): void {
-    ReaderFixture::reader($this->world['golfdom'], 'prefix-reader@kitsune.test');
+    ReaderFixture::reader($this->world['publisher'], 'prefix-reader@kitsune.test');
 
     $this->readerGet('/NeWs/Fr/account/downloads?ignored=value')->assertRedirect('/news/fr/account/sign-in');
 
@@ -92,7 +92,7 @@ it('returns a real mixed-case guest sign-in to its canonical downloads page with
 });
 
 it('preserves nested and sibling sites while refusing a rival orgs case-folded exact and overlapping claims', function (): void {
-    $nested = ReaderFixture::site($this->world['golfdom'], 'nested-prefix', 'Nested', '/NEWS/FR/Child');
+    $nested = ReaderFixture::site($this->world['publisher'], 'nested-prefix', 'Nested', '/NEWS/FR/Child');
     $sibling = ReaderFixture::site($this->world['rival'], 'sibling-prefix', 'Sibling', '/news/fringe');
     $before = DB::table('sites')->count();
 

@@ -58,7 +58,7 @@ it('refreshes real cached routes across enable and disable on fresh applications
     expect($enabled['enabled'])->toBeTrue()->and($enabled['cache_file'])->toBeFalse()->and($enabled['cache_memo'])->toBeFalse();
     $fresh = moduleCachedBoot($temporary, 'read');
     expect($fresh['currency_route'])->toEndWith('/storefront/currency')
-        ->and($fresh['currency_url'])->toEndWith('/admin/golfdom/storefront/currency')->and($fresh['dashboard_route'])->not->toBeNull();
+        ->and($fresh['currency_url'])->toEndWith('/admin/publisher/storefront/currency')->and($fresh['dashboard_route'])->not->toBeNull();
 
     $cached = moduleCachedBoot($temporary, 'cache');
     expect($cached['cache_command'])->toBe(0)->and($cached['cache_file'])->toBeTrue()
@@ -97,7 +97,7 @@ it('rebuilds enabled module routes after the admission table migration instead o
         ->and($rebuilt['currency_route'])->toEndWith('/storefront/currency');
     $fresh = moduleCachedBoot($temporary, 'read');
     expect($fresh['provider_registered'])->toBeTrue()
-        ->and($fresh['currency_url'])->toEndWith('/admin/golfdom/storefront/currency');
+        ->and($fresh['currency_url'])->toEndWith('/admin/publisher/storefront/currency');
 });
 
 it('refuses to build final caches when module admission cannot read the migrated schema', function (string $mode): void {

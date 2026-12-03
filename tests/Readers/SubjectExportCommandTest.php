@@ -38,14 +38,14 @@ function subjectExportRun(array $options, string $json): array
 
 it('exports attributed records, reader choices and grants with explicit scope and coverage', function (): void {
     $world = ReaderFixture::world();
-    $org = $world['golfdom'];
-    $site = $world['sites']['golfdom'];
+    $org = $world['publisher'];
+    $site = $world['sites']['publisher'];
     ReaderFixture::mode($org, 'sign-in');
     $site->settings = ['reader_consent_profiling' => ['notice_version' => 'v1', 'retention_days' => 30]];
     $site->save();
     $reader = ReaderFixture::reader($org, 'reader@kitsune.test');
     ReaderFixture::signIn($reader);
-    $this->readerPost('/golfdom/account/privacy', ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => 'v1'])->assertStatus(303);
+    $this->readerPost('/publisher/account/privacy', ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => 'v1'])->assertStatus(303);
     app('session.store')->flush();
     ReaderFixture::forget();
     EntitlementFixture::plant($site, (string) $reader->getKey(), 'course.privacy');
@@ -70,7 +70,7 @@ it('exports attributed records, reader choices and grants with explicit scope an
     $matched->update(['values' => ['email' => 'different@example.test', 'notes' => 'other person']]);
     $storage['notes']->update(['pii_class' => 'none']);
     $storage['internal']->update(['pii_class' => 'personal']);
-    app(Context::class)->setSite($world['sites']['golfdom-fr']);
+    app(Context::class)->setSite($world['sites']['publisher-fr']);
     Entry::create([
         'entry_type_id' => $type->id, 'title' => 'Same identifier at another Site',
         'values' => ['email' => 'historical@example.test', 'notes' => 'another site'],
@@ -78,7 +78,7 @@ it('exports attributed records, reader choices and grants with explicit scope an
     ReaderFixture::forget();
 
     [$exit, $json] = subjectExportRun([
-        '--org' => 'golfdom', '--site' => ['golfdom'], '--type' => (string) $type->id, '--storage' => (string) $storage['email']->id,
+        '--org' => 'publisher', '--site' => ['publisher'], '--type' => (string) $type->id, '--storage' => (string) $storage['email']->id,
     ], json_encode(['identifier' => 'historical@example.test', 'reader' => $reader->getKey()], JSON_THROW_ON_ERROR));
 
     expect($exit)->toBe(0, $json);
@@ -86,7 +86,7 @@ it('exports attributed records, reader choices and grants with explicit scope an
     expect($report['content'])->toHaveCount(1)
         ->and($report['content'][0]['kind'])->toBe('revision')
         ->and($report['content'][0]['data'])->toBe(['email' => 'historical@example.test', 'notes' => 'historical match'])
-        ->and(array_keys($report['content_coverage']))->toBe(['golfdom'])
+        ->and(array_keys($report['content_coverage']))->toBe(['publisher'])
         ->and($report['reader']['scope'])->toBe('org')
         ->and($report['reader']['host_coverage'])->toMatchArray(['status' => 'declared', 'scope' => 'reader_table'])
         ->and($report['reader']['account'])->not->toHaveKeys(['has_password', 'password', 'remember_token'])
@@ -97,10 +97,10 @@ it('exports attributed records, reader choices and grants with explicit scope an
 
 it('refuses a reader session before handling subject input', function (): void {
     $world = ReaderFixture::world();
-    $reader = ReaderFixture::reader($world['golfdom'], 'reader@kitsune.test');
+    $reader = ReaderFixture::reader($world['publisher'], 'reader@kitsune.test');
     ReaderFixture::signIn($reader);
 
-    [$exit, $output] = subjectExportRun(['--org' => 'golfdom'], 'malformed private input');
+    [$exit, $output] = subjectExportRun(['--org' => 'publisher'], 'malformed private input');
     expect($exit)->toBe(1)
         ->and($output)->toContain('reader')
         ->and($output)->not->toContain('malformed private input', 'JSON object');
@@ -108,10 +108,10 @@ it('refuses a reader session before handling subject input', function (): void {
 
 it('returns verified local reader data with an unavailable module reported explicitly', function (): void {
     $world = ReaderFixture::world();
-    $reader = ReaderFixture::reader($world['golfdom'], 'reader@kitsune.test');
+    $reader = ReaderFixture::reader($world['publisher'], 'reader@kitsune.test');
     Module::create(['handle' => 'missing/private-store', 'version' => '1.0.0', 'is_enabled' => false, 'installed_at' => now()]);
 
-    [$exit, $json] = subjectExportRun(['--org' => 'golfdom'], json_encode(['reader' => $reader->getKey()], JSON_THROW_ON_ERROR));
+    [$exit, $json] = subjectExportRun(['--org' => 'publisher'], json_encode(['reader' => $reader->getKey()], JSON_THROW_ON_ERROR));
     expect($exit)->toBe(0, $json);
     $report = json_decode($json, false, flags: JSON_THROW_ON_ERROR);
     expect($report->content_coverage)->toBeInstanceOf(stdClass::class)

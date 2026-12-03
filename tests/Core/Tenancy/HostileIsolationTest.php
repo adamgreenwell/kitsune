@@ -31,15 +31,15 @@ use Kitsune\Core\Tests\Fixtures\SiteThing;
 
 beforeEach(function (): void {
     // Two orgs. Org A has two sites in one group; Org B has one.
-    $this->orgA = Org::create(['name' => 'Golfdom Media', 'slug' => 'golfdom-media']);
+    $this->orgA = Org::create(['name' => 'Publisher Media', 'slug' => 'publisher-media']);
     $this->orgB = Org::create(['name' => 'Rival Publishing', 'slug' => 'rival']);
 
     $context = app(Context::class);
 
     $context->setOrg($this->orgA);
-    $groupA = SiteGroup::create(['org_id' => $this->orgA->id, 'handle' => 'golfdom', 'name' => 'Golfdom']);
-    $this->siteA1 = Site::create(['org_id' => $this->orgA->id, 'site_group_id' => $groupA->id, 'handle' => 'golfdom-en', 'slug' => 'golfdom-en', 'name' => 'Golfdom', 'locale' => 'en']);
-    $this->siteA2 = Site::create(['org_id' => $this->orgA->id, 'site_group_id' => $groupA->id, 'handle' => 'golfdom-fr', 'slug' => 'golfdom-fr', 'name' => 'Golfdom FR', 'locale' => 'fr']);
+    $groupA = SiteGroup::create(['org_id' => $this->orgA->id, 'handle' => 'publisher', 'name' => 'Publisher']);
+    $this->siteA1 = Site::create(['org_id' => $this->orgA->id, 'site_group_id' => $groupA->id, 'handle' => 'publisher-en', 'slug' => 'publisher-en', 'name' => 'Publisher', 'locale' => 'en']);
+    $this->siteA2 = Site::create(['org_id' => $this->orgA->id, 'site_group_id' => $groupA->id, 'handle' => 'publisher-fr', 'slug' => 'publisher-fr', 'name' => 'Publisher FR', 'locale' => 'fr']);
 
     $context->setOrg($this->orgB);
     $this->siteB1 = Site::create(['org_id' => $this->orgB->id, 'handle' => 'rival', 'slug' => 'rival', 'name' => 'Rival', 'locale' => 'en']);
@@ -507,8 +507,8 @@ describe('site route keys', function (): void {
 
         $duplicate = Site::create([
             'org_id' => $this->orgB->id,
-            'handle' => 'golfdom-en',
-            'slug' => 'rival-golfdom-en',
+            'handle' => 'publisher-en',
+            'slug' => 'rival-publisher-en',
             'name' => 'Rival',
         ]);
 
