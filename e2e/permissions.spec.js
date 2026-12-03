@@ -20,7 +20,7 @@ const { selectValue } = require('./select-control');
  * One block signs in as `viewer@kitsune.test` instead, who holds `view` alone — the user a restore must refuse.
  */
 
-const SITE = 'golfdom';
+const SITE = 'publisher';
 
 /** Open the edit form of the first row whose status cell reads `status`. */
 async function openForEditing(page, status) {
@@ -504,7 +504,7 @@ test.describe('the trash', () => {
 
     test.beforeEach(() => {
         remove();
-        tinker("$site = \\Kitsune\\Core\\Models\\Site::withoutScopeBecause('a browser-test fixture', fn ($q) => $q->where('slug', 'golfdom')->firstOrFail());"
+        tinker("$site = \\Kitsune\\Core\\Models\\Site::withoutScopeBecause('a browser-test fixture', fn ($q) => $q->where('slug', 'publisher')->firstOrFail());"
             + ' app(\\Kitsune\\Core\\Tenancy\\Context::class)->setOrg(\\Kitsune\\Core\\Models\\Org::query()->findOrFail($site->org_id));'
             + ' app(\\Kitsune\\Core\\Tenancy\\Context::class)->setSite($site);'
             + " $type = \\Kitsune\\Core\\Models\\EntryType::withoutScopeBecause('a browser-test fixture', fn ($q) => $q->where('handle', 'article')->where('org_id', $site->org_id)->firstOrFail());"

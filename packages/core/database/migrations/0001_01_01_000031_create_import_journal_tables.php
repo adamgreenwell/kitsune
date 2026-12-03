@@ -100,6 +100,8 @@ return new class extends Migration
             $table->boolean('staging_purged')->default(false);
             $table->unique(['site_id', 'import_execution_id', 'source_type', 'source_id_hash'], $this->constraint('import_media_execution_asset_unique'));
             $table->index(['site_id', 'import_source_id', 'source_type', 'source_id_hash'], $this->constraint('import_media_source'));
+            // Operator prune checks storage paths across the installation. Replay receipts can share a path.
+            $table->index('managed_path', $this->constraint('import_media_managed_path'));
             $table->unique(['site_id', 'path'], $this->constraint('import_media_path_unique'));
             $table->foreign(['site_id', 'org_id', 'import_source_id', 'import_execution_id'], $this->constraint('import_media_execution_fk'))
                 ->references(['site_id', 'org_id', 'import_source_id', 'id'])->on('import_executions')->cascadeOnDelete();

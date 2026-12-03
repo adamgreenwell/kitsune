@@ -60,9 +60,12 @@ final class InlineMediaPresentation
                 $image->removeAttribute('data-kitsune-media');
                 $image->setAttribute('src', $urls[$id]);
             } else {
-                $caption = $image->parentNode instanceof DOMElement && $image->parentNode->tagName === 'figure'
-                    ? '' : $image->getAttribute('alt');
-                $image->replaceWith($body->ownerDocument->createTextNode($caption));
+                $parent = $image->parentNode;
+                $caption = $parent instanceof DOMElement && $parent->tagName === 'figure'
+                    ? trim($parent->getElementsByTagName('figcaption')->item(0)->textContent ?? '')
+                    : '';
+                $fallback = $caption === '' ? $image->getAttribute('alt') : '';
+                $image->replaceWith($body->ownerDocument->createTextNode($fallback));
             }
         }
 

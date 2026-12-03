@@ -520,6 +520,15 @@ it('keeps private media out of public content routes and rendered relations', fu
     $source->syncFieldRelations($storage, []);
     $this->context->forget();
     $this->get('/news/article/story')->assertOk()->assertSee('Look Detail here.')->assertDontSee('<img', false);
+
+    $this->context->setSite($this->en);
+    $reference = '<img data-kitsune-media="'.$media->id.'"';
+    $figures = '<figure>'.$reference.' alt="Figure fallback"></figure>'
+        .'<figure>'.$reference.' alt="Covered by caption"><figcaption>Visible caption</figcaption></figure>';
+    $source->update(['values' => ['body' => $figures]]);
+    $this->context->forget();
+    $this->get('/news/article/story')->assertOk()->assertSee('Figure fallback')->assertSee('Visible caption')
+        ->assertDontSee('Covered by caption')->assertDontSee('<img', false);
 })->with(['legacy' => false, 'contract 1' => true]);
 
 it('redirects multiple former addresses to the current entry in one hop', function (): void {

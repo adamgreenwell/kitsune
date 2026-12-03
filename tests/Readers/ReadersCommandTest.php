@@ -41,7 +41,7 @@ use Symfony\Component\Process\Process;
 
 beforeEach(function (): void {
     $this->world = ReaderFixture::world();
-    $this->reader = ReaderFixture::reader($this->world['golfdom'], 'subscriber@kitsune.test');
+    $this->reader = ReaderFixture::reader($this->world['publisher'], 'subscriber@kitsune.test');
 });
 
 afterEach(function (): void {
@@ -124,17 +124,17 @@ it('fails when a guard is declared that accounts cannot use', function (array $c
 ]);
 
 it('lists each site\'s mode and where it comes from', function (): void {
-    ReaderFixture::mode($this->world['golfdom'], 'open');
-    ReaderFixture::mode($this->world['sites']['golfdom-fr'], 'sign-in');
-    ReaderFixture::site($this->world['golfdom'], 'admin-only', 'Admin only', null);
+    ReaderFixture::mode($this->world['publisher'], 'open');
+    ReaderFixture::mode($this->world['sites']['publisher-fr'], 'sign-in');
+    ReaderFixture::site($this->world['publisher'], 'admin-only', 'Admin only', null);
 
-    [$status, $output] = readersRun(['action' => 'status', '--org' => 'golfdom']);
+    [$status, $output] = readersRun(['action' => 'status', '--org' => 'publisher']);
 
     expect($status)->toBe(0)
         ->and(array_slice(explode("\n", $output), 4))->toBe([
             'Site [admin-only]: open (inherited from the organisation); addresses hidden from owners (platform default) — it has no public address yet, so no reader page can be reached; kitsune:site address gives it one.',
-            'Site [golfdom]: open (inherited from the organisation); addresses hidden from owners (platform default).',
-            'Site [golfdom-fr]: sign-in (set on this site); addresses hidden from owners (platform default).',
+            'Site [publisher]: open (inherited from the organisation); addresses hidden from owners (platform default).',
+            'Site [publisher-fr]: sign-in (set on this site); addresses hidden from owners (platform default).',
         ]);
 
     expect(readersRun(['action' => 'status', '--org' => 'rival'])[1])->toContain('Site [rival]: off (platform default); addresses hidden from owners (platform default).');
@@ -145,28 +145,28 @@ it('lists each site\'s mode and where it comes from', function (): void {
 it('switches an organisation\'s accounts on, audited as any settings change is', function (): void {
     $audited = DB::table('audit_log')->where('action', SettingsWriter::SET)->count();
 
-    expect(readersRun(['action' => 'mode', 'value' => 'open', '--org' => 'golfdom']))->toBe([0, 'Reader accounts on [golfdom]: open.'])
-        ->and($this->world['golfdom']->fresh()->settings)->toBe(['reader_accounts' => 'open'])
+    expect(readersRun(['action' => 'mode', 'value' => 'open', '--org' => 'publisher']))->toBe([0, 'Reader accounts on [publisher]: open.'])
+        ->and($this->world['publisher']->fresh()->settings)->toBe(['reader_accounts' => 'open'])
         ->and(DB::table('audit_log')->where('action', SettingsWriter::SET)->count())->toBe($audited + 1);
 });
 
 it('sets a site\'s mode, and reverts it to inherit', function (): void {
-    expect(readersRun(['action' => 'mode', 'value' => 'sign-in', '--org' => 'golfdom', '--site' => 'golfdom-fr']))
-        ->toBe([0, 'Reader accounts on [golfdom-fr]: sign-in.'])
-        ->and($this->world['sites']['golfdom-fr']->fresh()->settings)->toBe(['reader_accounts' => 'sign-in']);
+    expect(readersRun(['action' => 'mode', 'value' => 'sign-in', '--org' => 'publisher', '--site' => 'publisher-fr']))
+        ->toBe([0, 'Reader accounts on [publisher-fr]: sign-in.'])
+        ->and($this->world['sites']['publisher-fr']->fresh()->settings)->toBe(['reader_accounts' => 'sign-in']);
 
-    expect(readersRun(['action' => 'mode', 'value' => 'inherit', '--org' => 'golfdom', '--site' => 'golfdom-fr']))
-        ->toBe([0, 'Reader accounts on [golfdom-fr]: inherit.'])
-        ->and($this->world['sites']['golfdom-fr']->fresh()->settings)->toBeNull();
+    expect(readersRun(['action' => 'mode', 'value' => 'inherit', '--org' => 'publisher', '--site' => 'publisher-fr']))
+        ->toBe([0, 'Reader accounts on [publisher-fr]: inherit.'])
+        ->and($this->world['sites']['publisher-fr']->fresh()->settings)->toBeNull();
 });
 
 it('refuses a mode it does not have, and a site the org does not have', function (): void {
-    expect(readersRun(['action' => 'mode', 'value' => 'on', '--org' => 'golfdom']))
+    expect(readersRun(['action' => 'mode', 'value' => 'on', '--org' => 'publisher']))
         ->toBe([1, 'Refusing: a site\'s reader accounts are off, sign-in or open — or inherit, to use the level above. Nothing was written.'])
-        ->and(readersRun(['action' => 'mode', '--org' => 'golfdom']))
+        ->and(readersRun(['action' => 'mode', '--org' => 'publisher']))
         ->toBe([1, 'Refusing: a site\'s reader accounts are off, sign-in or open — or inherit, to use the level above. Nothing was written.'])
-        ->and(readersRun(['action' => 'mode', 'value' => 'open', '--org' => 'golfdom', '--site' => 'rival']))
-        ->toBe([1, 'Refusing: [golfdom] has no site with the handle [rival]. Nothing was written.'])
+        ->and(readersRun(['action' => 'mode', 'value' => 'open', '--org' => 'publisher', '--site' => 'rival']))
+        ->toBe([1, 'Refusing: [publisher] has no site with the handle [rival]. Nothing was written.'])
         ->and($this->world['sites']['rival']->fresh()->settings)->toBeNull();
 });
 
@@ -203,32 +203,32 @@ it('needs an organisation to set addresses, and names one it cannot find', funct
 });
 
 it('shows an organisation\'s readers\' addresses to its owners and hides them again, audited as any settings change is', function (): void {
-    $golfdom = $this->world['golfdom'];
-    ReaderFixture::mode($golfdom, 'open');
-    $target = [(string) $golfdom->getKey(), $golfdom->getMorphClass(), (string) $golfdom->getKey()];
+    $publisher = $this->world['publisher'];
+    ReaderFixture::mode($publisher, 'open');
+    $target = [(string) $publisher->getKey(), $publisher->getMorphClass(), (string) $publisher->getKey()];
 
-    expect(readersRun(['action' => 'addresses', 'value' => 'shown', '--org' => 'golfdom']))->toBe([0, 'Readers\' addresses on [golfdom]: shown.'])
+    expect(readersRun(['action' => 'addresses', 'value' => 'shown', '--org' => 'publisher']))->toBe([0, 'Readers\' addresses on [publisher]: shown.'])
         // Beside the mode, which it leaves as it was.
-        ->and(readersStored('orgs', $golfdom->getKey()))->toBe(['reader_accounts' => 'open', 'reader_addresses' => 'shown'])
+        ->and(readersStored('orgs', $publisher->getKey()))->toBe(['reader_accounts' => 'open', 'reader_addresses' => 'shown'])
         ->and(readersSettingsAudit())->toBe([[SettingsWriter::SET, ...$target]])
-        ->and(app(ReaderAccounts::class)->addresses($this->world['sites']['golfdom']))->toBeTrue()
-        ->and(app(ReaderAccounts::class)->addresses($this->world['sites']['golfdom-fr']))->toBeTrue();
+        ->and(app(ReaderAccounts::class)->addresses($this->world['sites']['publisher']))->toBeTrue()
+        ->and(app(ReaderAccounts::class)->addresses($this->world['sites']['publisher-fr']))->toBeTrue();
 
-    // ⚠️ The other org, from its side: nothing of golfdom's choice reaches it.
+    // ⚠️ The other org, from its side: nothing of publisher's choice reaches it.
     expect(readersStored('orgs', $this->world['rival']->getKey()))->toBeNull()
         ->and(app(ReaderAccounts::class)->addresses($this->world['sites']['rival']))->toBeFalse()
         ->and(app(ReaderAccounts::class)->addresses($this->world['sites']['shop']))->toBeFalse();
 
-    expect(readersRun(['action' => 'addresses', 'value' => 'hidden', '--org' => 'golfdom']))->toBe([0, 'Readers\' addresses on [golfdom]: hidden.'])
-        ->and(readersStored('orgs', $golfdom->getKey()))->toBe(['reader_accounts' => 'open', 'reader_addresses' => 'hidden'])
-        ->and(app(ReaderAccounts::class)->addresses($this->world['sites']['golfdom']))->toBeFalse();
+    expect(readersRun(['action' => 'addresses', 'value' => 'hidden', '--org' => 'publisher']))->toBe([0, 'Readers\' addresses on [publisher]: hidden.'])
+        ->and(readersStored('orgs', $publisher->getKey()))->toBe(['reader_accounts' => 'open', 'reader_addresses' => 'hidden'])
+        ->and(app(ReaderAccounts::class)->addresses($this->world['sites']['publisher']))->toBeFalse();
 
-    expect(readersRun(['action' => 'addresses', 'value' => 'inherit', '--org' => 'golfdom']))->toBe([0, 'Readers\' addresses on [golfdom]: inherit.'])
-        ->and(readersStored('orgs', $golfdom->getKey()))->toBe(['reader_accounts' => 'open'])
+    expect(readersRun(['action' => 'addresses', 'value' => 'inherit', '--org' => 'publisher']))->toBe([0, 'Readers\' addresses on [publisher]: inherit.'])
+        ->and(readersStored('orgs', $publisher->getKey()))->toBe(['reader_accounts' => 'open'])
         ->and(readersSettingsAudit())->toBe([[SettingsWriter::SET, ...$target], [SettingsWriter::SET, ...$target], [SettingsWriter::REVERTED, ...$target]]);
 
     // A revert of a key nothing holds changes nothing, so nothing is recorded.
-    expect(readersRun(['action' => 'addresses', 'value' => 'inherit', '--org' => 'golfdom']))->toBe([0, 'Readers\' addresses on [golfdom]: inherit.'])
+    expect(readersRun(['action' => 'addresses', 'value' => 'inherit', '--org' => 'publisher']))->toBe([0, 'Readers\' addresses on [publisher]: inherit.'])
         ->and(readersSettingsAudit())->toHaveCount(3);
 });
 
@@ -253,10 +253,10 @@ function readersValueRefused(): array
 }
 
 it('refuses a site before it looks for the organisation, and writes nothing — a handle the org has, one only another org has, or one none has', function (string $org, string $handle, string $value): void {
-    $fr = $this->world['sites']['golfdom-fr'];
+    $fr = $this->world['sites']['publisher-fr'];
     // A site holding a setting of its own, which the refusal leaves as it was.
     ReaderFixture::mode($fr, 'sign-in');
-    readersRun(['action' => 'addresses', 'value' => 'shown', '--org' => 'golfdom']);
+    readersRun(['action' => 'addresses', 'value' => 'shown', '--org' => 'publisher']);
     $audited = readersSettingsAudit();
 
     expect(readersRun(['action' => 'addresses', 'value' => $value, '--org' => $org, '--site' => $handle]))->toBe(readersSiteRefused())
@@ -264,29 +264,29 @@ it('refuses a site before it looks for the organisation, and writes nothing — 
         ->and(readersRun(['action' => 'addresses', 'value' => $value, '--org' => 'nowhere', '--site' => $handle]))->toBe(readersSiteRefused())
         ->and(readersSettingsAudit())->toBe($audited)
         ->and(readersStored('sites', $fr->getKey()))->toBe(['reader_accounts' => 'sign-in'])
-        ->and(readersStored('sites', $this->world['sites']['golfdom']->getKey()))->toBeNull()
+        ->and(readersStored('sites', $this->world['sites']['publisher']->getKey()))->toBeNull()
         ->and(readersStored('sites', $this->world['sites']['rival']->getKey()))->toBeNull()
         ->and(readersStored('sites', $this->world['sites']['shop']->getKey()))->toBeNull()
-        ->and(readersStored('orgs', $this->world['golfdom']->getKey()))->toBe(['reader_addresses' => 'shown'])
+        ->and(readersStored('orgs', $this->world['publisher']->getKey()))->toBe(['reader_addresses' => 'shown'])
         ->and(readersStored('orgs', $this->world['rival']->getKey()))->toBeNull()
         // Every site still reads its own organisation's choice.
         ->and(app(ReaderAccounts::class)->addresses($fr))->toBeTrue()
-        ->and(app(ReaderAccounts::class)->addresses($this->world['sites']['golfdom']))->toBeTrue()
+        ->and(app(ReaderAccounts::class)->addresses($this->world['sites']['publisher']))->toBeTrue()
         ->and(app(ReaderAccounts::class)->addresses($this->world['sites']['shop']))->toBeFalse();
 })->with([
-    'a site of the org' => ['golfdom', 'golfdom-fr'],
-    // ⚠️ From the other side: rival naming golfdom's site.
-    'another org\'s site' => ['rival', 'golfdom-fr'],
-    'a handle only another org has' => ['golfdom', 'shop'],
-    'a handle no site has' => ['golfdom', 'nowhere'],
+    'a site of the org' => ['publisher', 'publisher-fr'],
+    // ⚠️ From the other side: rival naming publisher's site.
+    'another org\'s site' => ['rival', 'publisher-fr'],
+    'a handle only another org has' => ['publisher', 'shop'],
+    'a handle no site has' => ['publisher', 'nowhere'],
 ])->with(['shown', 'hidden', 'inherit']);
 
 it('refuses a value it does not have before anything else it would refuse, and writes nothing', function (?string $value): void {
     $parameters = $value === null ? ['action' => 'addresses'] : ['action' => 'addresses', 'value' => $value];
 
-    expect(readersRun([...$parameters, '--org' => 'golfdom']))->toBe(readersValueRefused())
+    expect(readersRun([...$parameters, '--org' => 'publisher']))->toBe(readersValueRefused())
         // Before a site is refused, and before the organisation is looked for.
-        ->and(readersRun([...$parameters, '--org' => 'golfdom', '--site' => 'golfdom-fr']))->toBe(readersValueRefused())
+        ->and(readersRun([...$parameters, '--org' => 'publisher', '--site' => 'publisher-fr']))->toBe(readersValueRefused())
         ->and(readersRun([...$parameters, '--org' => 'nowhere']))->toBe(readersValueRefused())
         ->and(DB::table('orgs')->whereNotNull('settings')->count())->toBe(0)
         ->and(DB::table('sites')->whereNotNull('settings')->count())->toBe(0)
@@ -307,36 +307,36 @@ it('refuses a value it does not have before anything else it would refuse, and w
 it('keeps the two switches apart: a mode is not an address setting, nor the reverse, and only a mode is set on a site', function (): void {
     $mode = 'Refusing: a site\'s reader accounts are off, sign-in or open — or inherit, to use the level above. Nothing was written.';
 
-    expect(readersRun(['action' => 'addresses', 'value' => 'sign-in', '--org' => 'golfdom']))->toBe(readersValueRefused())
-        ->and(readersRun(['action' => 'mode', 'value' => 'shown', '--org' => 'golfdom']))->toBe([1, $mode])
-        ->and(readersRun(['action' => 'mode', 'value' => 'hidden', '--org' => 'golfdom', '--site' => 'golfdom-fr']))->toBe([1, $mode])
+    expect(readersRun(['action' => 'addresses', 'value' => 'sign-in', '--org' => 'publisher']))->toBe(readersValueRefused())
+        ->and(readersRun(['action' => 'mode', 'value' => 'shown', '--org' => 'publisher']))->toBe([1, $mode])
+        ->and(readersRun(['action' => 'mode', 'value' => 'hidden', '--org' => 'publisher', '--site' => 'publisher-fr']))->toBe([1, $mode])
         ->and(readersSettingsAudit())->toBe([]);
 
     // The same site, each switch its own way: a mode is set on it, and an address setting is refused there.
-    expect(readersRun(['action' => 'mode', 'value' => 'open', '--org' => 'golfdom', '--site' => 'golfdom-fr']))->toBe([0, 'Reader accounts on [golfdom-fr]: open.'])
-        ->and(readersRun(['action' => 'addresses', 'value' => 'shown', '--org' => 'golfdom', '--site' => 'golfdom-fr']))->toBe(readersSiteRefused())
-        ->and(readersStored('sites', $this->world['sites']['golfdom-fr']->getKey()))->toBe(['reader_accounts' => 'open'])
-        ->and(readersStored('orgs', $this->world['golfdom']->getKey()))->toBeNull()
+    expect(readersRun(['action' => 'mode', 'value' => 'open', '--org' => 'publisher', '--site' => 'publisher-fr']))->toBe([0, 'Reader accounts on [publisher-fr]: open.'])
+        ->and(readersRun(['action' => 'addresses', 'value' => 'shown', '--org' => 'publisher', '--site' => 'publisher-fr']))->toBe(readersSiteRefused())
+        ->and(readersStored('sites', $this->world['sites']['publisher-fr']->getKey()))->toBe(['reader_accounts' => 'open'])
+        ->and(readersStored('orgs', $this->world['publisher']->getKey()))->toBeNull()
         ->and(readersSettingsAudit())->toHaveCount(1);
 });
 
 it('says on each site\'s line whether owners see addresses and where that comes from — and never an address', function (): void {
     $rivalReader = ReaderFixture::reader($this->world['rival'], 'rival-subscriber@kitsune.test');
-    EntitlementFixture::plant($this->world['sites']['golfdom'], (string) $this->reader->getKey(), 'course.advanced-php');
+    EntitlementFixture::plant($this->world['sites']['publisher'], (string) $this->reader->getKey(), 'course.advanced-php');
     EntitlementFixture::plant($this->world['sites']['rival'], (string) $rivalReader->getKey(), 'course.advanced-php');
     // A site's own mode, beside its organisation's addresses.
-    ReaderFixture::mode($this->world['sites']['golfdom-fr'], 'sign-in');
-    readersRun(['action' => 'addresses', 'value' => 'shown', '--org' => 'golfdom']);
+    ReaderFixture::mode($this->world['sites']['publisher-fr'], 'sign-in');
+    readersRun(['action' => 'addresses', 'value' => 'shown', '--org' => 'publisher']);
 
-    [$status, $output] = readersRun(['action' => 'status', '--org' => 'golfdom']);
+    [$status, $output] = readersRun(['action' => 'status', '--org' => 'publisher']);
 
     expect($status)->toBe(0)
         ->and(array_slice(explode("\n", $output), 4))->toBe([
-            'Site [golfdom]: off (platform default); addresses shown to owners (inherited from the organisation).',
-            'Site [golfdom-fr]: sign-in (set on this site); addresses shown to owners (inherited from the organisation).',
+            'Site [publisher]: off (platform default); addresses shown to owners (inherited from the organisation).',
+            'Site [publisher-fr]: sign-in (set on this site); addresses shown to owners (inherited from the organisation).',
         ]);
 
-    // ⚠️ The other org, from its side: golfdom's choice is not on its lines.
+    // ⚠️ The other org, from its side: publisher's choice is not on its lines.
     [$status, $rival] = readersRun(['action' => 'status', '--org' => 'rival']);
 
     expect($status)->toBe(0)
@@ -345,30 +345,30 @@ it('says on each site\'s line whether owners see addresses and where that comes 
             'Site [shop]: off (platform default); addresses hidden from owners (platform default).',
         ]);
 
-    readersRun(['action' => 'addresses', 'value' => 'hidden', '--org' => 'golfdom']);
-    $outputs = [$output, $rival, $hidden = readersRun(['action' => 'status', '--org' => 'golfdom'])[1]];
+    readersRun(['action' => 'addresses', 'value' => 'hidden', '--org' => 'publisher']);
+    $outputs = [$output, $rival, $hidden = readersRun(['action' => 'status', '--org' => 'publisher'])[1]];
 
     expect(array_slice(explode("\n", $hidden), 4))->toBe([
-        'Site [golfdom]: off (platform default); addresses hidden from owners (inherited from the organisation).',
-        'Site [golfdom-fr]: sign-in (set on this site); addresses hidden from owners (inherited from the organisation).',
+        'Site [publisher]: off (platform default); addresses hidden from owners (inherited from the organisation).',
+        'Site [publisher-fr]: sign-in (set on this site); addresses hidden from owners (inherited from the organisation).',
     ]);
 
-    readersRun(['action' => 'addresses', 'value' => 'inherit', '--org' => 'golfdom']);
-    $outputs[] = $inherited = readersRun(['action' => 'status', '--org' => 'golfdom'])[1];
+    readersRun(['action' => 'addresses', 'value' => 'inherit', '--org' => 'publisher']);
+    $outputs[] = $inherited = readersRun(['action' => 'status', '--org' => 'publisher'])[1];
 
     expect(array_slice(explode("\n", $inherited), 4))->toBe([
-        'Site [golfdom]: off (platform default); addresses hidden from owners (platform default).',
-        'Site [golfdom-fr]: sign-in (set on this site); addresses hidden from owners (platform default).',
+        'Site [publisher]: off (platform default); addresses hidden from owners (platform default).',
+        'Site [publisher-fr]: sign-in (set on this site); addresses hidden from owners (platform default).',
     ]);
 
     // A platform default of shown, said as one.
     config(['kitsune.settings.reader_addresses' => 'shown']);
     app()->forgetScopedInstances();
-    $outputs[] = $default = readersRun(['action' => 'status', '--org' => 'golfdom'])[1];
+    $outputs[] = $default = readersRun(['action' => 'status', '--org' => 'publisher'])[1];
 
     expect(array_slice(explode("\n", $default), 4))->toBe([
-        'Site [golfdom]: off (platform default); addresses shown to owners (platform default).',
-        'Site [golfdom-fr]: sign-in (set on this site); addresses shown to owners (platform default).',
+        'Site [publisher]: off (platform default); addresses shown to owners (platform default).',
+        'Site [publisher-fr]: sign-in (set on this site); addresses shown to owners (platform default).',
     ]);
 
     // Readers with grants on these sites, and not one address, nor any part of one, on any line.
@@ -379,14 +379,14 @@ it('says on each site\'s line whether owners see addresses and where that comes 
 });
 
 it('says hidden on the status line for any address setting a site holds — a value only a write below Eloquent could leave', function (string $stored): void {
-    readersRun(['action' => 'addresses', 'value' => 'shown', '--org' => 'golfdom']);
+    readersRun(['action' => 'addresses', 'value' => 'shown', '--org' => 'publisher']);
     // Below Eloquent, as only a hand-written query could: `SettingsGuard` refuses it on every save, whatever its value.
-    DB::table('sites')->where('id', $this->world['sites']['golfdom-fr']->getKey())->update(['settings' => json_encode(['reader_addresses' => $stored])]);
+    DB::table('sites')->where('id', $this->world['sites']['publisher-fr']->getKey())->update(['settings' => json_encode(['reader_addresses' => $stored])]);
 
-    expect(array_slice(explode("\n", readersRun(['action' => 'status', '--org' => 'golfdom'])[1]), 4))->toBe([
-        'Site [golfdom]: off (platform default); addresses shown to owners (inherited from the organisation).',
+    expect(array_slice(explode("\n", readersRun(['action' => 'status', '--org' => 'publisher'])[1]), 4))->toBe([
+        'Site [publisher]: off (platform default); addresses shown to owners (inherited from the organisation).',
         // Not "set on this site": the site chose nothing, since the setting is the organisation's (review).
-        'Site [golfdom-fr]: off (platform default); addresses hidden from owners (a value stored below the organisation is ignored — the setting is the organisation\'s).',
+        'Site [publisher-fr]: off (platform default); addresses hidden from owners (a value stored below the organisation is ignored — the setting is the organisation\'s).',
     ]);
 })->with([
     'a word nothing stores' => ['SHOWN'],
@@ -396,27 +396,27 @@ it('says hidden on the status line for any address setting a site holds — a va
 ]);
 
 it('says addresses cannot be shown on each site\'s line where this installation\'s reader accounts cannot name readers, even with the org set to shown', function (array $config, int $exit): void {
-    readersRun(['action' => 'addresses', 'value' => 'shown', '--org' => 'golfdom']);
+    readersRun(['action' => 'addresses', 'value' => 'shown', '--org' => 'publisher']);
 
     // ⚠️ The control: the skeleton's reader can be named, so what follows is the accounts' doing, not the organisation's.
-    expect(array_slice(explode("\n", readersRun(['action' => 'status', '--org' => 'golfdom'])[1]), 4))->toBe([
-        'Site [golfdom]: off (platform default); addresses shown to owners (inherited from the organisation).',
-        'Site [golfdom-fr]: off (platform default); addresses shown to owners (inherited from the organisation).',
+    expect(array_slice(explode("\n", readersRun(['action' => 'status', '--org' => 'publisher'])[1]), 4))->toBe([
+        'Site [publisher]: off (platform default); addresses shown to owners (inherited from the organisation).',
+        'Site [publisher-fr]: off (platform default); addresses shown to owners (inherited from the organisation).',
     ]);
 
     config($config);
     // A new process, as a deploy that changed its configuration would run: no guard built yet.
     ReaderFixture::forget();
 
-    [$status, $output] = readersRun(['action' => 'status', '--org' => 'golfdom']);
+    [$status, $output] = readersRun(['action' => 'status', '--org' => 'publisher']);
 
     expect($status)->toBe($exit)
         ->and(array_slice(explode("\n", $output), 4))->toBe([
-            'Site [golfdom]: off (platform default); addresses cannot be shown to owners (this installation\'s reader accounts cannot name readers).',
-            'Site [golfdom-fr]: off (platform default); addresses cannot be shown to owners (this installation\'s reader accounts cannot name readers).',
+            'Site [publisher]: off (platform default); addresses cannot be shown to owners (this installation\'s reader accounts cannot name readers).',
+            'Site [publisher-fr]: off (platform default); addresses cannot be shown to owners (this installation\'s reader accounts cannot name readers).',
         ])
         // The organisation's choice stands, for when they can be named.
-        ->and(readersStored('orgs', $this->world['golfdom']->getKey()))->toBe(['reader_addresses' => 'shown']);
+        ->and(readersStored('orgs', $this->world['publisher']->getKey()))->toBe(['reader_addresses' => 'shown']);
 })->with([
     'a reader model identified by another column than its key' => [['auth.providers.readers.model' => KeyNotIdentifierReader::class], 0],
     'a token guard over the skeleton\'s reader' => [['auth.guards.readers.driver' => 'token'], 1],
@@ -429,27 +429,27 @@ it('says, when it writes the address setting, that it has no effect yet where re
     ReaderFixture::forget();
 
     foreach (['shown', 'hidden', 'inherit'] as $value) {
-        expect(readersRun(['action' => 'addresses', 'value' => $value, '--org' => 'golfdom']))->toBe([0, implode("\n", [
-            "Readers' addresses on [golfdom]: {$value}.",
+        expect(readersRun(['action' => 'addresses', 'value' => $value, '--org' => 'publisher']))->toBe([0, implode("\n", [
+            "Readers' addresses on [publisher]: {$value}.",
             'This installation\'s reader accounts cannot name readers yet, so the entitlements page shows identifiers until they can — kitsune:readers status says why.',
         ])]);
     }
 
     // Written all the same, for when they can be named.
-    expect(readersStored('orgs', $this->world['golfdom']->getKey()))->toBeNull();
+    expect(readersStored('orgs', $this->world['publisher']->getKey()))->toBeNull();
 })->with([
     'a reader model identified by another column than its key' => [['auth.providers.readers.model' => KeyNotIdentifierReader::class]],
     'a token guard over the skeleton\'s reader' => [['auth.guards.readers.driver' => 'token']],
 ]);
 
 it('says nothing more when it writes the address setting where readers can be named', function (): void {
-    expect(readersRun(['action' => 'addresses', 'value' => 'shown', '--org' => 'golfdom']))->toBe([0, "Readers' addresses on [golfdom]: shown."]);
+    expect(readersRun(['action' => 'addresses', 'value' => 'shown', '--org' => 'publisher']))->toBe([0, "Readers' addresses on [publisher]: shown."]);
 });
 
 // ---- find -----------------------------------------------------------------------------------------------------------
 
 it('finds a reader by an address piped in, and does not repeat the address', function (): void {
-    [$status, $output] = readersRun(['action' => 'find', '--org' => 'golfdom'], "Subscriber@Kitsune.test\n");
+    [$status, $output] = readersRun(['action' => 'find', '--org' => 'publisher'], "Subscriber@Kitsune.test\n");
 
     expect($status)->toBe(0)
         ->and($output)->toBe('Reader '.$this->reader->getKey().'.');
@@ -483,8 +483,8 @@ it('reads the address from a pipe without a prompt, even when the run may ask', 
 it('says when no reader of the org has the address, without repeating it', function (): void {
     ReaderFixture::reader($this->world['rival'], 'rival-only@kitsune.test');
 
-    expect(readersRun(['action' => 'find', '--org' => 'golfdom'], "rival-only@kitsune.test\n"))
-        ->toBe([1, 'No reader in [golfdom] has that address.']);
+    expect(readersRun(['action' => 'find', '--org' => 'publisher'], "rival-only@kitsune.test\n"))
+        ->toBe([1, 'No reader in [publisher] has that address.']);
 });
 
 it('names no other org\'s reader, even when a host\'s lookup finds one', function (): void {
@@ -498,7 +498,7 @@ it('names no other org\'s reader, even when a host\'s lookup finds one', functio
 });
 
 it('refuses an address no reader could have, and does not repeat it', function (string $typed): void {
-    expect(readersRun(['action' => 'find', '--org' => 'golfdom'], $typed))
+    expect(readersRun(['action' => 'find', '--org' => 'publisher'], $typed))
         ->toBe([1, 'Refusing: that is not an address a reader could have signed up with. The value is not repeated. Nothing was read or written.']);
 })->with([
     'nothing' => [''],
@@ -508,18 +508,18 @@ it('refuses an address no reader could have, and does not repeat it', function (
 ]);
 
 it('takes no address from an option', function (): void {
-    expect(fn () => readersRun(['action' => 'find', '--org' => 'golfdom', '--email' => 'subscriber@kitsune.test']))
+    expect(fn () => readersRun(['action' => 'find', '--org' => 'publisher', '--email' => 'subscriber@kitsune.test']))
         ->toThrow(InvalidOptionException::class);
 });
 
 // ---- export ---------------------------------------------------------------------------------------------------------
 
 it('exports one reader: the host\'s account and core\'s entitlements, and no secret', function (bool $byAddress): void {
-    EntitlementFixture::plant($this->world['sites']['golfdom'], (string) $this->reader->getKey(), 'course.advanced-php');
+    EntitlementFixture::plant($this->world['sites']['publisher'], (string) $this->reader->getKey(), 'course.advanced-php');
 
     [$status, $output] = $byAddress
-        ? readersRun(['action' => 'export', '--org' => 'golfdom'], "subscriber@kitsune.test\n")
-        : readersRun(['action' => 'export', '--org' => 'golfdom', '--reader' => (string) $this->reader->getKey()]);
+        ? readersRun(['action' => 'export', '--org' => 'publisher'], "subscriber@kitsune.test\n")
+        : readersRun(['action' => 'export', '--org' => 'publisher', '--reader' => (string) $this->reader->getKey()]);
 
     $export = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
 
@@ -537,10 +537,10 @@ it('exports one reader: the host\'s account and core\'s entitlements, and no sec
 })->with(['by identifier' => [false], 'by address' => [true]]);
 
 it('exports a reader the host has deleted: no account, their entitlements still', function (): void {
-    EntitlementFixture::plant($this->world['sites']['golfdom'], (string) $this->reader->getKey(), 'course.advanced-php');
+    EntitlementFixture::plant($this->world['sites']['publisher'], (string) $this->reader->getKey(), 'course.advanced-php');
     Reader::withoutScopeBecause('the host deleting its own row', fn ($query) => $query->whereKey($this->reader->getKey())->delete());
 
-    [$status, $output] = readersRun(['action' => 'export', '--org' => 'golfdom', '--reader' => (string) $this->reader->getKey()]);
+    [$status, $output] = readersRun(['action' => 'export', '--org' => 'publisher', '--reader' => (string) $this->reader->getKey()]);
     $export = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
 
     expect($status)->toBe(0)
@@ -549,31 +549,31 @@ it('exports a reader the host has deleted: no account, their entitlements still'
 });
 
 it('refuses an identifier no reader here can have, without repeating it', function (string $given): void {
-    expect(readersRun(['action' => 'export', '--org' => 'golfdom', '--reader' => $given]))
+    expect(readersRun(['action' => 'export', '--org' => 'publisher', '--reader' => $given]))
         ->toBe([1, 'Refusing: that is not an identifier a reader can have here. The value is not repeated. Nothing was read or written.']);
 })->with(['a word' => ['abc'], 'a fraction' => ['1.5'], 'a leading zero' => ['007']]);
 
 it('refuses to read or write accounts a model cannot hold', function (string $action): void {
     config(['auth.providers.readers.model' => TestReader::class]);
 
-    expect(readersRun(['action' => $action, '--org' => 'golfdom', '--reader' => '1', '--force' => true], "subscriber@kitsune.test\n"))
+    expect(readersRun(['action' => $action, '--org' => 'publisher', '--reader' => '1', '--force' => true], "subscriber@kitsune.test\n"))
         ->toBe([1, 'Refusing: reader accounts are not usable here — the reader guard\'s model [Kitsune\Core\Tests\Fixtures\TestReader] does not implement Kitsune\Core\Readers\Contracts\ReaderAccount, so core\'s sign-in cannot use it. `kitsune:entitlements forget` still erases a reader\'s entitlements. Nothing was read or written.']);
 })->with(['find', 'export', 'erase']);
 
 // ---- erase ----------------------------------------------------------------------------------------------------------
 
 it('refuses to erase without --force, before reading anything', function (): void {
-    expect(readersRun(['action' => 'erase', '--org' => 'golfdom', '--reader' => (string) $this->reader->getKey()]))
-        ->toBe([1, 'Refusing: erase deletes the reader\'s account, every entitlement they hold on every site of [golfdom], their consent choices and any link waiting for them. Run it again with --force. Nothing was written.'])
+    expect(readersRun(['action' => 'erase', '--org' => 'publisher', '--reader' => (string) $this->reader->getKey()]))
+        ->toBe([1, 'Refusing: erase deletes the reader\'s account, every entitlement they hold on every site of [publisher], their consent choices and any link waiting for them. Run it again with --force. Nothing was written.'])
         ->and(Reader::withoutScopeBecause('a test counts', static fn ($query) => $query->count()))->toBe(1);
 });
 
 it('erases a reader\'s entitlements on every site of the org, then their account — and a second run erases nothing', function (bool $byAddress): void {
-    EntitlementFixture::plant($this->world['sites']['golfdom'], (string) $this->reader->getKey(), 'course.advanced-php');
-    EntitlementFixture::plant($this->world['sites']['golfdom-fr'], (string) $this->reader->getKey(), 'course.advanced-php');
+    EntitlementFixture::plant($this->world['sites']['publisher'], (string) $this->reader->getKey(), 'course.advanced-php');
+    EntitlementFixture::plant($this->world['sites']['publisher-fr'], (string) $this->reader->getKey(), 'course.advanced-php');
     $erase = static fn (): array => $byAddress
-        ? readersRun(['action' => 'erase', '--org' => 'golfdom', '--force' => true], "subscriber@kitsune.test\n")
-        : readersRun(['action' => 'erase', '--org' => 'golfdom', '--force' => true, '--reader' => (string) test()->reader->getKey()]);
+        ? readersRun(['action' => 'erase', '--org' => 'publisher', '--force' => true], "subscriber@kitsune.test\n")
+        : readersRun(['action' => 'erase', '--org' => 'publisher', '--force' => true, '--reader' => (string) test()->reader->getKey()]);
 
     expect($erase())->toBe([0, 'Erased 2 entitlement grants and 0 pending links; the account was deleted.'])
         ->and(Reader::withoutScopeBecause('a test counts', static fn ($query) => $query->count()))->toBe(0)
@@ -581,12 +581,12 @@ it('erases a reader\'s entitlements on every site of the org, then their account
         ->and(DB::table('audit_log')->where('action', 'entitlement.erased')->count())->toBe(2);
 
     expect($erase())->toBe($byAddress
-        ? [1, 'No reader in [golfdom] has that address, so nothing held under a reader\'s identifier was looked for — for a reader the host deleted, run again with --reader=<id>. Erased 0 pending sign-up links.']
+        ? [1, 'No reader in [publisher] has that address, so nothing held under a reader\'s identifier was looked for — for a reader the host deleted, run again with --reader=<id>. Erased 0 pending sign-up links.']
         : [0, 'Erased 0 entitlement grants and 0 pending links; no account had that identifier.']);
 })->with(['by identifier' => [false], 'by address' => [true]]);
 
 it('erases in one org only: another org\'s reader with the same identifier is untouched', function (): void {
-    EntitlementFixture::plant($this->world['sites']['golfdom'], (string) $this->reader->getKey(), 'course.advanced-php');
+    EntitlementFixture::plant($this->world['sites']['publisher'], (string) $this->reader->getKey(), 'course.advanced-php');
 
     expect(readersRun(['action' => 'erase', '--org' => 'rival', '--force' => true, '--reader' => (string) $this->reader->getKey()]))
         ->toBe([0, 'Erased 0 entitlement grants and 0 pending links; no account had that identifier.'])
@@ -595,16 +595,16 @@ it('erases in one org only: another org\'s reader with the same identifier is un
 });
 
 it('erases a reader of an organisation that has been deleted', function (): void {
-    $this->world['golfdom']->delete();
+    $this->world['publisher']->delete();
 
-    expect(readersRun(['action' => 'erase', '--org' => 'golfdom', '--force' => true, '--reader' => (string) $this->reader->getKey()]))
+    expect(readersRun(['action' => 'erase', '--org' => 'publisher', '--force' => true, '--reader' => (string) $this->reader->getKey()]))
         ->toBe([0, 'Erased 0 entitlement grants and 0 pending links; the account was deleted.']);
 });
 
 it('erases nothing of the account when the entitlements cannot be erased — they go first', function (): void {
-    EntitlementFixture::plant($this->world['sites']['golfdom'], (string) $this->reader->getKey(), 'course.advanced-php');
+    EntitlementFixture::plant($this->world['sites']['publisher'], (string) $this->reader->getKey(), 'course.advanced-php');
     // A member of staff who is not an owner: forget() refuses them before it writes anything.
-    app(Context::class)->forget()->setOrg($this->world['golfdom']);
+    app(Context::class)->forget()->setOrg($this->world['publisher']);
     config(['auth.providers.users.model' => TestUser::class]);
     CredentialFixture::member(owner: false, email: 'member@kitsune.test');
 
@@ -618,12 +618,12 @@ it('erases nothing of the account when the entitlements cannot be erased — the
 });
 
 it('keeps everything when the account cannot be erased', function (): void {
-    EntitlementFixture::plant($this->world['sites']['golfdom'], (string) $this->reader->getKey(), 'course.advanced-php');
+    EntitlementFixture::plant($this->world['sites']['publisher'], (string) $this->reader->getKey(), 'course.advanced-php');
     Reader::deleting(static function (): bool {
         throw new RuntimeException('The host refused to delete the row.');
     });
 
-    expect(readersRun(['action' => 'erase', '--org' => 'golfdom', '--force' => true, '--reader' => (string) $this->reader->getKey()]))
+    expect(readersRun(['action' => 'erase', '--org' => 'publisher', '--force' => true, '--reader' => (string) $this->reader->getKey()]))
         ->toBe([1, 'The host refused to delete the row.'])
         ->and(Reader::withoutScopeBecause('a test counts', static fn ($query) => $query->count()))->toBe(1)
         ->and(Entitlement::withoutScopeBecause('a test counts', static fn ($query) => $query->count()))->toBe(1);
@@ -645,14 +645,14 @@ function readersLink(Site $site, string $purpose, string $subject): void
 
 it('exports the links waiting for a reader, and nothing that opens them', function (): void {
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-10-09 12:00:00', 'UTC'));
-    readersLink($this->world['sites']['golfdom-fr'], ReaderTokens::RECOVER, (string) $this->reader->getKey());
+    readersLink($this->world['sites']['publisher-fr'], ReaderTokens::RECOVER, (string) $this->reader->getKey());
     $hash = (string) DB::table('reader_tokens')->value('token_hash');
 
-    [$status, $output] = readersRun(['action' => 'export', '--org' => 'golfdom', '--reader' => (string) $this->reader->getKey()]);
+    [$status, $output] = readersRun(['action' => 'export', '--org' => 'publisher', '--reader' => (string) $this->reader->getKey()]);
     $export = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
 
     expect($status)->toBe(0)
-        ->and($export['pending_links'])->toBe([['purpose' => 'recover', 'site' => 'golfdom-fr', 'expires_at' => '2026-10-09T13:00:00Z']])
+        ->and($export['pending_links'])->toBe([['purpose' => 'recover', 'site' => 'publisher-fr', 'expires_at' => '2026-10-09T13:00:00Z']])
         ->and($output)->not->toContain($hash);
 
     // Another org's link for the same key is that org's to export.
@@ -661,37 +661,37 @@ it('exports the links waiting for a reader, and nothing that opens them', functi
 
 it('says what it did for an address with no account, and exits 1: nothing under an identifier was looked for', function (): void {
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-10-09 12:00:00', 'UTC'));
-    readersLink($this->world['sites']['golfdom'], ReaderTokens::REGISTER, 'newcomer@kitsune.test');
+    readersLink($this->world['sites']['publisher'], ReaderTokens::REGISTER, 'newcomer@kitsune.test');
     readersLink($this->world['sites']['rival'], ReaderTokens::REGISTER, 'newcomer@kitsune.test');
 
-    expect(readersRun(['action' => 'export', '--org' => 'golfdom'], "NewComer@Kitsune.test\n"))
-        ->toBe([1, 'No reader in [golfdom] has that address, so nothing held under a reader\'s identifier was looked for — for a reader the host deleted, run again with --reader=<id>. A sign-up link mailed to it waits unused at [golfdom], until 2026-10-09T13:00:00Z.'])
-        ->and(readersRun(['action' => 'export', '--org' => 'golfdom'], "nobody@kitsune.test\n"))
-        ->toBe([1, 'No reader in [golfdom] has that address, so nothing held under a reader\'s identifier was looked for — for a reader the host deleted, run again with --reader=<id>. No sign-up link mailed to it is waiting.'])
-        ->and(readersRun(['action' => 'erase', '--org' => 'golfdom', '--force' => true], "newcomer@kitsune.test\n"))
-        ->toBe([1, 'No reader in [golfdom] has that address, so nothing held under a reader\'s identifier was looked for — for a reader the host deleted, run again with --reader=<id>. Erased 1 pending sign-up link.'])
+    expect(readersRun(['action' => 'export', '--org' => 'publisher'], "NewComer@Kitsune.test\n"))
+        ->toBe([1, 'No reader in [publisher] has that address, so nothing held under a reader\'s identifier was looked for — for a reader the host deleted, run again with --reader=<id>. A sign-up link mailed to it waits unused at [publisher], until 2026-10-09T13:00:00Z.'])
+        ->and(readersRun(['action' => 'export', '--org' => 'publisher'], "nobody@kitsune.test\n"))
+        ->toBe([1, 'No reader in [publisher] has that address, so nothing held under a reader\'s identifier was looked for — for a reader the host deleted, run again with --reader=<id>. No sign-up link mailed to it is waiting.'])
+        ->and(readersRun(['action' => 'erase', '--org' => 'publisher', '--force' => true], "newcomer@kitsune.test\n"))
+        ->toBe([1, 'No reader in [publisher] has that address, so nothing held under a reader\'s identifier was looked for — for a reader the host deleted, run again with --reader=<id>. Erased 1 pending sign-up link.'])
         ->and(DB::table('reader_tokens')->pluck('org_id')->all())->toBe([$this->world['rival']->getKey()]);
 });
 
 it('erases a reader\'s links with their account — the recovery link by key, a sign-up link by the address normalised', function (): void {
     config(['auth.providers.readers.model' => ShoutingReader::class]);
-    readersLink($this->world['sites']['golfdom'], ReaderTokens::RECOVER, (string) $this->reader->getKey());
+    readersLink($this->world['sites']['publisher'], ReaderTokens::RECOVER, (string) $this->reader->getKey());
     // Minted before the host imported the account, so it waits under the address.
-    readersLink($this->world['sites']['golfdom-fr'], ReaderTokens::REGISTER, 'subscriber@kitsune.test');
+    readersLink($this->world['sites']['publisher-fr'], ReaderTokens::REGISTER, 'subscriber@kitsune.test');
     readersLink($this->world['sites']['rival'], ReaderTokens::REGISTER, 'subscriber@kitsune.test');
 
-    expect(readersRun(['action' => 'erase', '--org' => 'golfdom', '--force' => true, '--reader' => (string) $this->reader->getKey()]))
+    expect(readersRun(['action' => 'erase', '--org' => 'publisher', '--force' => true, '--reader' => (string) $this->reader->getKey()]))
         ->toBe([0, 'Erased 0 entitlement grants and 2 pending links; the account was deleted.'])
         ->and(DB::table('reader_tokens')->pluck('org_id')->all())->toBe([$this->world['rival']->getKey()]);
 });
 
 it('keeps a reader\'s links when the account cannot be erased', function (): void {
-    readersLink($this->world['sites']['golfdom'], ReaderTokens::RECOVER, (string) $this->reader->getKey());
+    readersLink($this->world['sites']['publisher'], ReaderTokens::RECOVER, (string) $this->reader->getKey());
     Reader::deleting(static function (): bool {
         throw new RuntimeException('The host refused to delete the row.');
     });
 
-    expect(readersRun(['action' => 'erase', '--org' => 'golfdom', '--force' => true, '--reader' => (string) $this->reader->getKey()])[0])->toBe(1)
+    expect(readersRun(['action' => 'erase', '--org' => 'publisher', '--force' => true, '--reader' => (string) $this->reader->getKey()])[0])->toBe(1)
         ->and(DB::table('reader_tokens')->count())->toBe(1);
 });
 

@@ -74,7 +74,7 @@ php skeleton/artisan migrate --seed    # schema and a small demo organisation
 php skeleton/artisan serve             # http://127.0.0.1:8000/admin
 ```
 
-Sign in as `alpha@kitsune.test` with the password `password`. The seeded organisation is **Golfdom**, with a
+Sign in as `alpha@kitsune.test` with the password `password`. The seeded organisation is **Publisher Media**, with a
 second organisation and a user of its own — `rival@kitsune.test` — because most of what is interesting about
 the scoping kernel is only visible when there are two orgs to keep apart.
 
@@ -84,7 +84,7 @@ the default application requirements above remain unchanged.
 
 Readers — the people a site's paid or members-only content is for — are not staff and never reach the admin
 ([ADR-037](docs/decision-log.md)). The seeded reader `subscriber@kitsune.test` signs in at
-`http://127.0.0.1:8000/golfdom/account/sign-in` with the password `correct-horse-battery-staple`; Rival has a reader
+`http://127.0.0.1:8000/publisher/account/sign-in` with the password `correct-horse-battery-staple`; Rival has a reader
 with the same address and a password of its own, `rival-horse-battery-staple`, at `/rival/account/sign-in`, because
 one address in two organisations is two readers.
 
@@ -223,7 +223,7 @@ changed type or entered trash. Reverse never deletes that content or unlocks its
 goes only with a successful ordinary schema reverse.
 
 ⚠️ **The public side is a placeholder, and that is the plan rather than a gap.** `http://127.0.0.1:8000/` and a
-site's own path, such as `/golfdom`, render one page that says so and links to the admin — nothing public renders
+site's own path, such as `/publisher`, render one page that says so and links to the admin — nothing public renders
 an entry yet; a reader's account pages are the only other public pages. Kitsune's first release is the admin; a
 public site that renders entries is theming, which ADR-011 in the [decision log](docs/decision-log.md) moved to v1.1.
 

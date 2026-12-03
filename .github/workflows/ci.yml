@@ -220,7 +220,7 @@ jobs:
           DB_CONNECTION: ${{ matrix.engine }}
           DB_IMAGE: ${{ matrix.image }}
         run: bash .github/scripts/unicode-custody.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: unicode-custody-${{ matrix.engine }}
@@ -268,7 +268,7 @@ jobs:
         # Optional commerce is installed for its browser coverage; the published skeleton remains core-only.
         run: composer skeleton:commerce --no-interaction
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22'
           cache: npm
@@ -284,7 +284,7 @@ jobs:
       - name: Read the static documentation artifact
         run: npx playwright test --config=playwright.docs.config.js
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           # One name per PHP version: a second upload under the same name conflicts.
@@ -295,7 +295,7 @@ jobs:
           retention-days: 7
 
       - name: Upload static documentation browser results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: documentation-browser-php-${{ matrix.php }}

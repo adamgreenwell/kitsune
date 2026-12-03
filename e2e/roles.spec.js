@@ -13,7 +13,7 @@ const { openSelect, selectField, selectValue, callsMethod } = require('./select-
  * everybody else is asserted in `permissions.spec.js`, where the session belongs to a copy-editor.
  */
 
-const SITE = 'golfdom';
+const SITE = 'publisher';
 
 /** The form section whose heading is `heading`, located through the heading rather than by text. */
 function sectionFor(page, heading) {
@@ -145,7 +145,7 @@ test.describe('a role can be defined in the admin', () => {
          * was read as *unchecked* and revoked. Changing a role's name from one site quietly removed
          * permissions another site needed.
          *
-         * The seeded `podcast` type is disabled for `golfdom` and the copy-editor holds `entry.podcast.view`,
+         * The seeded `podcast` type is disabled for `publisher` and the copy-editor holds `entry.podcast.view`,
          * so this saves from the site that cannot show it and reads the grant back from the site that can.
          * Asserted in the OTHER site's form rather than in the database, because that is where an operator
          * would see it — and a section that is not rendered cannot report on itself.
@@ -170,7 +170,7 @@ test.describe('a role can be defined in the admin', () => {
         await expect(page.getByText(/saved/i).first()).toBeVisible();
 
         // The same role, from a site where `podcast` IS enabled.
-        await page.goto(url.replace(`/admin/${SITE}/`, '/admin/golfdom-fr/'));
+        await page.goto(url.replace(`/admin/${SITE}/`, '/admin/publisher-fr/'));
         await page.getByRole('heading', { name: 'Podcasts', exact: true }).click();
 
         await expect(sectionFor(page, 'Podcasts').getByRole('checkbox', { name: 'View', exact: true }))

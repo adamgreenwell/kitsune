@@ -41,40 +41,40 @@ class DatabaseSeeder extends Seeder
         $context = app(Context::class);
 
         // Reader accounts `open` on both orgs (ADR-037): `off` is the platform default, so a fresh install serves no reader page.
-        $orgA = Org::create(['name' => 'Golfdom Media', 'slug' => 'golfdom-media', 'settings' => ['timezone' => 'UTC', 'reader_accounts' => 'open']]);
+        $orgA = Org::create(['name' => 'Publisher Media', 'slug' => 'publisher-media', 'settings' => ['timezone' => 'UTC', 'reader_accounts' => 'open']]);
         $orgB = Org::create(['name' => 'Rival Publishing', 'slug' => 'rival', 'settings' => ['reader_accounts' => 'open']]);
 
         $context->setOrg($orgA);
-        $group = SiteGroup::create(['org_id' => $orgA->id, 'handle' => 'golfdom', 'name' => 'Golfdom', 'settings' => ['logo' => 'golfdom.svg']]);
-        $en = Site::create(['org_id' => $orgA->id, 'site_group_id' => $group->id, 'handle' => 'golfdom', 'slug' => 'golfdom', 'name' => 'Golfdom', 'locale' => 'en', 'is_primary' => true,
+        $group = SiteGroup::create(['org_id' => $orgA->id, 'handle' => 'publisher', 'name' => 'Publisher', 'settings' => ['logo' => 'publisher.svg']]);
+        $en = Site::create(['org_id' => $orgA->id, 'site_group_id' => $group->id, 'handle' => 'publisher', 'slug' => 'publisher', 'name' => 'Publisher', 'locale' => 'en', 'is_primary' => true,
             // ⚠️ HOST-LESS, so it resolves wherever the installation is served — APP_URL is
             // http://localhost while the browser suite serves 127.0.0.1:8125, and a
             // fully-qualified base_url could never match both (ADR-021 amendment).
-            'base_url' => '/golfdom']);
+            'base_url' => '/publisher']);
         // Readers sign in here but may not sign up: the per-site switch under an org that is `open`.
-        $fr = Site::create(['org_id' => $orgA->id, 'site_group_id' => $group->id, 'handle' => 'golfdom-fr', 'slug' => 'golfdom-fr', 'name' => 'Golfdom FR', 'locale' => 'fr', 'base_url' => '/golfdom-fr', 'settings' => ['reader_accounts' => 'sign-in']]);
+        $fr = Site::create(['org_id' => $orgA->id, 'site_group_id' => $group->id, 'handle' => 'publisher-fr', 'slug' => 'publisher-fr', 'name' => 'Publisher FR', 'locale' => 'fr', 'base_url' => '/publisher-fr', 'settings' => ['reader_accounts' => 'sign-in']]);
 
         $context->setOrg($orgB);
-        // Deliberately the SAME handle as Golfdom's site. UNIQUE is
+        // Deliberately the SAME handle as Publisher's site. UNIQUE is
         // (org_id, handle), so this is legal — and it is the case that broke
         // route binding: an unscoped lookup returned whichever row came
         // first, so one customer's admin became unreachable depending on row
-        // order. Every admin spec navigates to /admin/golfdom, which means
+        // order. Every admin spec navigates to /admin/publisher, which means
         // the whole browser suite is the regression test for it.
         //
         // ⚠️ AT `/rival`, so another org's reader pages exist for the cross-org specs to try (ADR-037). Host-less, as
-        // Golfdom's are; its admin slug `rival-golfdom` is unchanged.
-        $rival = Site::create(['org_id' => $orgB->id, 'handle' => 'golfdom', 'slug' => 'rival-golfdom', 'name' => 'Rival Golfdom', 'locale' => 'en', 'base_url' => '/rival']);
+        // Publisher's are; its admin slug `rival-publisher` is unchanged.
+        $rival = Site::create(['org_id' => $orgB->id, 'handle' => 'publisher', 'slug' => 'rival-publisher', 'name' => 'Rival Publisher', 'locale' => 'en', 'base_url' => '/rival']);
 
         // ⚠️ An RTL site, so the PUBLIC side has something to serve right-to-left without
-        // anyone editing APP_LOCALE (issue #38). `golfdom` is `en` and `golfdom-fr` is
+        // anyone editing APP_LOCALE (issue #38). `publisher` is `en` and `publisher-fr` is
         // French — both LTR — so before this row there was no public URL that could
         // demonstrate a site's locale reaching the document at all.
         $context->setOrg($orgA);
         $ar = Site::create([
-            'org_id' => $orgA->id, 'site_group_id' => $group->id, 'handle' => 'golfdom-ar',
-            'slug' => 'golfdom-ar', 'name' => 'Golfdom AR', 'locale' => 'ar',
-            'base_url' => '/golfdom-ar',
+            'org_id' => $orgA->id, 'site_group_id' => $group->id, 'handle' => 'publisher-ar',
+            'slug' => 'publisher-ar', 'name' => 'Publisher AR', 'locale' => 'ar',
+            'base_url' => '/publisher-ar',
         ]);
 
         /*
@@ -86,14 +86,14 @@ class DatabaseSeeder extends Seeder
          * Hebrew rather than Arabic so the assertion cannot pass by matching the other RTL site.
          */
         $nested = Site::create([
-            'org_id' => $orgA->id, 'site_group_id' => $group->id, 'handle' => 'golfdom-nested',
-            'slug' => 'golfdom-nested', 'name' => 'Golfdom Nested', 'locale' => 'he',
+            'org_id' => $orgA->id, 'site_group_id' => $group->id, 'handle' => 'publisher-nested',
+            'slug' => 'publisher-nested', 'name' => 'Publisher Nested', 'locale' => 'he',
             'base_url' => '/news/fr',
         ]);
         /*
-         * ⚠️ READERS, NOT STAFF (ADR-037) — signed in at `/golfdom/account/sign-in` with `correct-horse-battery-staple`,
+         * ⚠️ READERS, NOT STAFF (ADR-037) — signed in at `/publisher/account/sign-in` with `correct-horse-battery-staple`,
          * and at `/rival/account/sign-in` with `rival-horse-battery-staple`. Ids are fixed on the fresh table and the
-         * browser suite names them: Golfdom Media's are 1 and 2, Rival's 3 and 4. Reader 3 has reader 1's address ON
+         * browser suite names them: Publisher Media's are 1 and 2, Rival's 3 and 4. Reader 3 has reader 1's address ON
          * PURPOSE: one address in two orgs is two readers with two passwords, and the cross-org specs try each at both.
          */
         $readers = [
@@ -111,7 +111,7 @@ class DatabaseSeeder extends Seeder
         $context->setOrg($orgB);
 
         $user = User::create(['name' => 'Alpha User', 'email' => 'alpha@kitsune.test', 'password' => Hash::make('password')]);
-        // And `golfdom-nested`, where the global `image` type is switched off — the site shared media must not reach.
+        // And `publisher-nested`, where the global `image` type is switched off — the site shared media must not reach.
         $user->sites()->attach([$en->id, $fr->id, $ar->id, $nested->id]);
         $user->orgs()->attach($orgA->id);
 
@@ -261,7 +261,7 @@ class DatabaseSeeder extends Seeder
 
         Field::create(['entry_type_id' => $product->id, 'field_storage_id' => $photoStorage->id, 'label' => 'Photo', 'ordering' => 3]);
 
-        // Belongs to the other org — must be unreachable from Golfdom's admin.
+        // Belongs to the other org — must be unreachable from Publisher's admin.
         $confidential = EntryType::create(['org_id' => $orgB->id, 'handle' => 'confidential', 'name' => 'Confidential', 'plural_name' => 'Confidential']);
 
         // Owned by this org but DISABLED for this site (ADR-022): a section
@@ -277,7 +277,7 @@ class DatabaseSeeder extends Seeder
         ]);
 
         /*
-         * ⚠️ AND THE GLOBAL `image` TYPE, OFF AT `golfdom-nested` — ADR-042 decision 2 applies the widened scope only
+         * ⚠️ AND THE GLOBAL `image` TYPE, OFF AT `publisher-nested` — ADR-042 decision 2 applies the widened scope only
          * together with the site's type availability, so a shared file must be neither listed, offered nor served where
          * its type is switched off. This is the site that shows it.
          */
@@ -335,11 +335,11 @@ class DatabaseSeeder extends Seeder
 
         /*
          * ⚠️ A GRANT ON A TYPE THAT IS DISABLED FOR THE PRIMARY SITE, which is the only fixture that can show
-         * a site-specific form silently revoking one. `podcast` is turned off for `golfdom` above, so its
+         * a site-specific form silently revoking one. `podcast` is turned off for `publisher` above, so its
          * section is absent from the role form there — and the save used to read an absent section as
          * "unchecked" and revoke the grant, so editing a role's name from one site removed permissions
-         * another site needed. `e2e/roles.spec.js` saves from `golfdom` and then reads the grant back from
-         * `golfdom-fr`, where the section does appear.
+         * another site needed. `e2e/roles.spec.js` saves from `publisher` and then reads the grant back from
+         * `publisher-fr`, where the section does appear.
          */
         $copyEditor->grant(Permissions::forEntryType('podcast', 'view'));
 
@@ -400,12 +400,12 @@ class DatabaseSeeder extends Seeder
          * the linked disk with no PHP in the path at all.
          *
          * ⚠️ AND ONE OF EACH SHARING (ADR-042 decision 2). Uploads are shared across the org by default, so the logo
-         * and the course photo are; the course map is kept to Golfdom, the uploader's "this site only". The pair is
+         * and the course photo are; the course map is kept to Publisher, the uploader's "this site only". The pair is
          * what `e2e/media-sharing.spec.js` compares at a second site: the shared photo is listed, offered and served
          * there, and the map is not. `e2e/global-setup.js` refuses to run the suite unless they are stored that way.
          */
         $this->seedMediaFile($image, 'Course map', 'private', siteOnly: true);
-        $this->seedMediaFile($image, 'Golfdom logo', 'public');
+        $this->seedMediaFile($image, 'Publisher logo', 'public');
         $sharedPhoto = $this->seedMediaFile($image, 'Shared course photo', 'private');
 
         /*
@@ -417,8 +417,8 @@ class DatabaseSeeder extends Seeder
         $this->seedMediaFile($image, 'Pinned scorecard', 'public');
 
         /*
-         * ⚠️ A LINK FROM THE SHARED PHOTO TO AN ARTICLE ONLY GOLFDOM SEES — ADR-042 decision 2, decided by Adam: a link
-         * a site cannot see is shown withheld and kept. The photo is edited from every site of the org; at `golfdom-fr`
+         * ⚠️ A LINK FROM THE SHARED PHOTO TO AN ARTICLE ONLY PUBLISHER SEES — ADR-042 decision 2, decided by Adam: a link
+         * a site cannot see is shown withheld and kept. The photo is edited from every site of the org; at `publisher-fr`
          * this article is invisible, and a form hydrated through the scoped join dropped the link and the save that
          * followed detached it. `media-sharing.spec.js` saves the photo there and asks whether the link survived.
          *
@@ -435,7 +435,7 @@ class DatabaseSeeder extends Seeder
 
         /*
          * ⚠️ AND AN ARTICLE ON EACH OF TWO OTHER SITES, so the Attach dialog can be opened where the global `image` type is
-         * switched off (`golfdom-nested`) and, as the control, where it is on (`golfdom-fr`).
+         * switched off (`publisher-nested`) and, as the control, where it is on (`publisher-fr`).
          */
         $context->setSite($fr);
         Entry::create(['entry_type_id' => $article->id, 'title' => 'Note from the French edition', 'slug' => 'note-fr', 'status' => 'published']);
@@ -569,14 +569,14 @@ class DatabaseSeeder extends Seeder
         $context->setSite($rival);
         Entry::create([
             'entry_type_id' => $confidential->id,
-            'title' => 'Should never be visible from Golfdom',
+            'title' => 'Should never be visible from Publisher',
             'slug' => 'rival-secret',
             'status' => 'published',
         ]);
 
         /*
          * ⚠️ A RELATION FIELD ON THE RIVAL'S OWN TYPE, POINTING AT IMAGES, so the other org's picker can be asked for
-         * Golfdom's shared photo and shown to offer only its own (ADR-042 decision 2: refused, and not offered, on
+         * Publisher's shared photo and shown to offer only its own (ADR-042 decision 2: refused, and not offered, on
          * another org's site).
          */
         $coverStorage = FieldStorage::create([
@@ -595,7 +595,7 @@ class DatabaseSeeder extends Seeder
          * invariant no org-B row can ever carry org A's id. Delete every scope from `Entry` and that assertion
          * still passes, which makes it a test of the invariant rather than of isolation. A GLOBAL type is the one
          * case where two orgs legitimately share an `entry_type_id`, so the type predicate cannot help and only
-         * the scopes keep this row out of Golfdom's `/c/image`. The file is SHARED across the rival org, as every
+         * the scopes keep this row out of Publisher's `/c/image`. The file is SHARED across the rival org, as every
          * upload is by default (ADR-042 decision 2), so no site stands in the way — it is the ORG fence that refuses
          * it: `SiteScope` admits a shared row only for its own org, and the panel's widened rule says `org_id` too.
          * `admin.spec.js` asserts that, with the rival's own list showing the file as the control.
@@ -603,7 +603,7 @@ class DatabaseSeeder extends Seeder
          * ⚠️ A STORED FILE, NOT `Entry::create()`. This used to be a byte-less `image` entry, and a media entry
          * with no file behind it is the state ADR-042 arranges never to exist. The bytes also let
          * `e2e/media-delivery.spec.js` measure the boundary at a URL rather than infer it: it signs in as
-         * Golfdom's OWNER — who holds every grant in their own org — and asks for this file's id, so neither those
+         * Publisher's OWNER — who holds every grant in their own org — and asks for this file's id, so neither those
          * grants nor the type can refuse the request, and only the org boundary does.
          */
         $this->seedMediaFile($image, 'Rival private asset', 'private');
@@ -618,7 +618,7 @@ class DatabaseSeeder extends Seeder
      * ~~shaped as the next slice's first-owner path will leave a fresh one~~ made by that path, where the browser suite
      * runs it, and shaped like it everywhere else.
      *
-     * ⚠️ ITS OWN ORG, SO NO OTHER SPEC SEES IT. Blog applied into Golfdom would add Posts and Tags to a sidebar, a
+     * ⚠️ ITS OWN ORG, SO NO OTHER SPEC SEES IT. Blog applied into Publisher would add Posts and Tags to a sidebar, a
      * dashboard and a role list that a dozen specs read. Two sites with no `base_url` and no group, as `FirstOrg` makes
      * one; an owner; and ~~a writer~~ ~~two writers, one per blueprint,~~ two writers, one each for Blog and the
      * Marketing Site, and the DAM's asset contributor and viewer — all on the English site only — who belong to the org
