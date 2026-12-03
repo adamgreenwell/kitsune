@@ -166,7 +166,7 @@ foreach ($files as $file => $mapped) {
             }
         }
         if ($symbol instanceof Node\Stmt\Trait_) {
-            $traits[$name] = $uses;
+            $traits[$name] = ['file' => $relative, 'node' => $symbol, 'traits' => $uses];
         }
         if ($symbol instanceof Node\Stmt\Class_) {
             $classes[$name] = ['file' => $relative, 'node' => $symbol, 'parent' => strtolower($symbol->extends?->toString() ?? ''), 'traits' => $uses];
@@ -221,8 +221,9 @@ foreach ([SiteScoped::class, OrgScoped::class, OrgScopedThroughPivot::class, Uns
     $attributeNames[strtolower($attribute)] = $attribute;
 }
 $enforcement = 'kitsune\\core\\tenancy\\concerns\\enforcesscope';
+$modelSources = [];
 
-foreach ($classes as $class) {
+foreach ($classes as $name => $class) {
     $parents = [];
     $parent = $class['parent'];
     while (! in_array($parent, $knownModels, true) && isset($classes[$parent]) && ! isset($parents[$parent])) {
@@ -236,9 +237,18 @@ foreach ($classes as $class) {
 
         continue;
     }
-    foreach ($class['node']->getMethods() as $method) {
-        if (in_array(strtolower($method->name->toString()), ['boot', 'bootenforcesscope', 'initializeenforcesscope', 'newquery', 'newmodelquery', 'neweloquentbuilder'], true)) {
-            $review[] = $report($class['file'], $method, 'review-model-boot-or-query') + ['symbol' => $method->name->toString()];
+    $modelSources[$name] = $class;
+    $pending = array_merge($class['traits'], ...array_column($parents, 'traits'));
+    $found = [];
+    while ($pending !== []) {
+        $trait = array_pop($pending);
+        if (isset($found[$trait])) {
+            continue;
+        }
+        $found[$trait] = true;
+        if (isset($traits[$trait])) {
+            $modelSources[$trait] = $traits[$trait];
+            array_push($pending, ...$traits[$trait]['traits']);
         }
     }
     if ($class['node']->isAbstract()) {
@@ -285,17 +295,16 @@ foreach ($classes as $class) {
     if (count($attributes) !== 1) {
         $issues[] = $report($class['file'], $class['node'], 'one-model-scope') + ['declarations' => count($attributes)];
     }
-    $pending = array_merge($class['traits'], ...array_column($parents, 'traits'));
-    $found = [];
-    while ($pending !== []) {
-        $trait = array_pop($pending);
-        if (! isset($found[$trait])) {
-            $found[$trait] = true;
-            array_push($pending, ...($traits[$trait] ?? []));
-        }
-    }
     if (! isset($found[$enforcement])) {
         $issues[] = $report($class['file'], $class['node'], 'missing-model-enforcement');
+    }
+}
+
+foreach ($modelSources as $source) {
+    foreach ($source['node']->getMethods() as $method) {
+        if (in_array(strtolower($method->name->toString()), ['boot', 'bootenforcesscope', 'initializeenforcesscope', 'newquery', 'newmodelquery', 'neweloquentbuilder'], true)) {
+            $review[] = $report($source['file'], $method, 'review-model-boot-or-query') + ['symbol' => $method->name->toString()];
+        }
     }
 }
 

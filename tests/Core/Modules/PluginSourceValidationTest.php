@@ -107,6 +107,62 @@ it('scans models and query syntax without executing module source', function ():
     expect(array_column($report['issues'], 'rule'))->toContain('model-scope-outside-manifest');
 });
 
+it('reports a model hook declared in an inherited nested trait once', function (): void {
+    File::put($this->plugin.'/src/PageBoot.php', <<<'SOURCE'
+        <?php
+        namespace Fixture\Content;
+
+        trait PageBoot
+        {
+            protected static function boot(): void
+            {
+                parent::boot();
+            }
+        }
+        SOURCE);
+    File::put($this->plugin.'/src/PageHooks.php', <<<'SOURCE'
+        <?php
+        namespace Fixture\Content;
+
+        trait PageHooks
+        {
+            use PageBoot;
+        }
+        SOURCE);
+    File::put($this->plugin.'/src/BasePage.php', <<<'SOURCE'
+        <?php
+        namespace Fixture\Content;
+
+        use Illuminate\Database\Eloquent\Model;
+        use Kitsune\Core\Tenancy\Concerns\EnforcesScope;
+
+        abstract class BasePage extends Model
+        {
+            use EnforcesScope, PageHooks;
+        }
+        SOURCE);
+    File::put($this->plugin.'/src/Page.php', <<<'SOURCE'
+        <?php
+        namespace Fixture\Content;
+
+        use Kitsune\Core\Tenancy\Attributes\SiteScoped;
+
+        #[SiteScoped]
+        final class Page extends BasePage {}
+        SOURCE);
+
+    $result = new Process([PHP_BINARY, dirname(__DIR__, 3).'/bin/check-plugin.php', '--strict', $this->plugin]);
+    expect($result->run())->toBe(3)->and($result->getErrorOutput())->toBe('');
+    $report = json_decode($result->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+    expect($report['issues'])->toBe([])
+        ->and($report['review'])->toBe([[
+            'file' => 'src/PageBoot.php',
+            'line' => 6,
+            'rule' => 'review-model-boot-or-query',
+            'symbol' => 'boot',
+        ]]);
+});
+
 it('reads facade validation rules separately from submitted data', function (): void {
     File::put($this->plugin.'/src/Settings.php', <<<'SOURCE'
         <?php
