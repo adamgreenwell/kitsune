@@ -44,8 +44,8 @@ beforeEach(function (): void {
     Cookie::flushQueuedCookies();
     $this->world = ReaderFixture::world();
     DB::table('orgs')->update(['currency' => 'USD']);
-    $this->org = $this->world['golfdom'];
-    $this->site = $this->world['sites']['golfdom'];
+    $this->org = $this->world['publisher'];
+    $this->site = $this->world['sites']['publisher'];
     app(Context::class)->setOrg($this->org)->setSite($this->site);
     Module::create(['handle' => 'kitsune/commerce', 'version' => 'dev-main', 'is_enabled' => true, 'installed_at' => now()]);
     $this->access = app(OrderAccess::class);
@@ -107,20 +107,20 @@ it('cannot replay a captured token or installed grant into a sibling site, anoth
     $order = Orders::plant($this->site);
     $otherOrder = Orders::plant($this->site);
     // A valid victim row exists under the same public reference at both other boundaries.
-    Orders::plant($this->world['sites']['golfdom-fr'], overrides: ['reference' => $order->reference]);
+    Orders::plant($this->world['sites']['publisher-fr'], overrides: ['reference' => $order->reference]);
     Orders::plant($this->world['sites']['rival'], overrides: ['reference' => $order->reference]);
     $secret = bin2hex(random_bytes(32));
     Orders::token($order, $secret);
     $request = Orders::request();
     $this->access->capture($request, $order->reference, $secret);
-    app(Context::class)->setSite($this->world['sites']['golfdom-fr']);
+    app(Context::class)->setSite($this->world['sites']['publisher-fr']);
     expect($this->access->consume($request, $order->reference))->toBeFalse()->and($this->access->pending($request, $order->reference))->toBeFalse();
     app(Context::class)->setOrg($this->world['rival'])->setSite($this->world['sites']['rival']);
     expect($this->access->consume($request, $order->reference))->toBeFalse();
     app(Context::class)->setOrg($this->org)->setSite($this->site);
     expect($this->access->consume($request, $order->reference))->toBeTrue()
         ->and($this->access->owned($request, $otherOrder->reference))->toBeNull();
-    app(Context::class)->setSite($this->world['sites']['golfdom-fr']);
+    app(Context::class)->setSite($this->world['sites']['publisher-fr']);
     expect($this->access->owned($request, $order->reference))->toBeNull();
     app(Context::class)->setOrg($this->world['rival'])->setSite($this->world['sites']['rival']);
     expect($this->access->owned($request, $order->reference))->toBeNull();
@@ -259,7 +259,7 @@ it('rechecks captured site, order, contact and enablement before deferred mintin
         'site' => DB::table('sites')->where('id', $this->site->getKey())->update(['name' => 'Changed']),
         'receipt' => DB::table('modules')->where('handle', 'kitsune/commerce')->update(['version' => 'old-installed-version']),
         'disabled' => DB::table('modules')->where('handle', 'kitsune/commerce')->update(['is_enabled' => false]),
-        'context' => app(Context::class)->setSite($this->world['sites']['golfdom-fr']),
+        'context' => app(Context::class)->setSite($this->world['sites']['publisher-fr']),
         'erased' => app(OrderLocks::class)->run(fn () => app(OrderReaderData::class)->eraseRecord(DB::connection(), $order)),
     };
     app(DeferredCallbackCollection::class)->invoke();
@@ -370,7 +370,7 @@ it('cannot turn committed scheduling into a failing response when transport conf
 
 it('rejects absent and foreign checkout references without an Org fence', function (string $action, string $method, string $scope): void {
     $reference = $scope === 'unknown' ? str_repeat('f', 32)
-        : Orders::plant($this->world['sites'][$scope === 'sibling' ? 'golfdom-fr' : 'rival'])->reference;
+        : Orders::plant($this->world['sites'][$scope === 'sibling' ? 'publisher-fr' : 'rival'])->reference;
     $request = Orders::request();
     $request->setMethod($method);
     $path = '/cart/orders/'.$reference.'/payment';

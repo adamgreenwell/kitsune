@@ -11,26 +11,26 @@ const { CROSS_ORG, READERS, plantCrossOrgRows, seedReaderGrant } = require('./ac
  * handler; only a browser says the table re-renders without a navigation, that the reader's id reaches no address, that a
  * stored `"` stays text, and that a refused comp keeps its modal open with what was typed.
  *
- * ⚠️ THE READERS ARE THE SKELETON'S OWN (`e2e/accounts.js`): Golfdom Media's are 1 and 2, Rival's 3 and 4, and reader 1
+ * ⚠️ THE READERS ARE THE SKELETON'S OWN (`e2e/accounts.js`): Publisher Media's are 1 and 2, Rival's 3 and 4, and reader 1
  * holds `course.advanced-php` from `e2e.order:1`, granted by the system. A CI retry re-runs this group against what the
- * first attempt left, and a revoked source stays revoked by design — so `beforeAll` erases both Golfdom readers' rows
+ * first attempt left, and a revoked source stays revoked by design — so `beforeAll` erases both Publisher readers' rows
  * through the console's own door, and `seedReaderGrant()` grants again.
  *
- * This session is Golfdom's owner. The refusal for a member who is not one is `permissions.spec.js`'s.
+ * This session is Publisher's owner. The refusal for a member who is not one is `permissions.spec.js`'s.
  *
- * ⚠️ AND GOLFDOM MEDIA SHOWS READERS' ADDRESSES (ADR-037 decisions 1–3): `global-setup.js` switched them on for that org
+ * ⚠️ AND PUBLISHER MEDIA SHOWS READERS' ADDRESSES (ADR-037 decisions 1–3): `global-setup.js` switched them on for that org
  * alone and planted Rival's reader 4 on both orgs' sites, so the Reader column is the identifier and the one beside it
  * the address — or words saying why there is none. Cells are matched whole: `subscriber@…` is inside `rival-subscriber@…`.
  */
 
-const SITE = 'golfdom';
+const SITE = 'publisher';
 const PAGE = `/admin/${SITE}/entitlements`;
-const READER = READERS.golfdom.id;
+const READER = READERS.publisher.id;
 const RIVAL_READER = READERS.rival.id;
 // Printable ASCII with no space: an id the guard's grammar admits, and one that would close an unescaped attribute.
 const HOSTILE = 'e2e"onfocus=window.__kp=1//';
 const HOSTILE_NAME = 'e2e.hostile-id';
-const ADDRESS = READERS.golfdom.email;
+const ADDRESS = READERS.publisher.email;
 const RIVAL_ADDRESS = READERS.rival2.email;
 const NO_ACCOUNT = 'No account in this organisation';
 
@@ -42,11 +42,11 @@ function tinker(code) {
     return artisan('tinker', '--execute', code);
 }
 
-/** Golfdom's site row, below Eloquent: a browser-test fixture, never a write the page could make. */
-const GOLFDOM = "$site = DB::table('sites')->where('slug', 'golfdom')->first();";
+/** Publisher's site row, below Eloquent: a browser-test fixture, never a write the page could make. */
+const PUBLISHER = "$site = DB::table('sites')->where('slug', 'publisher')->first();";
 
 function plantHostile() {
-    tinker(GOLFDOM
+    tinker(PUBLISHER
         + " DB::table('entitlements')->insertOrIgnore(['org_id' => $site->org_id, 'site_id' => $site->id, 'reader_id' => '" + HOSTILE + "',"
         + ` 'entitlement' => '${HOSTILE_NAME}', 'source' => 'e2e.plant:1', 'changed_at' => now('UTC')->format('Y-m-d H:i:s')]);`);
 }
@@ -57,7 +57,7 @@ function removeHostile() {
 
 /** A row's id, read below Eloquent. */
 function rowId(reader, entitlement, source) {
-    return tinker(GOLFDOM
+    return tinker(PUBLISHER
         + ` echo DB::table('entitlements')->where('site_id', $site->id)->where('reader_id', '${reader}')->where('entitlement', '${entitlement}')->where('source', '${source}')->value('id');`);
 }
 
@@ -65,16 +65,16 @@ function rowCount() {
     return Number(tinker("echo DB::table('entitlements')->count();"));
 }
 
-/** Rows for reader 1 on Golfdom, below Eloquent, each under its own entitlement and one plant source; idempotent. */
+/** Rows for reader 1 on Publisher, below Eloquent, each under its own entitlement and one plant source; idempotent. */
 function plantMany(count, source) {
-    tinker(GOLFDOM
+    tinker(PUBLISHER
         + ` foreach (range(1, ${count}) as $i) { DB::table('entitlements')->insertOrIgnore(['org_id' => $site->org_id, 'site_id' => $site->id, 'reader_id' => '${READER}',`
         + ` 'entitlement' => sprintf('e2e.page-%02d', $i), 'source' => '${source}', 'changed_at' => now('UTC')->format('Y-m-d H:i:s')]); }`);
 }
 
-/** A row on Golfdom's French edition — the same org, another site — below Eloquent. */
+/** A row on Publisher's French edition — the same org, another site — below Eloquent. */
 function plantOnSibling(reader, entitlement, source) {
-    tinker("$site = DB::table('sites')->where('slug', 'golfdom-fr')->first();"
+    tinker("$site = DB::table('sites')->where('slug', 'publisher-fr')->first();"
         + ` DB::table('entitlements')->insertOrIgnore(['org_id' => $site->org_id, 'site_id' => $site->id, 'reader_id' => '${reader}',`
         + ` 'entitlement' => '${entitlement}', 'source' => '${source}', 'changed_at' => now('UTC')->format('Y-m-d H:i:s')]);`);
 }
@@ -221,8 +221,8 @@ async function filter(page, fields) {
 test.describe.configure({ mode: 'serial' });
 
 test.beforeAll(() => {
-    for (const reader of [READER, READERS.golfdom2.id]) {
-        artisan('kitsune:entitlements', 'forget', '--org=golfdom-media', `--reader=${reader}`, '--force');
+    for (const reader of [READER, READERS.publisher2.id]) {
+        artisan('kitsune:entitlements', 'forget', '--org=publisher-media', `--reader=${reader}`, '--force');
     }
 
     seedReaderGrant();
@@ -245,7 +245,7 @@ test('is linked from an owner\'s sidebar, and shows the producer\'s row it did n
     await expect(page.getByText('A reader holds an entitlement while any of its sources is live.', { exact: true })).toBeVisible();
 
     // The sentence for a page that names readers, whole: not the one for an operator who has not shown them.
-    await expect(page.getByText('Who may reach what on Golfdom, from which source, and until when.', { exact: true })).toBeVisible();
+    await expect(page.getByText('Who may reach what on Publisher, from which source, and until when.', { exact: true })).toBeVisible();
     expect((await headings(page)).slice(0, 3)).toEqual(['Reader', 'Email address', 'Entitlement']);
 
     const row = orderRow(page);
@@ -269,7 +269,7 @@ test('names no reader of another org: Rival\'s reader on this site reads as no a
 
     await page.goto(PAGE);
 
-    const row = rows(page).filter({ hasText: CROSS_ORG.golfdom.entitlement });
+    const row = rows(page).filter({ hasText: CROSS_ORG.publisher.entitlement });
     await expect(row).toHaveCount(1);
     await expect(row.locator('td').nth(0)).toHaveText(READERS.rival2.id);
     await expect(row.locator('td').nth(1)).toHaveText(NO_ACCOUNT);
@@ -280,9 +280,9 @@ test('names no reader of another org: Rival\'s reader on this site reads as no a
 
     // ⚠️ THE SCAN FINDS AN ADDRESS THAT IS THERE — reader 1's, once, as the text of their one row and in no attribute or
     // snapshot — so its empty answer for Rival's means something.
-    const golfdom = await foundIn(page, ADDRESS);
-    expect(golfdom.filter((hit) => hit.startsWith('text '))).toHaveLength(1);
-    expect(golfdom.filter((hit) => ! hit.startsWith('text '))).toEqual([]);
+    const publisher = await foundIn(page, ADDRESS);
+    expect(publisher.filter((hit) => hit.startsWith('text '))).toHaveLength(1);
+    expect(publisher.filter((hit) => ! hit.startsWith('text '))).toEqual([]);
     expect(await foundIn(page, RIVAL_ADDRESS)).toEqual([]);
 
     const sent = await Promise.all(bodies);
@@ -383,8 +383,8 @@ test('refuses another org\'s reader in the writer\'s words, keeping the form', a
 });
 
 test('is per site', async ({ page }) => {
-    // Golfdom's French edition: the same org, another site. Rows only — its chrome may be French.
-    const response = await page.goto('/admin/golfdom-fr/entitlements');
+    // Publisher's French edition: the same org, another site. Rows only — its chrome may be French.
+    const response = await page.goto('/admin/publisher-fr/entitlements');
     expect(response?.status()).toBe(200);
     await expect(page.locator('.fi-ta')).toBeVisible();
     await expect(rows(page)).toHaveCount(0);
@@ -392,33 +392,33 @@ test('is per site', async ({ page }) => {
 
 test('names a reader on the site they hold something on, and on no other site of the org', async ({ page }) => {
     const sibling = { entitlement: 'e2e.sibling-only', source: 'e2e.plant:5' };
-    plantOnSibling(READERS.golfdom2.id, sibling.entitlement, sibling.source);
+    plantOnSibling(READERS.publisher2.id, sibling.entitlement, sibling.source);
 
     try {
-        // Reader 2 holds nothing on Golfdom yet (`beforeAll` erased them; the keyboard test comps them later).
+        // Reader 2 holds nothing on Publisher yet (`beforeAll` erased them; the keyboard test comps them later).
         await page.goto(PAGE);
         await expect(rows(page).filter({ hasText: sibling.entitlement })).toHaveCount(0);
-        expect(await foundIn(page, READERS.golfdom2.email)).toEqual([]);
+        expect(await foundIn(page, READERS.publisher2.email)).toEqual([]);
 
         // The control: the same org's switch shows them on the site where the row is.
-        await page.goto('/admin/golfdom-fr/entitlements');
+        await page.goto('/admin/publisher-fr/entitlements');
         const row = rows(page).filter({ hasText: sibling.entitlement });
         await expect(row).toHaveCount(1);
-        await expect(row.locator('td').nth(0)).toHaveText(READERS.golfdom2.id);
-        await expect(row.locator('td').nth(1)).toHaveText(READERS.golfdom2.email);
+        await expect(row.locator('td').nth(0)).toHaveText(READERS.publisher2.id);
+        await expect(row.locator('td').nth(1)).toHaveText(READERS.publisher2.email);
     } finally {
         removePlanted(sibling.source);
     }
 });
 
-test('shows Rival\'s owner identifiers alone: Golfdom Media\'s switch is not Rival\'s', async ({ browser }) => {
+test('shows Rival\'s owner identifiers alone: Publisher Media\'s switch is not Rival\'s', async ({ browser }) => {
     const rival = await browser.newContext({ storageState: '.playwright/admin-rival-auth.json' });
 
     try {
         const rivalPage = await rival.newPage();
-        expect((await rivalPage.goto('/admin/rival-golfdom/entitlements'))?.status()).toBe(200);
+        expect((await rivalPage.goto('/admin/rival-publisher/entitlements'))?.status()).toBe(200);
         await expect(rivalPage.getByText(
-            'Who may reach what on Rival Golfdom, from which source, and until when. Readers are shown by their identifier: their addresses appear here once whoever runs this installation turns them on.',
+            'Who may reach what on Rival Publisher, from which source, and until when. Readers are shown by their identifier: their addresses appear here once whoever runs this installation turns them on.',
             { exact: true },
         )).toBeVisible();
         expect(await headings(rivalPage)).not.toContain('Email address');
@@ -436,13 +436,13 @@ test('shows Rival\'s owner identifiers alone: Golfdom Media\'s switch is not Riv
 });
 
 test('is this org\'s alone', async ({ page, browser }) => {
-    expect((await page.request.get('/admin/rival-golfdom/entitlements')).status()).toBe(404);
+    expect((await page.request.get('/admin/rival-publisher/entitlements')).status()).toBe(404);
 
     const rival = await browser.newContext({ storageState: '.playwright/admin-rival-auth.json' });
 
     try {
         const rivalPage = await rival.newPage();
-        const own = await rivalPage.goto('/admin/rival-golfdom/entitlements');
+        const own = await rivalPage.goto('/admin/rival-publisher/entitlements');
         expect(own?.status()).toBe(200);
         await expect(rivalPage.locator('body')).not.toContainText('course.advanced-php');
     } finally {
@@ -571,7 +571,7 @@ test('holds at 25 rows whatever the browser asks for', async ({ page }) => {
     plantMany(30, source);
 
     try {
-        const total = Number(tinker(GOLFDOM + " echo DB::table('entitlements')->where('site_id', $site->id)->count();"));
+        const total = Number(tinker(PUBLISHER + " echo DB::table('entitlements')->where('site_id', $site->id)->count();"));
         // More than a page, and less than two: the second page's count then differs from the first's.
         expect(total).toBeGreaterThan(25);
         expect(total).toBeLessThan(50);

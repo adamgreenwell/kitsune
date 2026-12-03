@@ -19,7 +19,7 @@ const AxeBuilder = require('@axe-core/playwright').default;
  * measuring what ships.
  */
 
-const SITE = 'golfdom';
+const SITE = 'publisher';
 
 /** WCAG 2.1 A and AA — the level the project is aiming at. */
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];

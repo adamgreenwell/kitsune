@@ -20,7 +20,7 @@ use Symfony\Component\HttpFoundation\Response;
  * Applies the site's CONTENT locale to the request.
  *
  * This is the axis that decides what language a site's output is in, and it is
- * the site's setting rather than the viewer's: a reader of `golfdom-fr` gets
+ * the site's setting rather than the viewer's: a reader of `publisher-fr` gets
  * French because that is what the site publishes, whoever they are.
  *
  * ⚠️ SEPARATE FROM `SetUiLocale`, and deliberately not merged with it. ADR-018

@@ -59,6 +59,7 @@ use Throwable;
  * orphan's, or on a local disk a partial copy's — is asked again once every disk is listed: on a local disk, of the
  * volume, which may reach it by a row's path in another spelling; on any other, by the key each row's path is read as,
  * with nothing asked of the disk (Codex, #155; `reachedByRows()`; review of slice 5c).
+ * A prepared import reservation also keeps its path until adoption or the import cleanup releases it.
  * ~~Nothing is hashed.~~
  *
  * ⚠️ AN EXTRA COPY GOES ONLY UNDER ITS ROW'S LOCK, ONCE ITS OWN DISK HOLDS THE COPY KEPT — ADR-042 decision 5, slice 5b.
@@ -1149,12 +1150,14 @@ final class MediaPruneCommand extends Command
 
         $claimed = [];
         $byPath = [];
+        $prepared = [];
 
         if ($keys !== []) {
+            $pathsToCheck = array_map('strval', array_keys($keys));
             $rows = MediaCustody::whereStored(
                 $connection->table('media_files')->leftJoin('entries', 'entries.id', '=', 'media_files.entry_id'),
                 'media_files.path',
-                array_map('strval', array_keys($keys)),
+                $pathsToCheck,
             )
                 ->orderBy('media_files.id')
                 ->get(['media_files.entry_id', 'media_files.disk', 'media_files.path', 'media_files.visibility', 'entries.deleted_at']);
@@ -1164,9 +1167,20 @@ final class MediaPruneCommand extends Command
                 // One row per path once `media_files_path_unique` exists (Adam, decision 8); the last one otherwise.
                 $byPath[(string) $row->path] = $row;
             }
+
+            $unclaimed = array_values(array_filter($pathsToCheck, static fn (string $path): bool => ! isset($byPath[$path])));
+            if ($unclaimed !== []) {
+                $prepared = MediaCustody::preparedImportMediaAtPaths($connection, $unclaimed)
+                    ->whereNull('entry_id')->where('staging_purged', false)
+                    ->pluck('managed_path')->flip()->all();
+            }
         }
 
         foreach ($paths as $path) {
+            $partialFor = str_ends_with($path, MediaBytes::PARTIAL) ? substr($path, 0, -strlen(MediaBytes::PARTIAL)) : null;
+            if (isset($prepared[$path]) || ($partialFor !== null && isset($prepared[$partialFor]))) {
+                continue;
+            }
             if (isset($claimed[$disk."\0".$path])) {
                 // The row's own disk lists its path.
                 continue;
@@ -1181,8 +1195,8 @@ final class MediaPruneCommand extends Command
                 continue;
             }
 
-            if (str_ends_with($path, MediaBytes::PARTIAL)) {
-                $row = $byPath[substr($path, 0, -strlen(MediaBytes::PARTIAL))] ?? null;
+            if ($partialFor !== null) {
+                $row = $byPath[$partialFor] ?? null;
 
                 if ($row !== null) {
                     $found['partials'][$path] = (int) $row->entry_id;

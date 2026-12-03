@@ -35,7 +35,7 @@ function atSite(site = SITE_A, actor = 'alpha@kitsune.test') {
 }
 
 /**
- * Dedicated orgs keep Storefront's adaptable product schema out of the older Blog/Golfdom fixtures.
+ * Dedicated orgs keep Storefront's adaptable product schema out of the older Blog/Publisher fixtures.
  * Accounts are existing sessions; granting another site does not add another throttled sign-in.
  */
 function seedStorefrontAdmin() {

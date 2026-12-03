@@ -14,7 +14,7 @@ const { test, expect } = require('@playwright/test');
  * The session is an owner's. What a copy-editor sees is in `permissions.spec.js`.
  */
 
-const SITE = 'golfdom';
+const SITE = 'publisher';
 
 test.describe('dashboard', () => {
     test('counts each type the sidebar offers, linking to its list', async ({ page }) => {

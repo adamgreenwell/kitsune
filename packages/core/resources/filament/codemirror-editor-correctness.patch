@@ -1,0 +1,431 @@
+diff --git a/addon/search/searchcursor.js b/addon/search/searchcursor.js
+index ffe6932db747f0828b958e695ec8e3f1962a4d28..d4acbf22a6fd6e1780a7ae05963ad2f0a02e9de0 100644
+--- a/addon/search/searchcursor.js
++++ b/addon/search/searchcursor.js
+@@ -153 +153 @@
+-    var lines = fold(query).split(/\r|\n\r?/)
++    var lines = CodeMirror.splitLines(fold(query))
+@@ -179 +179 @@
+-    var lines = fold(query).split(/\r|\n\r?/)
++    var lines = CodeMirror.splitLines(fold(query))
+@@ -197 +197 @@
+-        return {from: Pos(line + 1 - lines.length, adjustPos(top, topString, top.length - lines[0].length, fold)),
++        return {from: Pos(line + 1 - lines.length, adjustPos(top, topString, topString.length - lines[0].length, fold)),
+diff --git a/src/display/selection.js b/src/display/selection.js
+index f53c790725969720dd7cf9058f04370ce4de0baf..1e88a3bf78b472f08441362487a5b7fa05f4e0e8 100644
+--- a/src/display/selection.js
++++ b/src/display/selection.js
+@@ -130,2 +130,2 @@ function drawSelectionRange(cm, range, output) {
+-      if (!end || cmpCoords(fromPos, end) < 0) end = fromPos
+-      if (cmpCoords(toPos, end) < 0) end = toPos
++      if (!end || cmpCoords(fromPos, end) > 0) end = fromPos
++      if (cmpCoords(toPos, end) > 0) end = toPos
+diff --git a/src/edit/methods.js b/src/edit/methods.js
+index 9fb87875227b93dedbd81d1e3450f714a76936db..a4e316a8cb44d16467fcabc4f766bee4a8dd2a36 100644
+--- a/src/edit/methods.js
++++ b/src/edit/methods.js
+@@ -4 +4 @@ import { attachDoc } from "../model/document_data.js"
+-import { activeElt, addClass, rmClass, root, win } from "../util/dom.js"
++import { activeElt, addClass, doc as ownerDoc, rmClass, root, win } from "../util/dom.js"
+@@ -486 +486,5 @@ function findPosH(doc, pos, dir, unit, visually) {
+-        let astral = dir > 0 ? ch >= 0xD800 && ch < 0xDC00 : ch >= 0xDC00 && ch < 0xDFFF
++        let astral = ch >= 0xD800 && ch < 0xDC00
++        if (dir < 0) {
++          let previous = lineObj.text.charCodeAt(pos.ch - 2)
++          astral = ch >= 0xDC00 && ch <= 0xDFFF && previous >= 0xD800 && previous < 0xDC00
++        }
+@@ -540 +544 @@ function findPosV(cm, pos, dir, unit) {
+-    let pageSize = Math.min(cm.display.wrapper.clientHeight, win(cm).innerHeight || doc(cm).documentElement.clientHeight)
++    let pageSize = Math.min(cm.display.wrapper.clientHeight, win(cm).innerHeight || ownerDoc(cm).documentElement.clientHeight)
+diff --git a/src/measurement/position_measurement.js b/src/measurement/position_measurement.js
+index 26232a77a4584c0c198f292024c1e6cb31676758..517d8273a3cfbf5cb0e2b382b74dafad5de7a526 100644
+--- a/src/measurement/position_measurement.js
++++ b/src/measurement/position_measurement.js
+@@ -272 +272 @@ export function clearLineMeasurementCache(cm) {
+-  cm.display.externalMeasure = null
++  cm.display.externalMeasured = null
+diff --git a/src/model/Doc.js b/src/model/Doc.js
+index 3d2f7d230223c09c27b3c7bde85a6748a52644cd..d5bf8f5f0d90d3ccf3fc9dec406ff15fbea27ea1 100644
+--- a/src/model/Doc.js
++++ b/src/model/Doc.js
+@@ -55 +55 @@ Doc.prototype = createObj(BranchChunk.prototype, {
+-    else this.iterN(this.first, this.first + this.size, from)
++    else this.iterN(0, this.size, from)
+diff --git a/test/codepoint_delete_test.js b/test/codepoint_delete_test.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..f862a13702afe094208e85204605da86f8486ac7
+--- /dev/null
++++ b/test/codepoint_delete_test.js
+@@ -0,0 +1,32 @@
++(function() {
++  "use strict";
++
++  var cases = [
++    ["terminal low surrogate", "A\uD83C\uDFFFZ", 0, 3, "AZ"],
++    ["adjacent low surrogate", "A\uD83C\uDFFEZ", 0, 3, "AZ"],
++    ["first low surrogate", "A\uD800\uDC00Z", 0, 3, "AZ"],
++    ["ordinary supplementary character", "A\uD83D\uDE00Z", 0, 3, "AZ"],
++    ["isolated terminal low surrogate", "A\uDFFFZ", 0, 2, "AZ"],
++    ["isolated adjacent low surrogate", "A\uDFFEZ", 0, 2, "AZ"],
++    ["ordinary BMP character", "AéZ", 0, 2, "AZ"],
++    ["ordinary ASCII character", "ABZ", 0, 2, "AZ"],
++    ["combining mark", "Ae\u0301Z", 0, 3, "AeZ"],
++    ["line boundary", "A\nZ", 1, 0, "AZ"],
++    ["document boundary", "AZ", 0, 0, "AZ"]
++  ];
++  cases.forEach(function(entry) {
++    testCM("delete_codepoint_" + entry[0], function(cm) {
++      cm.setValue(entry[1]);
++      cm.setCursor(Pos(entry[2], entry[3]));
++      cm.execCommand("delCharBefore");
++      eq(cm.getValue(), entry[4]);
++    });
++  });
++
++  testCM("delete_codepoint_selection", function(cm) {
++    cm.setValue("A\uD83C\uDFFFBZ");
++    cm.setSelection(Pos(0, 1), Pos(0, 4));
++    cm.execCommand("delCharBefore");
++    eq(cm.getValue(), "AZ");
++  });
++})();
+diff --git a/test/external_measurement_test.js b/test/external_measurement_test.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..caa5232e992569bd94dba90a4b6cdc24d77706a2
+--- /dev/null
++++ b/test/external_measurement_test.js
+@@ -0,0 +1,63 @@
++(function() {
++  "use strict";
++
++  var lines = [];
++  for (var index = 0; index < 240; index++) {
++    lines.push("Line " + index + " words words words words words");
++  }
++  var value = lines.join("\n");
++  var options = {value: value, lineWrapping: true, viewportMargin: 0};
++
++  function normalized(cm, line, ch, cursor) {
++    var position = Pos(line, ch);
++    var box = cursor ? cm.cursorCoords(position, "div") : cm.charCoords(position, "div");
++    var origin = cm.heightAtLine(line, "div");
++    return [box.left, box.top - origin, box.right, box.bottom - origin]
++      .map(function(n) { return Math.round(n); }).join(",");
++  }
++
++  testCM("offscreenMeasurementAfterWrappedResize", function(cm) {
++    cm.getWrapperElement().style.fontFamily = "monospace";
++    cm.getWrapperElement().style.fontSize = "14px";
++    var line = 180;
++    cm.setSize(400, 120);
++    is(cm.getViewport().to < line);
++    var before = normalized(cm, line, 19);
++    var cache = cm.display.externalMeasured;
++    eq(normalized(cm, line, 19), before);
++    eq(cm.display.externalMeasured, cache);
++
++    cm.setSize(120, 120);
++    var fixture = document.createElement("div");
++    document.body.appendChild(fixture);
++    try {
++      var control = CodeMirror(fixture, options);
++      control.getWrapperElement().style.fontFamily = "monospace";
++      control.getWrapperElement().style.fontSize = "14px";
++      control.setSize(120, 120);
++
++      var after = normalized(cm, line, 19);
++      notEq(after, before);
++      notEq(cm.display.externalMeasured, cache);
++      eq(after, normalized(control, line, 19));
++      eq(normalized(cm, line, 27), normalized(control, line, 27));
++      eq(normalized(cm, line, 19, true), normalized(control, line, 19, true));
++      eq(normalized(cm, 0, 19), normalized(control, 0, 19));
++
++      cm.setSelection(Pos(line, 19), Pos(line, 25));
++      control.setSelection(Pos(line, 19), Pos(line, 25));
++      var boxes = cm.getWrapperElement().querySelectorAll(".CodeMirror-selected");
++      var expected = control.getWrapperElement().querySelectorAll(".CodeMirror-selected");
++      eq(cm.getSelection(), control.getSelection());
++      is(expected.length > 0);
++      eq(boxes.length, expected.length);
++      for (var i = 0; i < boxes.length; i++) {
++        eq(boxes[i].style.left, expected[i].style.left);
++        eq(boxes[i].style.width, expected[i].style.width);
++        eq(boxes[i].style.height, expected[i].style.height);
++      }
++    } finally {
++      fixture.remove();
++    }
++  }, options);
++})();
+diff --git a/test/index.html b/test/index.html
+index ab7ad436a7766eb1c299f39314c2f2658be9022c..07f49591ea4d799c1579da11e8e03305c79b7490 100644
+--- a/test/index.html
++++ b/test/index.html
+@@ -117,0 +118,4 @@
++    <script src="page_movement_test.js"></script>
++    <script src="offset_document_test.js"></script>
++    <script src="selection_end_test.js"></script>
++    <script src="external_measurement_test.js"></script>
+@@ -119,0 +124 @@
++    <script src="codepoint_delete_test.js"></script>
+diff --git a/test/offset_document_test.js b/test/offset_document_test.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..98692ac555c2880a0071e67a7f59f40adb311020
+--- /dev/null
++++ b/test/offset_document_test.js
+@@ -0,0 +1,91 @@
++(function() {
++  "use strict";
++
++  function assertCoverage(doc, expected) {
++    var first = doc.firstLine();
++    var last = doc.lastLine();
++    eq(last - first + 1, expected.length);
++    var full = [], alias = [], bounded = [];
++    doc.iter(function(line) { full.push(line); });
++    doc.eachLine(function(line) { alias.push(line); });
++    doc.iter(first, last + 1, function(line) { bounded.push(line); });
++    eq(full.length, expected.length, "iter callback count");
++    eq(alias.length, expected.length, "eachLine callback count");
++    eq(bounded.length, expected.length, "bounded iter callback count");
++    expected.forEach(function(text, offset) {
++      var handle = doc.getLineHandle(first + offset);
++      eq(full[offset], handle);
++      eq(alias[offset], handle);
++      eq(bounded[offset], handle);
++      eq(handle.text, text);
++    });
++    var stopped = [];
++    doc.eachLine(function(line) {
++      stopped.push(line);
++      return true;
++    });
++    eq(stopped.length, 1);
++    eq(stopped[0], bounded[0]);
++  }
++
++  function numberedLines(count) {
++    var lines = [];
++    for (var index = 0; index < count; index++) lines.push("line " + index);
++    return lines;
++  }
++
++  test("offsetDocumentZeroFirstLine", function() {
++    assertCoverage(CodeMirror.Doc("zero\none"), ["zero", "one"]);
++  });
++
++  test("offsetDocumentSingleLine", function() {
++    assertCoverage(CodeMirror.Doc("single", null, 73), ["single"]);
++  });
++
++  test("offsetDocumentNegativeFirstLine", function() {
++    assertCoverage(CodeMirror.Doc("negative\nzero", null, -1), ["negative", "zero"]);
++  });
++
++  test("offsetDocumentMultipleChunks", function() {
++    var lines = numberedLines(340);
++    assertCoverage(CodeMirror.Doc(lines.join("\n"), null, 31), lines);
++  });
++
++  test("offsetDocumentLinkedSubrange", function() {
++    var lines = numberedLines(340);
++    var parent = CodeMirror.Doc(lines.join("\n"));
++    assertCoverage(parent.linkedDoc({from: 17, to: 210}), lines.slice(17, 210));
++  });
++
++  test("offsetDocumentMarkersAndGutters", function() {
++    var doc = CodeMirror.Doc("alpha\nbeta\ngamma\ndelta", null, 2);
++    var first = doc.firstLine(), last = doc.lastLine();
++    var early = doc.markText(Pos(first, 0), Pos(first, 2), {className: "early"});
++    var late = doc.markText(Pos(last, 0), Pos(last, 2), {className: "late"});
++    doc.setGutterMarker(first, "target", document.createElement("span"));
++    doc.setGutterMarker(last, "target", document.createElement("span"));
++    var other = document.createElement("span");
++    doc.setGutterMarker(first, "other", other);
++    var marks = doc.getAllMarks();
++    doc.clearGutter("target");
++    eq(marks.length, 2);
++    eq(marks[0], early);
++    eq(marks[1], late);
++    eq(doc.lineInfo(first).gutterMarkers.target, null);
++    eq(doc.lineInfo(first).gutterMarkers.other, other);
++    eq(doc.lineInfo(last).gutterMarkers, null);
++  });
++
++  test("offsetDocumentDirectionAndIndex", function() {
++    var doc = CodeMirror.Doc("alpha\nbeta\ngamma\ndelta", null, 2);
++    var first = doc.firstLine(), last = doc.lastLine();
++    var early = doc.getLineHandle(first), late = doc.getLineHandle(last);
++    early.order = late.order = [];
++    doc.setDirection("rtl");
++    eq(early.order, null);
++    eq(late.order, null);
++    [Pos(first, 4), Pos(first + 1, 1), Pos(last, 2)].forEach(function(position) {
++      eqCharPos(doc.posFromIndex(doc.indexFromPos(position)), position);
++    });
++  });
++})();
+diff --git a/test/page_movement_test.js b/test/page_movement_test.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..7b023ba6551337a072af232602a3a184ef7cc00f
+--- /dev/null
++++ b/test/page_movement_test.js
+@@ -0,0 +1,49 @@
++(function() {
++  "use strict";
++
++  function withEditorFrame(height, run) {
++    var frame = document.createElement("iframe");
++    frame.width = "400";
++    frame.height = String(height);
++    document.body.appendChild(frame);
++    try {
++      var owner = frame.contentDocument;
++      owner.open();
++      owner.write("<!doctype html><html><head></head><body></body></html>");
++      owner.close();
++      var styles = owner.createElement("style");
++      styles.textContent = "html,body{margin:0} .CodeMirror{font-size:14px;line-height:20px}";
++      owner.head.appendChild(styles);
++      var editor = CodeMirror(owner.body, {
++        value: new Array(61).join("A line\n")
++      });
++      editor.setSize(360, 240);
++      run(frame.contentWindow, editor);
++    } finally {
++      frame.remove();
++    }
++  }
++
++  test("pageMovementAtZeroOwnerHeight", function() {
++    withEditorFrame(0, function(viewport, editor) {
++      eq(viewport.innerHeight, 0);
++      var position = Pos(30, 0);
++      editor.setCursor(position);
++      editor.execCommand("goPageUp");
++      editor.setCursor(position);
++      editor.execCommand("goPageDown");
++      editor.moveV(1, "page");
++      is(Number.isFinite(editor.findPosV(position, -1, "page").line));
++    });
++  });
++
++  test("pageMovementUsesOwnerRootHeight", function() {
++    withEditorFrame(120, function(viewport, editor) {
++      var position = Pos(30, 0);
++      eq(viewport.document.documentElement.clientHeight, 120);
++      var ordinary = editor.findPosV(position, 1, "page");
++      Object.defineProperty(viewport, "innerHeight", {configurable: true, value: 0});
++      eqCharPos(ordinary, editor.findPosV(position, 1, "page"));
++    });
++  });
++})();
+diff --git a/test/search_test.js b/test/search_test.js
+index 0e468c049aef87b31fa66600ebb4e8229f4dc8b2..630486bb977970a779d50f91c6ec1ec5c6822c7f 100644
+--- a/test/search_test.js
++++ b/test/search_test.js
+@@ -35,0 +36,41 @@
++
++  test("literalLineEndings", function() {
++    var doc = new CodeMirror.Doc("xxStart\nEndyy")
++    for (var sep of ["\n", "\r\n", "\r"])
++      run(doc, "Start" + sep + "End", false, 0, 2, 1, 3);
++    run(doc, "start\r\nend", true, 0, 2, 1, 3);
++    run(doc, "start\r\nend", false);
++  });
++
++  test("literalBoundaryEmptyLines", function() {
++    var doc = new CodeMirror.Doc("head\r\n\r\nStart\r\nEnd\r\n\r\ntail")
++    run(doc, "\r\nStart\nEnd\r\n", false, 1, 0, 4, 0);
++    run(doc, "Start\r\nEnd", false, 2, 0, 3, 3);
++  });
++
++  test("literalCRLFReplace", function() {
++    var doc = new CodeMirror.Doc("prefixStart\nEnd suffix")
++    var cursor = doc.getSearchCursor("Start\r\nEnd", Pos(1, 10), false)
++    is(cursor.findPrevious(), "expected a backwards CRLF match");
++    cursor.replace("changed");
++    eq(doc.getValue(), "prefixchanged suffix");
++  });
++
++  test("normalizedBackwards", function() {
++    if (!String.prototype.normalize) return
++    var doc = new CodeMirror.Doc("éöStart\nEnd")
++    run(doc, "Start\nEnd", false, 0, 2, 1, 3);
++    run(doc, "START\nEND", true, 0, 2, 1, 3);
++    run(doc, "START\nEND", false);
++    run(new CodeMirror.Doc("XYStart\nEnd"), "Start\nEnd", false, 0, 2, 1, 3);
++  });
++
++  test("normalizedBackwardsReplace", function() {
++    if (!String.prototype.normalize) return
++    var doc = new CodeMirror.Doc("éöStart\nEnd tail")
++    var cursor = doc.getSearchCursor("Start\nEnd", Pos(1, 8), false)
++    is(cursor.findPrevious(), "expected a backwards match");
++    cursor.replace("changed");
++    eq(doc.getValue(), "éöchanged tail");
++  });
++
+diff --git a/test/selection_end_test.js b/test/selection_end_test.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..586aa6a65b30c58543304baefbd7f3f04754776c
+--- /dev/null
++++ b/test/selection_end_test.js
+@@ -0,0 +1,56 @@
++(function() {
++  "use strict";
++
++  var ltr = new Array(23).join("word ") + "final";
++  var rtl = new Array(23).join("שלום ") + "סופי";
++  var mixed = new Array(7).join("plain שלום mixed عربي ") + "final";
++
++  function prepare(cm) {
++    var wrapper = cm.getWrapperElement();
++    wrapper.style.fontFamily = "monospace";
++    wrapper.style.fontSize = "14px";
++    wrapper.style.lineHeight = "20px";
++    cm.setSize(180, 620);
++  }
++
++  function rectangles(cm) {
++    return cm.getWrapperElement().querySelectorAll(".CodeMirror-selected");
++  }
++
++  function checkConnector(direction, line) {
++    testCM("wrappedSelectionConnector_" + direction + "_" + line.length, function(cm) {
++      prepare(cm);
++      cm.setSelection(Pos(0, 3), Pos(2, 52));
++
++      var start = cm.charCoords(Pos(0, 3), "div");
++      var end = cm.charCoords(Pos(0, line.length - 1), "div");
++      var target = cm.charCoords(Pos(2, 0), "div");
++      var boxes = rectangles(cm);
++      var connector = boxes[boxes.length - 1];
++      is(end.bottom > start.bottom);
++      eq(parseFloat(connector.style.top), Math.round(end.bottom));
++      eq(parseFloat(connector.style.top) + parseFloat(connector.style.height), Math.round(target.top));
++    }, {value: line + "\nMiddle\n" + line, lineWrapping: true, direction: direction});
++  }
++
++  checkConnector("ltr", ltr);
++  checkConnector("rtl", rtl);
++  checkConnector("ltr", mixed);
++
++  testCM("wrappedSelectionAcrossCollapsedLines", function(cm) {
++    prepare(cm);
++    cm.markText(Pos(0, 72), Pos(1, 32), {collapsed: true});
++    cm.setSelection(Pos(0, 3), Pos(1, 75));
++
++    var boxes = rectangles(cm);
++    for (var first = 0; first < boxes.length; first++) {
++      var a = boxes[first].getBoundingClientRect();
++      for (var second = first + 1; second < boxes.length; second++) {
++        var b = boxes[second].getBoundingClientRect();
++        is(Math.min(a.right, b.right) - Math.max(a.left, b.left) <= 1
++          || Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) <= 1,
++        "selection rectangles should not cover the same pixels");
++      }
++    }
++  }, {value: ltr + "\n" + ltr + "\n" + ltr, lineWrapping: true});
++})();

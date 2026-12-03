@@ -19,7 +19,7 @@ const { test, expect } = require('@playwright/test');
 const SITE = 'inkwell';
 const OWNER = '.playwright/blog-owner-auth.json';
 const WRITER = '.playwright/marketing-writer-auth.json';
-const GOLFDOM_OWNER = '.playwright/admin-auth.json';
+const PUBLISHER_OWNER = '.playwright/admin-auth.json';
 
 /* Made per run, so a re-run against the same database meets its own rows and not the last run's. */
 const RUN = Date.now();
@@ -255,20 +255,20 @@ test.describe.serial('the Marketing Site blueprint, applied by its command', () 
     });
 
     test('keeps each org out of the other, from the side of the one crossing', async ({ browser }) => {
-        const golfdom = await browser.newContext({ storageState: GOLFDOM_OWNER });
-        const intruder = await golfdom.newPage();
+        const publisher = await browser.newContext({ storageState: PUBLISHER_OWNER });
+        const intruder = await publisher.newPage();
 
-        // Golfdom's owner holds every grant in Golfdom, and none of it reaches Inkwell's pages.
+        // Publisher's owner holds every grant in Publisher, and none of it reaches Inkwell's pages.
         const intoInkwell = await intruder.goto(`/admin/${SITE}/c/page`);
         expect(intoInkwell?.status()).toBe(404);
 
-        await golfdom.close();
+        await publisher.close();
 
         const writer = await browser.newContext({ storageState: WRITER });
         const page = await writer.newPage();
 
-        const intoGolfdom = await page.goto('/admin/golfdom/c/article');
-        expect(intoGolfdom?.status()).toBe(404);
+        const intoPublisher = await page.goto('/admin/publisher/c/article');
+        expect(intoPublisher?.status()).toBe(404);
 
         await writer.close();
     });
