@@ -9,6 +9,8 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Facades\File;
+use Kitsune\Release\ExtensionReleaseQualification;
+use Kitsune\Release\Manifest;
 use Kitsune\Release\Signature;
 use Symfony\Component\Process\Process;
 
@@ -30,6 +32,7 @@ beforeEach(function (): void {
     File::put($this->dir.'/release.pub', $public);
     require_once dirname(__DIR__, 3).'/bin/release/Manifest.php';
     require_once dirname(__DIR__, 3).'/bin/release/Signature.php';
+    require_once dirname(__DIR__, 3).'/bin/release/ExtensionReleaseQualification.php';
     $this->pin = Signature::fingerprint($public);
 });
 
@@ -111,23 +114,97 @@ it('does not accept missing or oversized control files, duplicate options or exe
         ->and(file_exists($this->dir.'/executed'))->toBeFalse();
 })->with(['missing signature', 'missing key', 'oversized manifest', 'duplicate option', 'execute request']);
 
-it('signs through stdin and fd3 without a secret file or secret argument', function (): void {
+/** @return array{int, string, string} */
+function artifactSignCommand(string $directory, string $pin, string $encrypted, string $passphrase, string $version, string $channel, array $extra = []): array
+{
     $process = proc_open([
         PHP_BINARY, dirname(__DIR__, 3).'/bin/release-artifacts.php', 'sign',
-        '--manifest='.$this->dir.'/release.manifest', '--key='.$this->dir.'/release.pub',
-        '--fingerprint='.$this->pin, '--version=v1.0.0-test.213', '--channel=test',
+        '--manifest='.$directory.'/release.manifest', '--key='.$directory.'/release.pub',
+        '--fingerprint='.$pin, '--version='.$version, '--channel='.$channel, ...$extra,
     ], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w'], 3 => ['pipe', 'r']], $pipes);
-    fwrite($pipes[0], $this->encryptedPrivateKey);
+    fwrite($pipes[0], $encrypted);
     fclose($pipes[0]);
-    fwrite($pipes[3], $this->passphrase);
+    fwrite($pipes[3], $passphrase);
     fclose($pipes[3]);
     $signature = stream_get_contents($pipes[1]);
     fclose($pipes[1]);
     $error = stream_get_contents($pipes[2]);
     fclose($pipes[2]);
-    $exit = proc_close($process);
 
+    return [proc_close($process), $signature, $error];
+}
+
+it('signs through stdin and fd3 without a secret file or secret argument', function (): void {
+    [$exit, $signature, $error] = artifactSignCommand(
+        $this->dir, $this->pin, $this->encryptedPrivateKey, $this->passphrase, 'v1.0.0-test.213', 'test',
+    );
     expect($exit)->toBe(0)->and($error)->toBe('')->and(strlen($signature))->toBe(384)
         ->and(openssl_verify($this->manifest, $signature, File::get($this->dir.'/release.pub'), OPENSSL_ALGO_SHA256))->toBe(1)
         ->and(File::files($this->dir))->toHaveCount(4);
 });
+
+it('requires an independent compatibility qualification for the exact stable release manifest', function (): void {
+    $stable = str_replace(
+        ['v1.0.0-test.213', "channel\ttest", 'dev-'.str_repeat('a', 40)],
+        ['v1.2.0+build.1', "channel\tstable", '1.2.0'],
+        $this->manifest,
+    );
+    File::put($this->dir.'/release.manifest', $stable);
+    $sign = fn (array $extra = [], string $version = 'v1.2.0+build.1'): array => artifactSignCommand(
+        $this->dir, $this->pin, $this->encryptedPrivateKey, $this->passphrase, $version, 'stable', $extra,
+    );
+
+    [$exit, $signature, $error] = $sign();
+    expect($exit)->toBe(1)->and($signature)->toBe('')->and($error)->toContain('compatibility qualification');
+
+    $statement = ExtensionReleaseQualification::statement(Manifest::parse($stable), null);
+    $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 3072]);
+    $public = openssl_pkey_get_details($key)['key'];
+    openssl_sign($statement, $approval, $key, OPENSSL_ALGO_SHA256);
+    File::put($this->dir.'/qualification.json', $statement);
+    File::put($this->dir.'/qualification.sig', $approval);
+    File::put($this->dir.'/qualification.pub', $public);
+    $options = [
+        '--qualification='.$this->dir.'/qualification.json',
+        '--qualification-signature='.$this->dir.'/qualification.sig',
+        '--qualification-key='.$this->dir.'/qualification.pub',
+        '--qualification-fingerprint='.Signature::fingerprint($public),
+    ];
+
+    [$exit, $signature, $error] = $sign($options);
+    expect($exit)->toBe(0)->and($error)->toBe('')
+        ->and(openssl_verify($stable, $signature, File::get($this->dir.'/release.pub'), OPENSSL_ALGO_SHA256))->toBe(1);
+
+    File::put($this->dir.'/release.manifest', str_replace(str_repeat('b', 40), str_repeat('d', 40), $stable));
+    [$exit, $signature, $error] = $sign($options);
+    expect($exit)->toBe(1)->and($signature)->toBe('')->and($error)->toContain('differs from the selected release manifest');
+
+    $patch = str_replace("version\tv1.2.0+build.1\n", "version\tv1.2.1\n", $stable);
+    File::put($this->dir.'/release.manifest', $patch);
+    $statement = ExtensionReleaseQualification::statement(Manifest::parse($patch), Manifest::parse($stable));
+    openssl_sign($statement, $approval, $key, OPENSSL_ALGO_SHA256);
+    File::put($this->dir.'/qualification.json', $statement);
+    File::put($this->dir.'/qualification.sig', $approval);
+
+    [$exit, $signature, $error] = $sign([...$options, '--published-manifest-sha256='.hash('sha256', 'another published release')], 'v1.2.1');
+    expect($exit)->toBe(1)->and($signature)->toBe('')->and($error)->toContain('published baseline');
+
+    [$exit, $signature, $error] = $sign([...$options, '--published-manifest-sha256='.hash('sha256', $stable)], 'v1.2.1');
+    expect($exit)->toBe(0)->and($error)->toBe('')
+        ->and(openssl_verify($patch, $signature, File::get($this->dir.'/release.pub'), OPENSSL_ALGO_SHA256))->toBe(1);
+});
+
+it('refuses a compatibility baseline at the same contract version or across multiple major releases', function (string $version, string $diagnostic): void {
+    $first = str_replace(
+        ['v1.0.0-test.213', "channel\ttest", 'dev-'.str_repeat('a', 40)],
+        ['v1.2.0', "channel\tstable", '1.2.0'],
+        $this->manifest,
+    );
+    $candidate = str_replace("version\tv1.2.0\n", "version\t{$version}\n", $first);
+
+    expect(fn () => ExtensionReleaseQualification::statement(Manifest::parse($candidate), Manifest::parse($first)))
+        ->toThrow(InvalidArgumentException::class, $diagnostic);
+})->with([
+    ['v1.2.0+build.2', 'earlier published stable extension contract version'],
+    ['v3.0.0', 'same or previous major release'],
+]);

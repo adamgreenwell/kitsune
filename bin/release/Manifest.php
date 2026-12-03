@@ -116,6 +116,13 @@ final readonly class Manifest
         return new self($headers['version'], $headers['channel'], $headers['source'], $headers['tree'], $artifacts, $packages, $raw);
     }
 
+    public function extensionContractVersion(): ?string
+    {
+        $version = explode('+', substr($this->version, 1), 2)[0];
+
+        return $this->channel === 'stable' && version_compare($version, '1.2.0', '>=') ? $version : null;
+    }
+
     public static function validVersion(string $version): bool
     {
         if (strlen($version) > 128 || preg_match('/\Av(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\z/D', $version, $matches) !== 1) {
