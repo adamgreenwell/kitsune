@@ -43,9 +43,9 @@ beforeEach(function (): void {
     CarbonImmutable::setTestNow('2026-10-15 12:00:00 UTC');
     $this->world = ReaderFixture::world();
     DB::table('orgs')->update(['currency' => 'USD']);
-    $this->org = $this->world['golfdom'];
+    $this->org = $this->world['publisher'];
     ReaderFixture::mode($this->org, 'sign-in');
-    $this->site = $this->world['sites']['golfdom'];
+    $this->site = $this->world['sites']['publisher'];
     $this->reader = ReaderFixture::reader($this->org, 'access-privacy@example.test');
     app(Context::class)->setSite($this->site);
     $this->site->update(['base_url' => 'https://retention-access.example.test']);

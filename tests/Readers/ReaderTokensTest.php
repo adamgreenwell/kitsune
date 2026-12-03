@@ -27,13 +27,13 @@ use Kitsune\Core\Tests\Fixtures\RecordingTimebox;
  * live link per subject, used up by deleting it, working on one site of one org for sixty minutes.
  */
 
-const TOKENS_RESET = '/golfdom/account/reset';
+const TOKENS_RESET = '/publisher/account/reset';
 
 beforeEach(function (): void {
     $this->world = ReaderFixture::world();
-    ReaderFixture::mode($this->world['golfdom'], 'open');
+    ReaderFixture::mode($this->world['publisher'], 'open');
     ReaderFixture::mode($this->world['rival'], 'open');
-    $this->reader = ReaderFixture::reader($this->world['golfdom'], 'subscriber@kitsune.test');
+    $this->reader = ReaderFixture::reader($this->world['publisher'], 'subscriber@kitsune.test');
     RecordingTimebox::install();
 });
 
@@ -47,10 +47,10 @@ function tokensRows(): array
     return DB::table('reader_tokens')->orderBy('id')->get()->map(static fn (object $row): array => (array) $row)->all();
 }
 
-/** A link for this reader at Golfdom, minted as the recovery page mints one — and its secret. */
+/** A link for this reader at Publisher, minted as the recovery page mints one — and its secret. */
 function tokensMint(?string $subject = null): string
 {
-    app(Context::class)->forget()->setSite(test()->world['sites']['golfdom']);
+    app(Context::class)->forget()->setSite(test()->world['sites']['publisher']);
 
     try {
         return (string) app(ReaderTokens::class)->mint(ReaderTokens::RECOVER, $subject ?? (string) app(ReaderGuard::class)->key(test()->reader->getKey()));
@@ -60,7 +60,7 @@ function tokensMint(?string $subject = null): string
 }
 
 /** Opens a recovery link at a site's prefix and answers what the page then says. */
-function tokensOpen(string $secret, string $prefix = '/golfdom'): int
+function tokensOpen(string $secret, string $prefix = '/publisher'): int
 {
     test()->readerGet($prefix.'/account/reset?token='.$secret)->assertStatus(303);
 
@@ -68,7 +68,7 @@ function tokensOpen(string $secret, string $prefix = '/golfdom'): int
 }
 
 it('stores the secret\'s hash and nothing that opens anything', function (): void {
-    $this->readerPost('/golfdom/account/recover', ['email' => 'subscriber@kitsune.test'])->assertStatus(303);
+    $this->readerPost('/publisher/account/recover', ['email' => 'subscriber@kitsune.test'])->assertStatus(303);
     $secret = (string) ReaderMailbox::secret();
     $rows = tokensRows();
 
@@ -79,8 +79,8 @@ it('stores the secret\'s hash and nothing that opens anything', function (): voi
         ->and($rows[0]['erasure_anchor'])->not->toBe($rows[0]['token_hash'])
         ->and($rows[0]['subject'])->toBe((string) $this->reader->getKey())
         ->and($rows[0]['purpose'])->toBe('recover')
-        ->and($rows[0]['site_id'])->toBe($this->world['sites']['golfdom']->getKey())
-        ->and($rows[0]['org_id'])->toBe($this->world['golfdom']->getKey())
+        ->and($rows[0]['site_id'])->toBe($this->world['sites']['publisher']->getKey())
+        ->and($rows[0]['org_id'])->toBe($this->world['publisher']->getKey())
         ->and(json_encode($rows))->not->toContain($secret)
         ->and(strlen($secret))->toBe(43)
         ->and(ReaderToken::query()->getModel()->getHidden())->toBe(['subject', 'token_hash', 'erasure_anchor']);
@@ -142,19 +142,19 @@ it('replaces an older link with a newer one, so only the newest works', function
 });
 
 it('keeps one link per subject and purpose: a sign-up and a recovery of one address stand side by side', function (): void {
-    $this->readerPost('/golfdom/account/register', ['email' => 'newcomer@kitsune.test'])->assertStatus(303);
-    $this->readerPost('/golfdom/account/recover', ['email' => 'subscriber@kitsune.test'])->assertStatus(303);
+    $this->readerPost('/publisher/account/register', ['email' => 'newcomer@kitsune.test'])->assertStatus(303);
+    $this->readerPost('/publisher/account/recover', ['email' => 'subscriber@kitsune.test'])->assertStatus(303);
     $this->readerPost('/rival/account/register', ['email' => 'newcomer@kitsune.test'])->assertStatus(303);
 
     expect(array_map(static fn (array $row): array => [$row['org_id'], $row['purpose'], $row['subject']], tokensRows()))->toBe([
-        [$this->world['golfdom']->getKey(), 'register', 'newcomer@kitsune.test'],
-        [$this->world['golfdom']->getKey(), 'recover', (string) $this->reader->getKey()],
+        [$this->world['publisher']->getKey(), 'register', 'newcomer@kitsune.test'],
+        [$this->world['publisher']->getKey(), 'recover', (string) $this->reader->getKey()],
         [$this->world['rival']->getKey(), 'register', 'newcomer@kitsune.test'],
     ]);
 });
 
 it('mails nothing when a simultaneous request minted the subject\'s link first, and answers the same', function (): void {
-    $before = $this->readerPost('/golfdom/account/recover', ['email' => 'nobody@kitsune.test']);
+    $before = $this->readerPost('/publisher/account/recover', ['email' => 'nobody@kitsune.test']);
     ReaderMailbox::flush();
 
     // The other request's row lands between this one's delete and its insert — committed on its own, as it would be.
@@ -166,8 +166,8 @@ it('mails nothing when a simultaneous request minted the subject\'s link first, 
 
         $planted = true;
         DB::table('reader_tokens')->insert([
-            'org_id' => $this->world['golfdom']->getKey(),
-            'site_id' => $this->world['sites']['golfdom']->getKey(),
+            'org_id' => $this->world['publisher']->getKey(),
+            'site_id' => $this->world['sites']['publisher']->getKey(),
             'purpose' => ReaderTokens::RECOVER,
             'subject' => (string) $this->reader->getKey(),
             'token_hash' => hash('sha256', 'the other request'),
@@ -180,7 +180,7 @@ it('mails nothing when a simultaneous request minted the subject\'s link first, 
         $logged[] = $message->message;
     });
 
-    $raced = $this->readerPost('/golfdom/account/recover', ['email' => 'subscriber@kitsune.test']);
+    $raced = $this->readerPost('/publisher/account/recover', ['email' => 'subscriber@kitsune.test']);
 
     // A race handled, not a mail that failed: nothing logged, and the other request's link is the one kept.
     expect($raced->getStatusCode())->toBe($before->getStatusCode())
@@ -194,7 +194,7 @@ it('works once, whatever happens between the two uses', function (): void {
     $secret = tokensMint();
     tokensOpen($secret);
     $this->readerPost(TOKENS_RESET, ['password' => 'a different long password', 'password_confirmation' => 'a different long password'])->assertStatus(303);
-    $this->readerPost('/golfdom/account/sign-out')->assertStatus(303);
+    $this->readerPost('/publisher/account/sign-out')->assertStatus(303);
 
     expect(tokensRows())->toBe([])
         ->and(tokensOpen($secret))->toBe(410);
@@ -202,14 +202,14 @@ it('works once, whatever happens between the two uses', function (): void {
 
 it('uses a link up only on the site in context, whatever the caller found', function (): void {
     $secret = tokensMint();
-    app(Context::class)->forget()->setSite($this->world['sites']['golfdom']);
+    app(Context::class)->forget()->setSite($this->world['sites']['publisher']);
     $token = app(ReaderTokens::class)->live(ReaderTokens::RECOVER, (string) ReaderTokens::hashOf($secret));
 
-    app(Context::class)->forget()->setSite($this->world['sites']['golfdom-fr']);
+    app(Context::class)->forget()->setSite($this->world['sites']['publisher-fr']);
     expect(app(ReaderTokens::class)->claim($token))->toBeFalse()
         ->and(tokensRows())->toHaveCount(1);
 
-    app(Context::class)->forget()->setSite($this->world['sites']['golfdom']);
+    app(Context::class)->forget()->setSite($this->world['sites']['publisher']);
     expect(app(ReaderTokens::class)->claim($token))->toBeTrue()
         ->and(app(ReaderTokens::class)->claim($token))->toBeFalse()
         ->and(tokensRows())->toBe([]);
@@ -218,10 +218,10 @@ it('uses a link up only on the site in context, whatever the caller found', func
 it('refuses a row whose site belongs to another org, even when its hash matches', function (): void {
     $secret = str_repeat('Q', 43);
 
-    // Below Eloquent, as only a hand-written query could: Rival's org with Golfdom's site.
+    // Below Eloquent, as only a hand-written query could: Rival's org with Publisher's site.
     DB::table('reader_tokens')->insert([
         'org_id' => $this->world['rival']->getKey(),
-        'site_id' => $this->world['sites']['golfdom']->getKey(),
+        'site_id' => $this->world['sites']['publisher']->getKey(),
         'purpose' => 'recover',
         'subject' => (string) $this->reader->getKey(),
         'token_hash' => hash('sha256', $secret),
@@ -235,14 +235,14 @@ it('refuses a row whose site belongs to another org, even when its hash matches'
 
 it('sweeps the org\'s expired links after a request, and no other org\'s', function (): void {
     $this->travelTo(CarbonImmutable::parse('2026-10-09 12:00:00', 'UTC'));
-    $this->readerPost('/golfdom/account/register', ['email' => 'early@kitsune.test'])->assertStatus(303);
+    $this->readerPost('/publisher/account/register', ['email' => 'early@kitsune.test'])->assertStatus(303);
     $this->readerPost('/rival/account/register', ['email' => 'early@kitsune.test'])->assertStatus(303);
 
     $this->travelTo(CarbonImmutable::parse('2026-10-09 13:00:00', 'UTC'));
-    $this->readerPost('/golfdom/account/register', ['email' => 'late@kitsune.test'])->assertStatus(303);
+    $this->readerPost('/publisher/account/register', ['email' => 'late@kitsune.test'])->assertStatus(303);
 
     expect(array_column(tokensRows(), 'subject'))->toBe(['early@kitsune.test', 'late@kitsune.test'])
-        ->and(array_column(tokensRows(), 'org_id'))->toBe([$this->world['rival']->getKey(), $this->world['golfdom']->getKey()]);
+        ->and(array_column(tokensRows(), 'org_id'))->toBe([$this->world['rival']->getKey(), $this->world['publisher']->getKey()]);
 });
 
 it('sweeps nothing once the org in context is another', function (): void {
@@ -251,32 +251,32 @@ it('sweeps nothing once the org in context is another', function (): void {
     $this->travelTo(CarbonImmutable::parse('2026-10-09 14:00:00', 'UTC'));
 
     app(Context::class)->forget()->setOrg($this->world['rival']);
-    expect(app(ReaderTokens::class)->sweep((int) $this->world['golfdom']->getKey()))->toBe(0);
+    expect(app(ReaderTokens::class)->sweep((int) $this->world['publisher']->getKey()))->toBe(0);
 
-    app(Context::class)->forget()->setOrg($this->world['golfdom']);
+    app(Context::class)->forget()->setOrg($this->world['publisher']);
     expect(app(ReaderTokens::class)->sweep((int) $this->world['rival']->getKey()))->toBe(0)
-        ->and(app(ReaderTokens::class)->sweep((int) $this->world['golfdom']->getKey()))->toBe(1)
+        ->and(app(ReaderTokens::class)->sweep((int) $this->world['publisher']->getKey()))->toBe(1)
         ->and(tokensRows())->toBe([]);
 });
 
 it('goes with its site, and with its org', function (): void {
     tokensMint();
-    $this->readerPost('/golfdom-fr/account/register', ['email' => 'newcomer@kitsune.test'])->assertStatus(303);
+    $this->readerPost('/publisher-fr/account/register', ['email' => 'newcomer@kitsune.test'])->assertStatus(303);
     $this->readerPost('/rival/account/register', ['email' => 'newcomer@kitsune.test'])->assertStatus(303);
 
-    app(Context::class)->forget()->setOrg($this->world['golfdom']);
-    $this->world['sites']['golfdom-fr']->delete();
+    app(Context::class)->forget()->setOrg($this->world['publisher']);
+    $this->world['sites']['publisher-fr']->delete();
 
-    expect(array_column(tokensRows(), 'site_id'))->toBe([$this->world['sites']['golfdom']->getKey(), $this->world['sites']['rival']->getKey()]);
+    expect(array_column(tokensRows(), 'site_id'))->toBe([$this->world['sites']['publisher']->getKey(), $this->world['sites']['rival']->getKey()]);
 
     ReaderFixture::forget();
-    $this->world['golfdom']->forceDelete();
+    $this->world['publisher']->forceDelete();
 
     expect(array_column(tokensRows(), 'org_id'))->toBe([$this->world['rival']->getKey()]);
 });
 
 it('refuses to mint without a site in context', function (): void {
-    app(Context::class)->forget()->setOrg($this->world['golfdom']);
+    app(Context::class)->forget()->setOrg($this->world['publisher']);
 
     expect(fn () => app(ReaderTokens::class)->mint(ReaderTokens::RECOVER, '1'))
         ->toThrow(LogicException::class, 'A reader link is minted on the site in context, and there is none.');
@@ -294,7 +294,7 @@ it('names no address, key or hash when the table fails', function (): void {
         RefreshDatabaseState::$migrated = false;
     }
 
-    app(Context::class)->forget()->setSite($this->world['sites']['golfdom']);
+    app(Context::class)->forget()->setSite($this->world['sites']['publisher']);
 
     try {
         app(ReaderTokens::class)->forgetSubject(ReaderTokens::REGISTER, 'subscriber@kitsune.test');
@@ -310,7 +310,7 @@ it('names no address, key or hash when the table fails', function (): void {
 });
 
 it('refuses link erasure before any link query when the native enclosing transaction has ended', function (): void {
-    app(Context::class)->forget()->setSite($this->world['sites']['golfdom']);
+    app(Context::class)->forget()->setSite($this->world['sites']['publisher']);
     $connection = DB::connection();
     $native = $connection->getPdo();
     $level = $connection->transactionLevel();
@@ -331,12 +331,12 @@ it('refuses link erasure before any link query when the native enclosing transac
 
 it('returns an exact locked producer witness while preserving the ordinary integer erasure and other Orgs links', function (): void {
     $key = (string) $this->reader->getKey();
-    app(Context::class)->setSite($this->world['sites']['golfdom']);
+    app(Context::class)->setSite($this->world['sites']['publisher']);
     app(ReaderTokens::class)->mint(ReaderTokens::RECOVER, $key);
     app(Context::class)->setSite($this->world['sites']['rival']);
     app(ReaderTokens::class)->mint(ReaderTokens::RECOVER, $key);
     $other = (array) DB::table('reader_tokens')->where('org_id', $this->world['rival']->getKey())->sole();
-    app(Context::class)->setSite($this->world['sites']['golfdom']);
+    app(Context::class)->setSite($this->world['sites']['publisher']);
     DB::transaction(function () use ($key): void {
         $result = app(ReaderTokens::class)->forgetSubjectWithWitness(ReaderTokens::RECOVER, $key);
         expect($result['erased'])->toBe(1)->and($result['verify'])->toBeInstanceOf(Closure::class);

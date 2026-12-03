@@ -43,7 +43,7 @@ final class ViewerWithPreference implements HasLocalePreference
 final class ViewerWithoutPreference {}
 
 beforeEach(function (): void {
-    $this->org = Org::create(['name' => 'Golfdom', 'slug' => 'golfdom']);
+    $this->org = Org::create(['name' => 'Publisher', 'slug' => 'publisher']);
     app(Context::class)->setOrg($this->org);
 
     $this->english = Site::create([

@@ -42,9 +42,9 @@ beforeEach(function (): void {
     config(['auth.providers.users.model' => TestUser::class]);
 
     $this->world = ReaderFixture::world();
-    ReaderFixture::mode($this->world['golfdom'], 'sign-in');
+    ReaderFixture::mode($this->world['publisher'], 'sign-in');
     ReaderFixture::mode($this->world['rival'], 'sign-in');
-    $this->reader = ReaderFixture::reader($this->world['golfdom'], 'subscriber@kitsune.test');
+    $this->reader = ReaderFixture::reader($this->world['publisher'], 'subscriber@kitsune.test');
 });
 
 /** The session's key for a guard. */
@@ -59,10 +59,10 @@ function sessionsElsewhere(Reader $reader): Reader
     return Reader::withoutScopeBecause('another request\'s load of the same reader', static fn ($query) => $query->findOrFail($reader->getKey()));
 }
 
-/** An owner of Golfdom Media, signed in on `web` in this session, as the admin signs one in. */
+/** An owner of Publisher Media, signed in on `web` in this session, as the admin signs one in. */
 function sessionsOwner(): TestUser
 {
-    app(Context::class)->forget()->setOrg(test()->world['golfdom']);
+    app(Context::class)->forget()->setOrg(test()->world['publisher']);
     $owner = CredentialFixture::member(owner: true, email: 'owner@kitsune.test');
     Auth::guard('web')->login($owner);
     ReaderFixture::forget();
@@ -71,22 +71,22 @@ function sessionsOwner(): TestUser
 }
 
 it('binds a reader\'s session to their password at sign-in, and keeps them signed in on the next request', function (): void {
-    $this->readerPost('/golfdom/account/sign-in', ['email' => 'subscriber@kitsune.test', 'password' => ReaderFixture::PASSWORD])->assertStatus(303);
+    $this->readerPost('/publisher/account/sign-in', ['email' => 'subscriber@kitsune.test', 'password' => ReaderFixture::PASSWORD])->assertStatus(303);
 
     expect(app('session.store')->get(ReaderSessions::BINDING))->toBe(ReaderSessions::binding(sessionsElsewhere($this->reader)))
         ->and(app('session.store')->get(ReaderSessions::BINDING))->not->toContain('$2y$');
 
-    $this->readerGet('/golfdom/account')->assertOk()->assertSeeText('Signed in as subscriber@kitsune.test.');
+    $this->readerGet('/publisher/account')->assertOk()->assertSeeText('Signed in as subscriber@kitsune.test.');
 });
 
 it('ends a session when the password changes elsewhere', function (): void {
     ReaderFixture::signIn($this->reader);
-    $this->readerGet('/golfdom/account')->assertOk();
+    $this->readerGet('/publisher/account')->assertOk();
 
     $elsewhere = sessionsElsewhere($this->reader);
     $elsewhere->forceFill(['password' => Hash::make('a-new-password-chosen-elsewhere')])->save();
 
-    $this->readerGet('/golfdom/account')->assertStatus(303)->assertHeader('Location', '/golfdom/account/sign-in');
+    $this->readerGet('/publisher/account')->assertStatus(303)->assertHeader('Location', '/publisher/account/sign-in');
 
     expect(app('session.store')->has(sessionsKey('readers')))->toBeFalse()
         ->and(app('session.store')->has(ReaderSessions::BINDING))->toBeFalse();
@@ -99,13 +99,13 @@ it('ends a session when the remember token is cycled elsewhere — what "sign ou
     $elsewhere->setRememberToken('cycled-elsewhere');
     $elsewhere->save();
 
-    $this->readerGet('/golfdom/account')->assertStatus(303);
+    $this->readerGet('/publisher/account')->assertStatus(303);
 });
 
 it('treats a reader in the session with no binding as nobody — never signed in by setUser() or a planted key', function (): void {
     app('session.store')->put(sessionsKey('readers'), $this->reader->getKey());
 
-    $this->readerGet('/golfdom/account')->assertStatus(303);
+    $this->readerGet('/publisher/account')->assertStatus(303);
     expect(app('session.store')->has(sessionsKey('readers')))->toBeFalse();
 
     Auth::guard('readers')->setUser($this->reader);
@@ -114,9 +114,9 @@ it('treats a reader in the session with no binding as nobody — never signed in
 
 it('leaves a reader model without the contract alone, so a host with its own login keeps working', function (): void {
     EntitlementFixture::declareReaders();
-    $site = $this->world['sites']['golfdom'];
+    $site = $this->world['sites']['publisher'];
     app(Context::class)->forget()->setSite($site);
-    $testReader = EntitlementFixture::reader($this->world['golfdom']);
+    $testReader = EntitlementFixture::reader($this->world['publisher']);
 
     EntitlementFixture::signIn($testReader);
 
@@ -131,7 +131,7 @@ it('signs out of this session alone: the id changes, a staff session and the CSR
     $id = app('session.store')->getId();
     $web = app('session.store')->get(sessionsKey('web'));
 
-    $this->readerPost('/golfdom/account/sign-out')->assertStatus(303)->assertHeader('Location', '/golfdom/account/sign-in');
+    $this->readerPost('/publisher/account/sign-out')->assertStatus(303)->assertHeader('Location', '/publisher/account/sign-in');
 
     expect(app('session.store')->has(sessionsKey('readers')))->toBeFalse()
         ->and(app('session.store')->has(ReaderSessions::BINDING))->toBeFalse()
@@ -139,12 +139,12 @@ it('signs out of this session alone: the id changes, a staff session and the CSR
         ->and(app('session.store')->token())->toBe($token)
         ->and(app('session.store')->getId())->not->toBe($id);
 
-    $this->readerGet('/golfdom/account/sign-in')
+    $this->readerGet('/publisher/account/sign-in')
         ->assertOk()
         ->assertSee('<p class="status" role="status">You&#039;ve signed out.</p>', false);
 
     // Said once: the next visit says nothing.
-    $this->readerGet('/golfdom/account/sign-in')->assertOk()->assertDontSeeText('signed out');
+    $this->readerGet('/publisher/account/sign-in')->assertOk()->assertDontSeeText('signed out');
 });
 
 it('moves a signed-out session to a new id and leaves nothing under the old one', function (): void {
@@ -154,7 +154,7 @@ it('moves a signed-out session to a new id and leaves nothing under the old one'
     $session->save();
     $old = $session->getId();
 
-    app(Context::class)->forget()->setOrg($this->world['golfdom']);
+    app(Context::class)->forget()->setOrg($this->world['publisher']);
     app(ReaderSessions::class)->signOut();
     $session->save();
 
@@ -165,18 +165,18 @@ it('moves a signed-out session to a new id and leaves nothing under the old one'
 });
 
 it('signs out a guest without complaint, and refuses a sign-out without the body\'s token', function (): void {
-    $this->readerPost('/golfdom/account/sign-out')->assertStatus(303);
+    $this->readerPost('/publisher/account/sign-out')->assertStatus(303);
 
     ReaderFixture::signIn($this->reader);
-    $this->readerPost('/golfdom/account/sign-out', token: false)->assertStatus(419);
-    $this->readerGet('/golfdom/account')->assertOk();
+    $this->readerPost('/publisher/account/sign-out', token: false)->assertStatus(419);
+    $this->readerGet('/publisher/account')->assertOk();
 });
 
 it('rotates the session id and the CSRF token at sign-in — a client that sends no Fetch Metadata is refused once after it (a named residual)', function (): void {
     $token = ReaderFixture::token();
     $id = app('session.store')->getId();
 
-    $this->readerPost('/golfdom/account/sign-in', ['email' => 'subscriber@kitsune.test', 'password' => ReaderFixture::PASSWORD])->assertStatus(303);
+    $this->readerPost('/publisher/account/sign-in', ['email' => 'subscriber@kitsune.test', 'password' => ReaderFixture::PASSWORD])->assertStatus(303);
 
     expect(app('session.store')->getId())->not->toBe($id)
         ->and(app('session.store')->token())->not->toBe($token);
@@ -188,7 +188,7 @@ it('does not sign a member of staff in as a reader with their own address and pa
     Auth::guard('web')->logout();
     ReaderFixture::forget();
 
-    $this->readerPost('/golfdom/account/sign-in', ['email' => 'owner@kitsune.test', 'password' => ReaderFixture::PASSWORD])
+    $this->readerPost('/publisher/account/sign-in', ['email' => 'owner@kitsune.test', 'password' => ReaderFixture::PASSWORD])
         ->assertStatus(422)
         ->assertSeeText('That email address and password don\'t match an account here.');
 
@@ -199,8 +199,8 @@ it('does not sign a member of staff in as a reader with their own address and pa
 it('never takes a staff user riding the session for a reader', function (): void {
     sessionsOwner();
 
-    $this->readerGet('/golfdom/account')->assertStatus(303)->assertHeader('Location', '/golfdom/account/sign-in');
-    $this->readerGet('/golfdom/account/sign-in')->assertOk();
+    $this->readerGet('/publisher/account')->assertStatus(303)->assertHeader('Location', '/publisher/account/sign-in');
+    $this->readerGet('/publisher/account/sign-in')->assertOk();
 });
 
 it('makes the reader, or nobody, the current user on a reader route — never the owner riding along', function (): void {
@@ -213,11 +213,11 @@ it('makes the reader, or nobody, the current user on a reader route — never th
 
     sessionsOwner();
 
-    $this->readerGet('/golfdom/account/whoami')->assertOk()->assertExactJson(['current' => null, 'class' => null, 'auth' => null]);
+    $this->readerGet('/publisher/account/whoami')->assertOk()->assertExactJson(['current' => null, 'class' => null, 'auth' => null]);
 
     ReaderFixture::signIn($this->reader);
 
-    $this->readerGet('/golfdom/account/whoami')->assertOk()->assertExactJson([
+    $this->readerGet('/publisher/account/whoami')->assertOk()->assertExactJson([
         'current' => $this->reader->getKey(),
         'class' => Reader::class,
         'auth' => Reader::class,
@@ -226,11 +226,11 @@ it('makes the reader, or nobody, the current user on a reader route — never th
 
 it('does not read a reader as an owner whose id they share', function (): void {
     $owner = sessionsOwner();
-    app(Context::class)->forget()->setOrg($this->world['golfdom']);
+    app(Context::class)->forget()->setOrg($this->world['publisher']);
 
     // The owner's own id: on an engine that does not restart its sequences per test, written below Eloquent.
     if (! DB::table('readers')->where('id', $owner->getKey())->exists()) {
-        DB::table('readers')->insert(['id' => $owner->getKey(), 'org_id' => $this->world['golfdom']->getKey(), 'email' => 'twin@kitsune.test']);
+        DB::table('readers')->insert(['id' => $owner->getKey(), 'org_id' => $this->world['publisher']->getKey(), 'email' => 'twin@kitsune.test']);
     }
 
     $twin = Reader::query()->whereKey($owner->getKey())->firstOrFail();
@@ -251,8 +251,8 @@ it('keeps one address in two orgs as two readers with two passwords', function (
     expect(app('session.store')->get(sessionsKey('readers')))->toBe($rivalReader->getKey());
 
     $this->readerGet('/rival/account')->assertOk();
-    // One reader slot per browser: Rival's reader is nobody at Golfdom.
-    $this->readerGet('/golfdom/account')->assertStatus(303);
+    // One reader slot per browser: Rival's reader is nobody at Publisher.
+    $this->readerGet('/publisher/account')->assertStatus(303);
 });
 
 it('treats a reader signed in at one org as a guest at another, and as nobody to the guard there', function (): void {
@@ -266,7 +266,7 @@ it('treats a reader signed in at one org as a guest at another, and as nobody to
     expect(app(ReaderGuard::class)->current())->toBeNull();
 
     ReaderFixture::forget();
-    app(Context::class)->setSite($this->world['sites']['golfdom']);
+    app(Context::class)->setSite($this->world['sites']['publisher']);
     expect(app(ReaderGuard::class)->current())->toBe((string) $this->reader->getKey());
 });
 
@@ -275,7 +275,7 @@ it('fences a reader on their own org, even through a host provider that strips t
     config(['auth.providers.readers.driver' => ScopeStrippingReaderProvider::DRIVER]);
     ReaderFixture::signIn($this->reader);
 
-    $this->readerGet('/golfdom/account')->assertOk();
+    $this->readerGet('/publisher/account')->assertOk();
     $this->readerGet('/rival/account')->assertStatus(303)->assertHeader('Location', '/rival/account/sign-in');
 });
 
@@ -283,7 +283,7 @@ it('fences a reader found by address on their own org, even when a host\'s looku
     config(['auth.providers.readers.model' => UnscopedFindReader::class]);
     ReaderFixture::reader($this->world['rival'], 'rival-only@kitsune.test');
 
-    $this->readerPost('/golfdom/account/sign-in', ['email' => 'rival-only@kitsune.test', 'password' => ReaderFixture::PASSWORD])->assertStatus(422);
+    $this->readerPost('/publisher/account/sign-in', ['email' => 'rival-only@kitsune.test', 'password' => ReaderFixture::PASSWORD])->assertStatus(422);
     expect(app('session.store')->has(sessionsKey('readers')))->toBeFalse();
 });
 
@@ -292,15 +292,15 @@ it('never finds another org\'s reader by address', function (): void {
 
     expect(Reader::findByEmail('subscriber@kitsune.test'))->toBeNull();
 
-    app(Context::class)->forget()->setOrg($this->world['golfdom']);
+    app(Context::class)->forget()->setOrg($this->world['publisher']);
 
     expect(Reader::findByEmail('subscriber@kitsune.test')?->getKey())->toBe($this->reader->getKey());
 });
 
 it('keeps a reader signed in across the sites of one org', function (): void {
-    $this->readerPost('/golfdom/account/sign-in', ['email' => 'subscriber@kitsune.test', 'password' => ReaderFixture::PASSWORD])->assertStatus(303);
+    $this->readerPost('/publisher/account/sign-in', ['email' => 'subscriber@kitsune.test', 'password' => ReaderFixture::PASSWORD])->assertStatus(303);
 
-    $this->readerGet('/golfdom-fr/account')->assertOk()->assertSeeText('Signed in as subscriber@kitsune.test.');
+    $this->readerGet('/publisher-fr/account')->assertOk()->assertSeeText('Signed in as subscriber@kitsune.test.');
 });
 
 // ---- Nothing recorded -----------------------------------------------------------------------------------------------
@@ -312,19 +312,19 @@ it('audits nothing and logs nothing on any reader page', function (): void {
     });
     $audited = DB::table('audit_log')->count();
 
-    $this->readerGet('/golfdom/account/sign-in')->assertOk();
-    $this->readerPost('/golfdom/account/sign-in', ['email' => 'subscriber@kitsune.test', 'password' => 'not-the-password-at-all'])->assertStatus(422);
-    $this->readerPost('/golfdom/account/sign-in', ['email' => 'nobody@kitsune.test', 'password' => 'not-the-password-at-all'])->assertStatus(422);
-    $this->readerPost('/golfdom/account/sign-in', ['email' => 'subscriber@kitsune.test', 'password' => ReaderFixture::PASSWORD])->assertStatus(303);
-    $this->readerGet('/golfdom/account')->assertOk();
-    $this->readerPost('/golfdom/account/sign-out')->assertStatus(303);
+    $this->readerGet('/publisher/account/sign-in')->assertOk();
+    $this->readerPost('/publisher/account/sign-in', ['email' => 'subscriber@kitsune.test', 'password' => 'not-the-password-at-all'])->assertStatus(422);
+    $this->readerPost('/publisher/account/sign-in', ['email' => 'nobody@kitsune.test', 'password' => 'not-the-password-at-all'])->assertStatus(422);
+    $this->readerPost('/publisher/account/sign-in', ['email' => 'subscriber@kitsune.test', 'password' => ReaderFixture::PASSWORD])->assertStatus(303);
+    $this->readerGet('/publisher/account')->assertOk();
+    $this->readerPost('/publisher/account/sign-out')->assertStatus(303);
 
     expect(DB::table('audit_log')->count())->toBe($audited)
         ->and($logged)->toBe([]);
 });
 
 it('audits nothing and logs nothing on sign-up or recovery, whichever way each goes', function (): void {
-    ReaderFixture::mode($this->world['golfdom'], 'open');
+    ReaderFixture::mode($this->world['publisher'], 'open');
     RecordingTimebox::install();
     $logged = [];
     Event::listen(MessageLogged::class, static function (MessageLogged $message) use (&$logged): void {
@@ -332,21 +332,21 @@ it('audits nothing and logs nothing on sign-up or recovery, whichever way each g
     });
     $audited = DB::table('audit_log')->count();
 
-    $this->readerGet('/golfdom/account/register')->assertOk();
-    $this->readerPost('/golfdom/account/register', ['email' => 'not-an-address'])->assertStatus(422);
-    $this->readerPost('/golfdom/account/register', ['email' => 'subscriber@kitsune.test'])->assertStatus(303);
-    $this->readerPost('/golfdom/account/register', ['email' => 'newcomer@kitsune.test'])->assertStatus(303);
+    $this->readerGet('/publisher/account/register')->assertOk();
+    $this->readerPost('/publisher/account/register', ['email' => 'not-an-address'])->assertStatus(422);
+    $this->readerPost('/publisher/account/register', ['email' => 'subscriber@kitsune.test'])->assertStatus(303);
+    $this->readerPost('/publisher/account/register', ['email' => 'newcomer@kitsune.test'])->assertStatus(303);
     $this->readerGet((string) ReaderMailbox::link())->assertStatus(303);
-    $this->readerPost('/golfdom/account/register/complete', ['password' => 'short', 'password_confirmation' => 'short'])->assertStatus(422);
-    $this->readerPost('/golfdom/account/register/complete', ['password' => 'a long new password', 'password_confirmation' => 'a long new password'])->assertStatus(303);
-    $this->readerPost('/golfdom/account/sign-out')->assertStatus(303);
-    $this->readerGet('/golfdom/account/register/complete')->assertStatus(410);
+    $this->readerPost('/publisher/account/register/complete', ['password' => 'short', 'password_confirmation' => 'short'])->assertStatus(422);
+    $this->readerPost('/publisher/account/register/complete', ['password' => 'a long new password', 'password_confirmation' => 'a long new password'])->assertStatus(303);
+    $this->readerPost('/publisher/account/sign-out')->assertStatus(303);
+    $this->readerGet('/publisher/account/register/complete')->assertStatus(410);
 
-    $this->readerPost('/golfdom/account/recover', ['email' => 'nobody@kitsune.test'])->assertStatus(303);
+    $this->readerPost('/publisher/account/recover', ['email' => 'nobody@kitsune.test'])->assertStatus(303);
     $this->travel(ReaderThrottle::MAIL_GAP + 1)->seconds();
-    $this->readerPost('/golfdom/account/recover', ['email' => 'subscriber@kitsune.test'])->assertStatus(303);
+    $this->readerPost('/publisher/account/recover', ['email' => 'subscriber@kitsune.test'])->assertStatus(303);
     $this->readerGet((string) ReaderMailbox::link())->assertStatus(303);
-    $this->readerPost('/golfdom/account/reset', ['password' => 'a different long password', 'password_confirmation' => 'a different long password'])->assertStatus(303);
+    $this->readerPost('/publisher/account/reset', ['password' => 'a different long password', 'password_confirmation' => 'a different long password'])->assertStatus(303);
 
     expect(DB::table('audit_log')->count())->toBe($audited)
         ->and($logged)->toBe([]);
@@ -354,9 +354,9 @@ it('audits nothing and logs nothing on sign-up or recovery, whichever way each g
 
 it('clears optional reader-session data at sign-out without booting an optional module and preserves staff', function (): void {
     $owner = sessionsOwner();
-    $this->readerPost('/golfdom/account/sign-in', ['email' => 'subscriber@kitsune.test', 'password' => ReaderFixture::PASSWORD])->assertStatus(303);
+    $this->readerPost('/publisher/account/sign-in', ['email' => 'subscriber@kitsune.test', 'password' => ReaderFixture::PASSWORD])->assertStatus(303);
     app('session.store')->put(ReaderSessions::EPHEMERAL.'.optional.handle', 'private-session-handle');
-    $this->readerPost('/golfdom/account/sign-out')->assertStatus(303);
+    $this->readerPost('/publisher/account/sign-out')->assertStatus(303);
     expect(app('session.store')->has(ReaderSessions::EPHEMERAL))->toBeFalse()
         ->and(Auth::guard('web')->id())->toBe($owner->getKey());
 });
@@ -365,7 +365,7 @@ it('clears optional reader-session data when the password binding expires', func
     ReaderFixture::signIn($this->reader);
     app('session.store')->put(ReaderSessions::EPHEMERAL.'.optional.handle', 'private-session-handle');
     sessionsElsewhere($this->reader)->forceFill(['password' => Hash::make('changed-elsewhere')])->save();
-    $this->readerGet('/golfdom/account')->assertStatus(303);
+    $this->readerGet('/publisher/account')->assertStatus(303);
     expect(app('session.store')->has(ReaderSessions::EPHEMERAL))->toBeFalse();
 });
 

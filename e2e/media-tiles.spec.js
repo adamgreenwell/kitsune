@@ -25,7 +25,7 @@ const AxeBuilder = require('@axe-core/playwright').default;
  * before a press, and one per press.
  */
 
-const SITE = 'golfdom';
+const SITE = 'publisher';
 
 /** WCAG 2.1 A and AA — the level the project is aiming at. */
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
@@ -45,8 +45,8 @@ function tinker(code) {
     }).trim();
 }
 
-/** Golfdom's org and site in context, as a request to its admin would have them. */
-const IN_GOLFDOM = "$site = \\Kitsune\\Core\\Models\\Site::withoutScopeBecause('a browser-test fixture', fn ($q) => $q->where('slug', 'golfdom')->firstOrFail());"
+/** Publisher's org and site in context, as a request to its admin would have them. */
+const IN_PUBLISHER = "$site = \\Kitsune\\Core\\Models\\Site::withoutScopeBecause('a browser-test fixture', fn ($q) => $q->where('slug', 'publisher')->firstOrFail());"
     + ' app(\\Kitsune\\Core\\Tenancy\\Context::class)->setOrg(\\Kitsune\\Core\\Models\\Org::query()->findOrFail($site->org_id));'
     + ' app(\\Kitsune\\Core\\Tenancy\\Context::class)->setSite($site);';
 
@@ -60,7 +60,7 @@ const IN_GOLFDOM = "$site = \\Kitsune\\Core\\Models\\Site::withoutScopeBecause('
 function storeFixtures() {
     const titles = PRIVATE_TITLES.map((title) => `'${title}'`).join(', ');
 
-    tinker(IN_GOLFDOM
+    tinker(IN_PUBLISHER
         + " $type = \\Kitsune\\Core\\Models\\EntryType::withoutScopeBecause('a browser-test fixture', fn ($q) => $q->where('handle', 'image')->whereNull('org_id')->firstOrFail());"
         + " $store = function (string $bytes, string $name, string $title) use ($type) { $path = tempnam(sys_get_temp_dir(), 'kitsune-tiles-'); file_put_contents($path, $bytes);"
         + " try { \\Kitsune\\Core\\Media\\MediaLibrary::store($path, $name, $type, 'private', $title); } finally { @unlink($path); } };"
@@ -100,7 +100,7 @@ const STATE = {
 function storeStateFixtures() {
     const privates = [STATE.a, STATE.b, STATE.c, STATE.gone, STATE.bytes].map((title) => `'${title}'`).join(', ');
 
-    tinker(IN_GOLFDOM
+    tinker(IN_PUBLISHER
         + " $type = \\Kitsune\\Core\\Models\\EntryType::withoutScopeBecause('a browser-test fixture', fn ($q) => $q->where('handle', 'image')->whereNull('org_id')->firstOrFail());"
         + " $store = function (string $title, string $visibility) use ($type) { $path = tempnam(sys_get_temp_dir(), 'kitsune-tiles-'); file_put_contents($path, base64_decode('" + PNG_BASE64 + "'));"
         + " try { return \\Kitsune\\Core\\Media\\MediaLibrary::store($path, 'state.png', $type, $visibility, $title); } finally { @unlink($path); } };"
@@ -128,9 +128,9 @@ async function cardId(page, title) {
     return href.match(/\/c\/image\/(\d+)\/edit$/)[1];
 }
 
-/** Golfdom's copy-editor, who holds nothing on `image` until a test grants it and revokes it again. */
+/** Publisher's copy-editor, who holds nothing on `image` until a test grants it and revokes it again. */
 function copyEditor(action) {
-    tinker(IN_GOLFDOM
+    tinker(IN_PUBLISHER
         + " \\Kitsune\\Core\\Models\\Role::query()->where('handle', 'copy-editor')->firstOrFail()"
         + `->${action}(\\Kitsune\\Core\\Auth\\Permissions::forEntryType('image', 'view'));`);
 }
@@ -243,11 +243,11 @@ test.describe('a public tile', () => {
 
         await page.goto(`/admin/${SITE}/c/image`);
 
-        const image = card(page, 'Golfdom logo').locator('[data-kitsune-tile="direct"] img');
+        const image = card(page, 'Publisher logo').locator('[data-kitsune-tile="direct"] img');
         await expect(image).toHaveAttribute('src', /^\/storage\//);
         await expect.poll(() => loaded(image)).toBe(true);
         // The control for the badge below (decision 42): an image that loaded keeps its badge hidden, and is visible.
-        await expect(card(page, 'Golfdom logo').locator('[data-kitsune-tile="direct"] .fi-badge')).toBeHidden();
+        await expect(card(page, 'Publisher logo').locator('[data-kitsune-tile="direct"] .fi-badge')).toBeHidden();
         await expect(image).toHaveCSS('visibility', 'visible');
 
         expect(storage.length).toBeGreaterThan(0);
@@ -482,7 +482,7 @@ test.describe('a private tile, pressed', () => {
         await openStates(page);
         const gone = await cardId(page, STATE.gone);
 
-        tinker(IN_GOLFDOM + ` \\Kitsune\\Core\\Models\\Entry::query()->findOrFail(${gone})->forceDelete();`
+        tinker(IN_PUBLISHER + ` \\Kitsune\\Core\\Models\\Entry::query()->findOrFail(${gone})->forceDelete();`
             + ` $file = \\Kitsune\\Core\\Media\\MediaDelivery::fileFor(\\Kitsune\\Core\\Models\\Entry::query()->where('title', '${STATE.bytes}')->firstOrFail());`
             + ' \\Illuminate\\Support\\Facades\\Storage::disk($file->disk)->delete($file->path);');
 

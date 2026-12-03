@@ -12,6 +12,7 @@ namespace Kitsune\Core;
 
 use Composer\InstalledVersions;
 use Filament\Notifications\Notification;
+use Filament\Support\Assets\AlpineComponent;
 use Filament\Support\Assets\Js;
 use Filament\Support\Facades\FilamentAsset;
 use Filament\Support\Facades\FilamentView;
@@ -27,6 +28,7 @@ use Kitsune\Core\Auth\EntryListAuthorization;
 use Kitsune\Core\Auth\EntryPolicy;
 use Kitsune\Core\Auth\Permissions;
 use Kitsune\Core\Auth\ReaderGuard;
+use Kitsune\Core\Blueprints\BlueprintRegistrar;
 use Kitsune\Core\Blueprints\BlueprintRegistry;
 use Kitsune\Core\Blueprints\FirstParty\BlogBlueprint;
 use Kitsune\Core\Blueprints\FirstParty\DamBlueprint;
@@ -65,6 +67,7 @@ use Kitsune\Core\Entitlements\EntitlementCheck;
 use Kitsune\Core\Entitlements\EntitlementWriter;
 use Kitsune\Core\Fields\FieldTypeRegistry;
 use Kitsune\Core\Filament\MediaReaderBulk;
+use Kitsune\Core\Filament\PatchedFormComponent;
 use Kitsune\Core\Filament\Resources\Entries\Pages\ListEntries;
 use Kitsune\Core\Filament\RichText\BlockDirectionPlugin;
 use Kitsune\Core\Filament\RichText\InlineMediaReference;
@@ -89,6 +92,10 @@ final class KitsuneServiceProvider extends ServiceProvider
     {
         // Beneath the host's own `config/kitsune.php`, so a host overrides a key by declaring it there.
         $this->mergeConfigFrom(__DIR__.'/../config/kitsune.php', 'kitsune');
+
+        // Filament constructs these components during boot. Extend them before registration so the
+        // publisher and the Blade fields use the same asset paths and cache versions.
+        $this->app->extend(AlpineComponent::class, PatchedFormComponent::replace(...));
 
         // Filament strips tabindex from notification body HTML. Allow this one Blade view when it rebuilds a notice.
         $this->app->resolving(Notification::class, static fn (Notification $notification): Notification => $notification->safeViews(MediaReaderBulk::RESULTS_VIEW));
@@ -192,6 +199,7 @@ final class KitsuneServiceProvider extends ServiceProvider
                 ->register(new MarketingSiteBlueprint)
                 ->register(new DamBlueprint),
         );
+        $this->app->singleton(BlueprintRegistrar::class);
 
         /*
          * ⚠️ THE APPLICATION'S DEFAULT LOCALE, CAPTURED BEFORE ANYTHING CAN MOVE IT.
@@ -231,6 +239,8 @@ final class KitsuneServiceProvider extends ServiceProvider
         $this->app->booting(function (): void {
             ModuleKernel::boot($this->app);
         });
+
+        $this->app->extend(Js::class, Filament\PatchedSupportScript::replace(...));
     }
 
     public function boot(): void
