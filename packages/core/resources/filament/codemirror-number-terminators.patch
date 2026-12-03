@@ -1,0 +1,45 @@
+diff --git a/src/util/bidi.js b/src/util/bidi.js
+index 92c4191..f0bd853 100644
+--- a/src/util/bidi.js
++++ b/src/util/bidi.js
+@@ -133 +133 @@ let bidiOrdering = (function() {
+-        let replace = (i && types[i-1] == "!") || (end < len && types[end] == "1") ? "1" : "N"
++        let replace = (i && types[i-1] == "1") || (end < len && types[end] == "1") ? "1" : "N"
+diff --git a/test/test.js b/test/test.js
+index 357c2b9..72eed0b 100644
+--- a/test/test.js
++++ b/test/test.js
+@@ -2552,0 +2553,33 @@ function testMoveEndBidi(str) {
++var numberTerminatorCases = [
++  ["trailing", "rtl", "12%", [[0, 0, 3]]],
++  ["repeated", "rtl", "12%£", [[0, 0, 4]]],
++  ["leading", "rtl", "%12", [[0, 0, 3]]],
++  ["separated", "rtl", "12 %", [[1, 2, 4], [0, 0, 2]]],
++  ["hebrew_ltr", "ltr", "אב 12% cd", [[2, 3, 6], [1, 0, 3], [0, 6, 9]]],
++  ["hebrew_rtl", "rtl", "אב 12% cd", [[0, 7, 9], [1, 6, 7], [2, 3, 6], [1, 0, 3]]],
++  ["arabic_number", "rtl", "اب 12% cd", [[0, 7, 9], [1, 5, 7], [2, 3, 5], [1, 0, 3]]],
++  ["latin_ltr", "ltr", "ab 12% cd", false]
++];
++
++numberTerminatorCases.forEach(function(entry) {
++  testCM("bidi_number_terminator_" + entry[0], function(cm) {
++    cm.setCursor(Pos(1, 0));
++    cm.execCommand("goLineLeft");
++    var order = cm.getLineHandle(1).order;
++    eq(JSON.stringify(order && order.map(function(span) {
++      return [span.level, span.from, span.to];
++    })), JSON.stringify(entry[3]));
++    cm.setSelection(Pos(1, 0), Pos(1, entry[2].length));
++    eq(cm.getSelection(), entry[2]);
++  }, {value: "line zero\n" + entry[2], direction: entry[1], rtlMoveVisually: true});
++});
++
++testCM("bidi_number_terminator_cursor", function(cm) {
++  cm.setCursor(Pos(1, 0));
++  cm.execCommand("goLineLeft");
++  for (var ch = 0; ch <= 3; ch++) {
++    eqCharPos(cm.getCursor(), Pos(1, ch));
++    if (ch < 3) cm.execCommand("goCharRight");
++  }
++}, {value: "line zero\n12%", direction: "rtl", rtlMoveVisually: true});
++

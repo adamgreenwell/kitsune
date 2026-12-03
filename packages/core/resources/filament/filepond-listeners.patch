@@ -1,0 +1,127 @@
+diff --git a/src/js/__tests__/on.test.js b/src/js/__tests__/on.test.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..27cdfeddbaa808e2bfc2a8c9b5a647a024e9a6ac
+--- /dev/null
++++ b/src/js/__tests__/on.test.js
+@@ -0,0 +1,48 @@
++import { on } from '../app/utils/on';
++
++test('a one-shot listener removes itself before recursive dispatch', () => {
++    const emitter = on();
++    const callback = jest.fn(() => {
++        if (callback.mock.calls.length === 1) emitter.fireSync('ready');
++    });
++    const retained = jest.fn();
++    emitter.onOnce('ready', callback);
++    emitter.on('other', retained);
++
++    emitter.fireSync('ready');
++    emitter.fireSync('ready');
++    emitter.fireSync('other');
++
++    expect(callback).toHaveBeenCalledTimes(1);
++    expect(retained).toHaveBeenCalledTimes(1);
++});
++
++test('deferred one-shot dispatch only calls the listener once', async () => {
++    const emitter = on();
++    const callback = jest.fn();
++    emitter.onOnce('ready', callback);
++    emitter.fire('ready', 'first');
++    emitter.fire('ready', 'second');
++
++    await new Promise(resolve => setTimeout(resolve, 0));
++
++    expect(callback).toHaveBeenCalledTimes(1);
++    expect(callback).toHaveBeenCalledWith('first');
++});
++
++test('removing the original callback cancels a pending one-shot dispatch', async () => {
++    const emitter = on();
++    const cancelled = jest.fn();
++    const other = jest.fn();
++    emitter.onOnce('ready', cancelled);
++    emitter.on('other', other);
++    emitter.fire('ready');
++    emitter.off('ready', cancelled);
++    emitter.off('missing', jest.fn());
++    emitter.fireSync('other');
++
++    await new Promise(resolve => setTimeout(resolve, 0));
++
++    expect(cancelled).not.toHaveBeenCalled();
++    expect(other).toHaveBeenCalledTimes(1);
++});
+diff --git a/src/js/app/actions.js b/src/js/app/actions.js
+index ecfb9784442dfc1f68eb10be5c22132461f9b72f..4cccea927831e87823def2cfc0e9d7e032d8ca73 100644
+--- a/src/js/app/actions.js
++++ b/src/js/app/actions.js
+@@ -814,2 +814,8 @@ export const actions = (dispatch, query, state) => ({
+-        // we done function
+-        item.onOnce('process-complete', () => {
++        const clearProcessingListeners = () => {
++            item.off('process-complete', onComplete);
++            item.off('process-error', onError);
++            item.off('process-abort', onAbort);
++        };
++
++        const onComplete = () => {
++            clearProcessingListeners();
+@@ -836 +842 @@ export const actions = (dispatch, query, state) => ({
+-        });
++        };
+@@ -838,2 +844,2 @@ export const actions = (dispatch, query, state) => ({
+-        // we error function
+-        item.onOnce('process-error', error => {
++        const onError = error => {
++            clearProcessingListeners();
+@@ -842 +848 @@ export const actions = (dispatch, query, state) => ({
+-        });
++        };
+@@ -844,2 +850,4 @@ export const actions = (dispatch, query, state) => ({
+-        // abort function
+-        item.onOnce('process-abort', () => {
++        const onAbort = () => {
++            clearProcessingListeners();
++            const error = createResponse('error', 0, query('GET_LABEL_FILE_PROCESSING_ABORTED'));
++            failure({ error, file: createItemAPI(item) });
+@@ -847 +855,5 @@ export const actions = (dispatch, query, state) => ({
+-        });
++        };
++
++        item.onOnce('process-complete', onComplete);
++        item.onOnce('process-error', onError);
++        item.onOnce('process-abort', onAbort);
+diff --git a/src/js/app/utils/on.js b/src/js/app/utils/on.js
+index 65d97b738896a932200545a0265a81eef0dfbc16..99dd5126436885b357de4c13af0b398a459104b6 100644
+--- a/src/js/app/utils/on.js
++++ b/src/js/app/utils/on.js
+@@ -18,5 +18,3 @@ export const on = () => {
+-        arrayRemove(
+-            listeners,
+-            listeners.findIndex(
+-                listener => listener.event === event && (listener.cb === cb || !cb)
+-            )
++        const index = listeners.findIndex(
++            listener => listener.event === event
++                && (!cb || listener.cb === cb || listener.original === cb)
+@@ -23,0 +22,4 @@ export const on = () => {
++        if (index === -1) return;
++        const listener = listeners[index];
++        if (listener.cancel) listener.cancel();
++        arrayRemove(listeners, index);
+@@ -42,7 +44,7 @@ export const on = () => {
+-            listeners.push({
+-                event,
+-                cb: (...args) => {
+-                    off(event, cb);
+-                    cb(...args);
+-                }
+-            });
++            let pending = true;
++            const wrapper = (...args) => {
++                if (!pending) return;
++                off(event, wrapper);
++                cb(...args);
++            };
++            listeners.push({ event, cb: wrapper, original: cb, cancel: () => { pending = false; } });

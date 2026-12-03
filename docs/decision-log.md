@@ -267,6 +267,15 @@ upgrade policy or a claim to reconstruct historical field definitions (#217).
 - **The real blocker:** ACF field-group definitions and CPT registrations usually live in **PHP code or `acf-json/`, not the database.** Neither WXR nor a DB dump reliably yields the *schema* — only the values
 - Direct-DB import is meaningfully better but costs self-service file upload
 
+**Amended 2026-11-27 — Scope and identity for a retry.** Each migration belongs to one destination Site and its
+Org, even when an Org operates several Sites. Bind that migration to a stable source identity. An approved
+execution is one version of the dry-run plan, while the mapping survives multiple executions. Otherwise an
+interrupted execution can resume, yet a later approved import will create duplicates because it has a fresh
+execution ID. Two source formats can reuse mappings only when the operator explicitly identifies them as the same
+source and the adapter can prove how their typed IDs correspond. Ambiguous identities are reported as conflicts.
+The bounded existing-site scripts remain a separate track. This is a design decision for v1.3, with the storage and
+write behavior outlined in [architecture §6](architecture.md#6-migration-adapters--source-agnostic).
+
 ---
 
 ## ADR-008 — Build on full Filament v5 panels
@@ -2098,6 +2107,31 @@ their established shapes; malformed closing tags cannot silently discard later c
 The earlier fragment-parser reasoning remains recorded above and in the source comments.
 
 ---
+
+### 2026-11-27 amendment · Candidate for inspecting draft fields
+
+A trusted host with an established Site may use the internal `SiteDraftFields`
+candidate to inspect declared fields and check its expected blueprint fields.
+The caller supplies an actor with the ordinary entry-type view permission.
+The result has field handles, type handles, cardinality, required and inline
+flags, and a fingerprint of the current Site and schema.
+
+Inline validation also requires create permission for a new draft or update
+permission for an existing draft on that exact Site. It uses the same field
+rules as the generated Site API, applies partial validation on updates and
+checks the fingerprint again. It returns the validated values or errors by
+field path. Callers keep responsibility for the transaction and any writes.
+Promoted fields and relationships use their existing write paths. This
+candidate supplies evidence for #235's v1.2 extension audit.
+
+The internal `SiteDraftWriter` candidate puts draft metadata, field values and
+ordered relations in one transaction. It requires the active staff actor and
+the same Site and schema fingerprint. An update also supplies the draft's
+reviewed revision ID. The writer returns the saved identity and current
+revision, or validation errors with the transaction rolled back. New relation
+targets must pass the normal view policy on the current Site, including Org-shared
+entries visible there. The Site API and the writer share value partitioning.
+The host keeps ownership of source receipts and decides when to apply a plan.
 
 ## ADR-030 — kitsunecms.org runs on Kitsune, so the site waits for the blueprint
 
@@ -5371,6 +5405,22 @@ same checks again. The token binds the displayed reverse plan. Under its own loc
 would be kept or removed differently or if the action has become receipt-only. Apply remains structure-only.
 
 ---
+
+### 2026-11-27 amendment · Candidate blueprint registration
+
+ADR-039 separates the definition an author supplies from the Org-scoped apply an
+operator runs. The internal `BlueprintRegistrar` gives trusted host providers and
+admitted module providers a registration-only path during application bootstrap.
+The existing registry and operator command consume the same definitions. The
+module kernel continues to decide which module providers may register.
+
+The registry accepts repeated registration of the same object and refuses a
+different object claiming an occupied handle, including another instance of
+the same PHP class. Definition handles and payloads are fixed for the lifetime
+of the application. Reload long-lived workers after changing provider
+configuration or module admission. The registrar is a candidate for the v1.2
+extension audit in #235. The list of author symbols above governs compatibility
+until that audit selects its supported surface.
 
 ## ADR-040 — Commerce is a module, entitlements are a kernel guard, and v1.0 waits for both
 
