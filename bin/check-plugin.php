@@ -402,6 +402,22 @@ function validationLiteralFinding(Node $node): ?string
     }
 
     $call = $parent->getAttribute('parent');
+    if ($call instanceof Node\Expr\FuncCall) {
+        if (! $call->name instanceof Node\Name || $call->name->toLowerString() !== 'validator') {
+            return null;
+        }
+
+        $rules = $parent->name !== null
+            ? $parent->name->toString() === 'rules'
+            : ($call->args[1] ?? null) === $parent;
+        if (! $rules) {
+            return null;
+        }
+
+        // An unqualified function call in a namespace can resolve to a local helper.
+        return $call->name->isFullyQualified() ? 'bare-validation-rule' : 'review-ambiguous-validation-rule';
+    }
+
     if ((! $call instanceof Node\Expr\MethodCall && ! $call instanceof Node\Expr\StaticCall)
         || ! $call->name instanceof Node\Identifier) {
         return null;
