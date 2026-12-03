@@ -1,0 +1,15 @@
+diff --git a/src/complete.ts b/src/complete.ts
+index fa83251..fa3a2b4 100644
+--- a/src/complete.ts
++++ b/src/complete.ts
+@@ -458 +458,2 @@ function completeAttrValue(state: EditorState, schema: Schema, tree: SyntaxNode,
+-    let attrs: readonly string[] | null | undefined = schema.globalAttrs[attrName]
++    let attrs: readonly string[] | null | undefined =
++      Object.prototype.hasOwnProperty.call(schema.globalAttrs, attrName) ? schema.globalAttrs[attrName] : undefined
+@@ -460,2 +461,4 @@ function completeAttrValue(state: EditorState, schema: Schema, tree: SyntaxNode,
+-      let elt = findParentElement(tree), info = elt ? schema.tags[elementName(state.doc, elt)] : null
+-      attrs = info?.attrs && info.attrs[attrName]
++      let elt = findParentElement(tree)
++      let tag = elt ? elementName(state.doc, elt) : null
++      let local = tag && Object.prototype.hasOwnProperty.call(schema.tags, tag) ? schema.tags[tag].attrs : null
++      attrs = local && Object.prototype.hasOwnProperty.call(local, attrName) ? local[attrName] : undefined
