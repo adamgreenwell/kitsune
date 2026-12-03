@@ -38,7 +38,19 @@ final class InlineMediaPresentation
             return new HtmlString($sanitized);
         }
 
-        $urls = self::urls($entry, $site, $body, false);
+        return new HtmlString(self::render($body, self::urls($entry, $site, $body, false)));
+    }
+
+    public static function withoutReferences(string $html): string
+    {
+        $body = self::parse($html);
+
+        return $body === null ? $html : self::render($body, []);
+    }
+
+    /** @param array<int, string> $urls */
+    private static function render(DOMElement $body, array $urls): string
+    {
         foreach (iterator_to_array($body->getElementsByTagName('img')) as $image) {
             if (! $image->hasAttribute('data-kitsune-media')) {
                 continue;
@@ -48,9 +60,12 @@ final class InlineMediaPresentation
                 $image->removeAttribute('data-kitsune-media');
                 $image->setAttribute('src', $urls[$id]);
             } else {
-                $caption = $image->parentNode instanceof DOMElement && $image->parentNode->tagName === 'figure'
-                    ? '' : $image->getAttribute('alt');
-                $image->replaceWith($body->ownerDocument->createTextNode($caption));
+                $parent = $image->parentNode;
+                $caption = $parent instanceof DOMElement && $parent->tagName === 'figure'
+                    ? trim($parent->getElementsByTagName('figcaption')->item(0)->textContent ?? '')
+                    : '';
+                $fallback = $caption === '' ? $image->getAttribute('alt') : '';
+                $image->replaceWith($body->ownerDocument->createTextNode($fallback));
             }
         }
 
@@ -59,7 +74,7 @@ final class InlineMediaPresentation
             $result .= $body->ownerDocument->saveHTML($child);
         }
 
-        return new HtmlString($result);
+        return $result;
     }
 
     /** @return array<int, string> */
