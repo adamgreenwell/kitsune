@@ -1,0 +1,43 @@
+diff --git a/src/tooltip.ts b/src/tooltip.ts
+index 1b9d7c8b831367a45b90647525c977364762f42f..066da690c3d0141560ed0824e5851d855a857def 100644
+--- a/src/tooltip.ts
++++ b/src/tooltip.ts
+@@ -669 +669,2 @@ class HoverPlugin {
+-      let bidi = view.bidiSpans(view.state.doc.lineAt(pos)).find(s => s.from <= pos! && s.to >= pos!)
++      let line = view.state.doc.lineAt(pos), offset = pos - line.from
++      let bidi = view.bidiSpans(line).find(s => s.from <= offset && s.to >= offset)
+diff --git a/test/webtest-hover.ts b/test/webtest-hover.ts
+index ca370b01e27bcf02a78a89cfda32965167b17925..74b89444537f39e9dd4001596fb9052312b495d3 100644
+--- a/test/webtest-hover.ts
++++ b/test/webtest-hover.ts
+@@ -56,0 +57,30 @@ describe("hoverTooltip", () => {
++  it("uses the line-relative bidi span on a later line", async () => {
++    let report: {pos: number, side: -1 | 1} | undefined
++    const root = document.body.querySelector("#workspace")!
++    const view = new EditorView({
++      doc: "Latin text on the first line\nabc אבגדה def",
++      extensions: hoverTooltip((_, pos, side) => {
++        report = {pos, side}
++        return null
++      }, {hoverTime: 10}),
++      parent: root
++    })
++    try {
++      const line = view.state.doc.line(2)
++      const pos = line.from + 6
++      const rect = view.coordsAtPos(pos)!
++      const x = rect.left - 1, y = (rect.top + rect.bottom) / 2
++      ist(view.posAtCoords({x, y}), pos)
++      view.dom.querySelectorAll(".cm-line")[1].dispatchEvent(
++        new MouseEvent("mousemove", {bubbles: true, clientX: x, clientY: y})
++      )
++      await waitForSuccess(() => {
++        ist(report?.pos, pos)
++        ist(report?.side, 1)
++      })
++    } finally {
++      view.destroy()
++    }
++  })
++
++

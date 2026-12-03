@@ -1,0 +1,50 @@
+diff --git a/src/commands.ts b/src/commands.ts
+index 8f15a5b11d73c04789ba9e274ea3c4af760529c6..d3bb2b0b982b8f17b07be20de98d84649ed2b5c4 100644
+--- a/src/commands.ts
++++ b/src/commands.ts
+@@ -721 +721,5 @@ function moveLine(state: EditorState, dispatch: (tr: Transaction) => void, forwa
+-    if (forward ? block.to == state.doc.length : block.from == 0) continue
++    if (forward ? block.to == state.doc.length : block.from == 0) {
++      // Other blocks reorder lines without changing their total length, so this block stays in place.
++      for (let range of block.ranges) ranges.push(range)
++      continue
++    }
+@@ -850 +854 @@ function newlineAndIndent(atEof: boolean): StateCommand {
+-      else if (from > line.from && from < line.from + 100 && !/\S/.test(line.text.slice(0, from))) from = line.from
++      else if (from > line.from && from < line.from + 100 && !/\S/.test(line.text.slice(0, from - line.from))) from = line.from
+diff --git a/test/test-commands.ts b/test/test-commands.ts
+index c3b42fb651b00bfc853f4075521c4066bf3efdf6..486689d23b2eac7b41aa9536da42973589b083c1 100644
+--- a/test/test-commands.ts
++++ b/test/test-commands.ts
+@@ -1 +1 @@
+-import {EditorState, StateCommand, Extension} from "@codemirror/state"
++import {EditorState, EditorSelection, StateCommand, Extension} from "@codemirror/state"
+@@ -98,0 +99,9 @@ describe("commands", () => {
++    it("trims only the line-local prefix before a split", () => {
++      const prefix = "heading text\n"
++      const indentation = "  |  word"
++      const first = stateStr(cmd(mkState(indentation), insertNewlineAndIndent))
++      const later = stateStr(cmd(mkState(prefix + indentation), insertNewlineAndIndent))
++      ist(first, "\n    |word")
++      ist(later, prefix + first)
++    })
++
+@@ -214,0 +224,18 @@ describe("commands", () => {
++  describe("moveLine selection at document boundaries", () => {
++    for (const [direction, command, expected] of [
++      ["up", moveLineUp, "z|ero\nt<wo>\none-wide\nf|our\nthree-wide"],
++      ["down", moveLineDown, "one-wide\nz|ero\nthree-wide\nt<wo>\nf|our"],
++    ] as const) {
++      for (let main = 0; main < 3; main++) {
++        it(`preserves all ranges going ${direction} with main range ${main}`, () => {
++          let state = mkState("z|ero\none-wide\nt<wo>\nthree-wide\nf|our")
++          state = state.update({selection: EditorSelection.create(state.selection.ranges, main)}).state
++          state = cmd(state, command)
++          ist(stateStr(state), expected)
++          ist(state.selection.mainIndex, main)
++          ist(state.selection.main, state.selection.ranges[main])
++        })
++      }
++    }
++  })
++
