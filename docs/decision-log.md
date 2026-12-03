@@ -267,6 +267,15 @@ upgrade policy or a claim to reconstruct historical field definitions (#217).
 - **The real blocker:** ACF field-group definitions and CPT registrations usually live in **PHP code or `acf-json/`, not the database.** Neither WXR nor a DB dump reliably yields the *schema* — only the values
 - Direct-DB import is meaningfully better but costs self-service file upload
 
+**Amended 2026-11-27 — Scope and identity for a retry.** Each migration belongs to one destination Site and its
+Org, even when an Org operates several Sites. Bind that migration to a stable source identity. An approved
+execution is one version of the dry-run plan, while the mapping survives multiple executions. Otherwise an
+interrupted execution can resume, yet a later approved import will create duplicates because it has a fresh
+execution ID. Two source formats can reuse mappings only when the operator explicitly identifies them as the same
+source and the adapter can prove how their typed IDs correspond. Ambiguous identities are reported as conflicts.
+The bounded existing-site scripts remain a separate track. This is a design decision for v1.3, with the storage and
+write behavior outlined in [architecture §6](architecture.md#6-migration-adapters--source-agnostic).
+
 ---
 
 ## ADR-008 — Build on full Filament v5 panels
@@ -466,7 +475,7 @@ The highest-risk open question against this ADR was whether Filament relation ma
 
 **Confirmed working.** Both relation-manager shapes render and operate under `/c/{type}/{record}/edit`: a `HasMany` (revisions) and a `BelongsToMany` through the real `entry_relations` table (ADR-015 Relational storage), including deferred `loadTable`, search, pagination, and Attach/Detach/Edit/Delete actions. Every Livewire update returned **200**; no *"Missing required parameter"* occurred anywhere. Every generated URL carried a populated `/c/<type>/` segment.
 
-**Relation managers register no routes of their own.** They are Livewire components mounted on the page, and their snapshot memo carries the original path (`admin/golfdom/c/article/1/edit`), which Livewire re-matches on update. The original fear — *"they register their own routes and URLs"* — does not apply to `RelationManager`.
+**Relation managers register no routes of their own.** They are Livewire components mounted on the page, and their snapshot memo carries the original path (`admin/publisher/c/article/1/edit`), which Livewire re-matches on update. The original fear — *"they register their own routes and URLs"* — does not apply to `RelationManager`.
 
 **`ManageRelatedRecords` pages, which do register a route, were cleared separately on 2026-09-07.** A page registered at `/{type}/{record}/related` returns 200, its Livewire updates return 200, every URL it generates carries a populated `{type}`, and its Attach action is reachable with a working modal. **ADR-012's URL contract now has no untested corners.**
 
@@ -835,8 +844,8 @@ A reader's pages live at `{prefix}/account`, `/account/sign-in` and `/account/si
 (ADR-037, as built), so `account` names the reader's own resource — their account — on every public URL a site has.
 **The v1.1 theming layer's slugs refuse `account` as a first segment.** Until then nothing public claims one: the
 reader routes are fallbacks, so a panel or host route always wins, and a page answers at exactly one address per site
-— a deeper path under the prefix (`/golfdom/x/account`) is no site's. A site whose own prefix ends in `account` under a
-sibling's (`/golfdom/account`) would make that sibling's reader pages 404: closed, never crossed.
+— a deeper path under the prefix (`/publisher/x/account`) is no site's. A site whose own prefix ends in `account` under a
+sibling's (`/publisher/account`) would make that sibling's reader pages 404: closed, never crossed.
 
 ---
 
@@ -1085,7 +1094,7 @@ and supported-engine/floor behavior. This PR contains development measurement co
 
 ### The gap this closes
 
-`tenant → entries` cannot express a base URL. `example.fr`, `fr.example.com` and `/fr` are properties of a **site**, not of a locale. And the real-world shape of a publisher is three levels, not two: an organisation owns brands, and a brand owns properties — `golfdom.com` and `mediaplanner.golfdom.com` are different sites of the same brand, and neither is a translation of the other.
+`tenant → entries` cannot express a base URL. `example.fr`, `fr.example.com` and `/fr` are properties of a **site**, not of a locale. And the real-world shape of a publisher is three levels, not two: an organisation owns brands, and a brand owns properties — `publisher.example` and `mediaplanner.publisher.example` are different sites of the same brand, and neither is a translation of the other.
 
 ### Structure
 
@@ -1100,7 +1109,7 @@ sites                          -- anything with its own base URL
   id, org_id, site_group_id, handle, name
   locale          string       -- this site's language
   url_strategy    enum         -- path | subdomain | domain
-  base_url        string       -- 'https://golfdom.com', 'https://example.com/fr'
+  base_url        string       -- 'https://publisher.example', 'https://example.com/fr'
   theme, is_primary, settings
   UNIQUE (org_id, handle)
 
@@ -1108,7 +1117,7 @@ entries
   ... site_id  FK **nullable**, indexed   -- NULL = shared across the org
 ```
 
-**Site carries locale.** `golfdom.com` (en) and `golfdom.fr` (fr) are two sites in one group. This is not a new assumption — **ADR-019 already put content locale in the public path**, and a different base URL is precisely what a site *is*. One mechanism expresses all three URL strategies with no special cases, including path prefixes, where `base_url` is simply `https://example.com/fr`.
+**Site carries locale.** `publisher.example` (en) and `publisher-fr.example` (fr) are two sites in one group. This is not a new assumption — **ADR-019 already put content locale in the public path**, and a different base URL is precisely what a site *is*. One mechanism expresses all three URL strategies with no special cases, including path prefixes, where `base_url` is simply `https://example.com/fr`.
 
 > ⚠️ **Amended 2026-09-09 — `base_url` gains a host-less form, and two derived columns.** Found while implementing public site resolution (issue #38).
 >
@@ -1248,11 +1257,11 @@ Everything else in this ADR is unchanged and still binding. The new attribute in
 
 ### Amendment — the route key must be globally unique, 2026-09-07
 
-`UNIQUE (org_id, handle)` makes a site's handle unique **within an org**, which is right: a handle is how an operator names a site inside their own organisation, and two customers may both reasonably call one "golfdom".
+`UNIQUE (org_id, handle)` makes a site's handle unique **within an org**, which is right: a handle is how an operator names a site inside their own organisation, and two customers may both reasonably call one "publisher".
 
 But the admin URL is `/admin/{site}`, and **it carries no org segment**. A segment that identifies a site therefore has to be unique across the whole installation, which `handle` is not.
 
-For most users this is merely awkward — route binding narrowed to their own sites resolves it. **For a user who belongs to both orgs it is genuinely ambiguous**: both candidates are authorised, `first()` picks one arbitrarily, and `/admin/golfdom` silently opens the wrong customer's site while making the other unreachable. Edits would land against the wrong org.
+For most users this is merely awkward — route binding narrowed to their own sites resolves it. **For a user who belongs to both orgs it is genuinely ambiguous**: both candidates are authorised, `first()` picks one arbitrarily, and `/admin/publisher` silently opens the wrong customer's site while making the other unreachable. Edits would land against the wrong org.
 
 **`sites` therefore carries a `slug` column, globally unique, and it is the route key.** `handle` is unchanged and stays org-unique. The two are separate because they answer different questions: what the operator calls this site, and which URL owns it.
 
@@ -1356,7 +1365,7 @@ php artisan kitsune:site address https://acme.example --org=acme --site=acme [--
 A reader link is mailed, so it is an absolute URL, and it is built from the site's own address — never from the
 request's `Host` (`ReaderLinks`). A site with a host of its own gives its scheme and port from `base_url` and its host
 from `canonical_host`; `base_url` itself is never printed, because it could hold a user name and password. **A host-less
-site (`/golfdom`) has no host to stand on**, so outside `local` and `testing` it mails no link, its sign-up and recovery
+site (`/publisher`) has no host to stand on**, so outside `local` and `testing` it mails no link, its sign-up and recovery
 pages answer 503, and `kitsune:readers status` names it and points at `kitsune:site address`. In `local` and `testing`
 its links are built from `APP_URL`'s scheme, host and port — so the seeded sites work for a developer — and an `APP_URL`
 that names a path, a user or a query is refused rather than guessed at. A site whose address names no scheme is treated
@@ -1372,14 +1381,14 @@ as host-less for mail.
 |---|---|
 | Site and locale as independent axes | Conceptually tidier — a site is a brand, a locale is a language — but URL strategy becomes a per-(site, locale) join table, and every query, permission check and route carries two axes instead of one. ADR-019 already implies a locale change is a URL change, which is a site. |
 | Filament tenant = Org, site as a 4th path segment | Keeps ADR-009 unchanged and one clean scoping level, but adds a fourth path parameter, more `URL::defaults` surface, and compounds the relation-manager risk that is still ADR-012's highest unknown. |
-| Filament tenant = Org, site as list state (`?site=`) | Three params and ADR-009 untouched, but it contradicts ADR-019's own principle: "Golfdom's articles" and "Landscape Management's articles" are different resources, not one resource viewed differently. |
+| Filament tenant = Org, site as list state (`?site=`) | Three params and ADR-009 untouched, but it contradicts ADR-019's own principle: "Publisher's articles" and "Landscape Management's articles" are different resources, not one resource viewed differently. |
 | Strictly site-scoped content, no sharing | Simplest scoping and easiest to secure, but a publisher with eight brands maintains eight media libraries and re-uploads the same photo eight times. |
 | A designated "shared" site holding org assets | Avoids a nullable column, but invents a site with no base URL that must be hidden from every switcher, URL resolver and site list — a special case in more places than the nullable column costs. |
 
 ### Consequences and open items
 
 - **Site count multiplies** — 8 brands × 3 locales = 24 sites. The admin needs genuine grouping in the site switcher, not a flat list. This is a v1.0 UX requirement, not a nicety
-- **Syndication across brands is a separate mechanism from translation** and must not reuse `translation_group`. Publishing one article to both `golfdom.com` and `landscapemanagement.net` crosses site groups; translation never does. Deferred to v1.1, but do not let the two share a column
+- **Syndication across brands is a separate mechanism from translation** and must not reuse `translation_group`. Publishing one article to both `publisher.example` and `trade-media.example` crosses site groups; translation never does. Deferred to v1.1, but do not let the two share a column
 - ~~Per-site entry types~~ and ~~settings inheritance~~ — **both decided in ADR-022**
 
 ---
@@ -1427,7 +1436,7 @@ Absent at every level = enabled. A row exists only where someone made a decision
 
 Magento's scope system is widely understood to be hard to debug — the community maintains an extension called **`configscopehints`** whose entire purpose is showing which scope a configuration value came from. That extension existing is the specification for what Kitsune must ship by default.
 
-**Every resolved setting displays its origin in the admin** — "inherited from site group *Golfdom*", with a link to that level — and every override is visibly an override, with a one-click revert to inherited. Opacity here is not a minor UX defect; it is what makes operators afraid to touch configuration.
+**Every resolved setting displays its origin in the admin** — "inherited from site group *Publisher*", with a link to that level — and every override is visibly an override, with a one-click revert to inherited. Opacity here is not a minor UX defect; it is what makes operators afraid to touch configuration.
 
 ### Rejected alternatives
 
@@ -1472,8 +1481,8 @@ Phase 3's settings store, with `timezone` as the first setting production code r
 **Status:** Amended · ADR-037, as built
 
 `reader_accounts` decides which of a reader's pages a site serves: `off`, `sign-in` or `open` (ADR-037). Identity is per
-org; the switch is per site, so `open` on Golfdom and `sign-in` on Golfdom FR means sign-up ~~— when it lands —~~ *(landed
-2026-10-09)* on Golfdom only, and sign-in on both.
+org; the switch is per site, so `open` on Publisher and `sign-in` on Publisher FR means sign-up ~~— when it lands —~~ *(landed
+2026-10-09)* on Publisher only, and sign-in on both.
 
 - **Default `off`**, in core's `config/kitsune.php` `settings`: a fresh install serves no reader page until an
   operator runs `kitsune:readers mode` and its site has an address (`kitsune:site address`).
@@ -2094,6 +2103,31 @@ their established shapes; malformed closing tags cannot silently discard later c
 The earlier fragment-parser reasoning remains recorded above and in the source comments.
 
 ---
+
+### 2026-11-27 amendment · Candidate for inspecting draft fields
+
+A trusted host with an established Site may use the internal `SiteDraftFields`
+candidate to inspect declared fields and check its expected blueprint fields.
+The caller supplies an actor with the ordinary entry-type view permission.
+The result has field handles, type handles, cardinality, required and inline
+flags, and a fingerprint of the current Site and schema.
+
+Inline validation also requires create permission for a new draft or update
+permission for an existing draft on that exact Site. It uses the same field
+rules as the generated Site API, applies partial validation on updates and
+checks the fingerprint again. It returns the validated values or errors by
+field path. Callers keep responsibility for the transaction and any writes.
+Promoted fields and relationships use their existing write paths. This
+candidate supplies evidence for #235's v1.2 extension audit.
+
+The internal `SiteDraftWriter` candidate puts draft metadata, field values and
+ordered relations in one transaction. It requires the active staff actor and
+the same Site and schema fingerprint. An update also supplies the draft's
+reviewed revision ID. The writer returns the saved identity and current
+revision, or validation errors with the transaction rolled back. New relation
+targets must pass the normal view policy on the current Site, including Org-shared
+entries visible there. The Site API and the writer share value partitioning.
+The host keeps ownership of source receipts and decides when to apply a plan.
 
 ## ADR-030 — kitsunecms.org runs on Kitsune, so the site waits for the blueprint
 
@@ -3686,7 +3720,7 @@ adds no third-party stability promise before v1.2.
 
 ~~**Nothing yet.** No guard, provider or model exists, and no roadmap phase scheduled one before this ADR.~~ *As built
 (2026-10-07): a reader cannot reach any panel route, asserted from the reader's side — `readers.spec.js` signs reader
-1 in and finds `/admin`, `/admin/golfdom` and `/admin/golfdom/entitlements` at the staff sign-in, where the reader's
+1 in and finds `/admin`, `/admin/publisher` and `/admin/publisher/entitlements` at the staff sign-in, where the reader's
 credentials fail; `ReaderGuardTest`, unchanged; `SkeletonReaderTest`, the skeleton's model and declaration; and the
 cross-org cases of `ReaderSessionsTest` and `readers.spec.js`. The rest of the paragraph below stays "when it lands".*
 
@@ -3745,7 +3779,7 @@ one line the host's `routes/web.php` calls, above its catch-all. Everything else
 
 **The pages.** `{prefix}/account`, `/account/sign-in` and `/account/sign-out` under each site's prefix. ⚠️ **Every
 route is a fallback**: the host's web routes register before Filament's, so an ordinary `{readerSite}/account` route
-answered `/admin/golfdom/c/account` — an entry type may be called `account` — and broke that admin page (probed);
+answered `/admin/publisher/c/account` — an entry type may be called `account` — and broke that admin page (probed);
 marked as fallbacks, a panel or host route always wins, cached or not. `ReaderArea` then answers 404, naming nothing,
 for no site, a `{readerSite}` that is not exactly the site's prefix, a panel's path on that panel's hosts, a guard or model accounts cannot
 use, and a site whose `reader_accounts` mode is `off` (ADR-022, amended) — and calls `Auth::shouldUse()` on the reader
@@ -3800,9 +3834,9 @@ or from standard input, never an option. **No reader account event is audited** 
 account half — as ADR-040 kept readers out of audit rows; the erasure's entitlement rows are audited as `forget` always
 was.
 
-**The skeleton's readers.** `DatabaseSeeder` makes four, ids fixed: Golfdom Media's 1 and 2, Rival's 3 and 4, reader 3
-with reader 1's address and a password of its own; Rival's site gains `/rival`; Golfdom Media and Rival are `open`,
-Golfdom FR `sign-in`. They replace the browser suite's `kitsune/e2e-reader-guard`, which is deleted, and the staff
+**The skeleton's readers.** `DatabaseSeeder` makes four, ids fixed: Publisher Media's 1 and 2, Rival's 3 and 4, reader 3
+with reader 1's address and a password of its own; Rival's site gains `/rival`; Publisher Media and Rival are `open`,
+Publisher FR `sign-in`. They replace the browser suite's `kitsune/e2e-reader-guard`, which is deleted, and the staff
 copy-editor `reader@kitsune.test` became `copyeditor@kitsune.test`. On every **new** install, every owner's sidebar
 gains *Entitlements* and `kitsune:entitlements status` says the guard is usable; reader pages stay 404 until an operator
 sets a mode (`kitsune:readers mode`) and gives the site a public address (`kitsune:site address`, ADR-021's 2026-10-08
@@ -5367,6 +5401,22 @@ same checks again. The token binds the displayed reverse plan. Under its own loc
 would be kept or removed differently or if the action has become receipt-only. Apply remains structure-only.
 
 ---
+
+### 2026-11-27 amendment · Candidate blueprint registration
+
+ADR-039 separates the definition an author supplies from the Org-scoped apply an
+operator runs. The internal `BlueprintRegistrar` gives trusted host providers and
+admitted module providers a registration-only path during application bootstrap.
+The existing registry and operator command consume the same definitions. The
+module kernel continues to decide which module providers may register.
+
+The registry accepts repeated registration of the same object and refuses a
+different object claiming an occupied handle, including another instance of
+the same PHP class. Definition handles and payloads are fixed for the lifetime
+of the application. Reload long-lived workers after changing provider
+configuration or module admission. The registrar is a candidate for the v1.2
+extension audit in #235. The list of author symbols above governs compatibility
+until that audit selects its supported surface.
 
 ## ADR-040 — Commerce is a module, entitlements are a kernel guard, and v1.0 waits for both
 
@@ -11996,8 +12046,8 @@ one that could not be loaded. The admin sends no policy of its own.
 > both directions — through the instance, a quiet save, in bulk, an arithmetic write's extra columns, and inside
 > `withoutScopeBecause()` — while one within it moves the file with the entry, and the hatch can still do so in bulk;
 > arithmetic on the type id and a type id that is not a positive whole number are refused. The seeder's byte-less rival
-> `image` is gone and its stored rival file carries `admin.spec.js`'s cross-org assertion, with Golfdom's own file and
-> the rival's owner seeing theirs as the two controls; `media-delivery.spec.js` asks for that file's id as Golfdom's
+> `image` is gone and its stored rival file carries `admin.spec.js`'s cross-org assertion, with Publisher's own file and
+> the rival's owner seeing theirs as the two controls; `media-delivery.spec.js` asks for that file's id as Publisher's
 > owner (404) and as the rival's (200). `entity-type-builder.spec.js` creates a media type through the builder and finds
 > the switch locked afterwards. **Private disk:** `MediaDisksTest` — private uploads go to core's `kitsune-private`,
 > local with `serve` off, defined when the provider registers; the framework's own route registration, run over the
@@ -12029,10 +12079,10 @@ one that could not be loaded. The admin sends no policy of its own.
 > guard (Codex, #151) — or that points into another org is left unlabelled, so the form refuses it rather than keeping
 > it in silence, while one on a field of any type, or to an entry in the trash, keeps its label. `MediaDeliveryTest` — a site-only
 > file is refused at a sibling site and its shared twin served. In the browser, `media-sharing.spec.js`: the shared
-> file is listed, opened, served and offered at `golfdom-fr`, where the site-only map is not; its edit page offers no
-> slug; a product saved there keeps it; a link it holds to an article only `golfdom` sees survives a save at
-> `golfdom-fr`; at `golfdom-nested`, where `image` is off, it is neither listed nor served, and neither the picker nor
-> the Attach dialog offers it, with `golfdom-fr`'s dialog as the control; on the rival's site it is refused and not
+> file is listed, opened, served and offered at `publisher-fr`, where the site-only map is not; its edit page offers no
+> slug; a product saved there keeps it; a link it holds to an article only `publisher` sees survives a save at
+> `publisher-fr`; at `publisher-nested`, where `image` is off, it is neither listed nor served, and neither the picker nor
+> the Attach dialog offers it, with `publisher-fr`'s dialog as the control; on the rival's site it is refused and not
 > offered, beside the rival's own. The image list states no total and the article list does. **Found on the way:**
 > the Related page's Attach dialog had never answered a search. Filament guessed its inverse relationship as `entries`,
 > which `Entry` does not have, and `Entry::relationsThrough()` refused the blank model Eloquent builds for `whereHas()`,
@@ -12169,7 +12219,7 @@ When it lands:
   forever* says the list's own warning, without *its file*, and the bound above 50; its restore asks no file whether it
   is published, where a media list's still names one not yet published. Its select-all selects every row it holds,
   read off its paginator for no query, and no list's page is larger than 50. At a real level 0 each article commits on
-  its own. In the browser at `/admin/golfdom/c/article`: *Select all 55* is refused with nothing deleted and kept
+  its own. In the browser at `/admin/publisher/c/article`: *Select all 55* is refused with nothing deleted and kept
   selected, fifty of it are deleted in one notification and restored in another, and *Delete selected forever* says the
   plain warning in one notification.
 - **Authorisation.** A user without `create` sees no Upload; one with `create` but not `publish` sees it disabled
@@ -12511,8 +12561,8 @@ When it lands:
 > list offers Upload and no create page, which answers 404, beside an article list keeping both; a media entry's edit
 > and view pages show its type, visibility, sharing and an *Open file* link to the route that authorises first, and
 > no status, beside an article's. And decision 2's browser half, with files uploaded here: a shared upload is listed,
-> served, offered by a picker and accepted by a save at a second site of the org; at `golfdom-nested`, where `image`
-> is off, it is neither served nor offered by the picker or the Attach dialog, with `golfdom-fr`'s dialog offering it
+> served, offered by a picker and accepted by a save at a second site of the org; at `publisher-nested`, where `image`
+> is off, it is neither served nor offered by the picker or the Attach dialog, with `publisher-fr`'s dialog offering it
 > as the control; on another org's site it is refused and not offered, beside the rival's own file; one kept to this
 > site is not listed or offered there and answers 404, and is served where it was kept.
 >

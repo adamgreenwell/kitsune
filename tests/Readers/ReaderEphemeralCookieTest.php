@@ -22,9 +22,9 @@ use Kitsune\Core\Tests\Fixtures\TestUser;
 beforeEach(function (): void {
     config(['auth.providers.users.model' => TestUser::class]);
     $this->world = ReaderFixture::world();
-    $this->reader = ReaderFixture::reader($this->world['golfdom'], 'ephemeral-reader@example.test');
+    $this->reader = ReaderFixture::reader($this->world['publisher'], 'ephemeral-reader@example.test');
     ReaderFixture::signIn($this->reader);
-    app(Context::class)->setOrg($this->world['golfdom']);
+    app(Context::class)->setOrg($this->world['publisher']);
     $this->staff = CredentialFixture::member(owner: true, email: 'ephemeral-staff@example.test');
     Auth::guard('web')->login($this->staff);
     Cookie::flushQueuedCookies();
@@ -57,7 +57,7 @@ it('expires the optional cookie on password-binding logout without a commerce pr
     Reader::withoutScopeBecause('a password changed on another request', fn ($query) => $query->whereKey($this->reader->getKey())->firstOrFail())
         ->forceFill(['password' => Hash::make('changed-on-another-request')])->saveOrFail();
     Auth::forgetGuards();
-    app(Context::class)->setOrg($this->world['golfdom']);
+    app(Context::class)->setOrg($this->world['publisher']);
 
     expect(Auth::guard(ReaderFixture::GUARD)->user())->toBeNull()
         ->and(app('session.store')->has(ReaderSessions::EPHEMERAL))->toBeFalse()

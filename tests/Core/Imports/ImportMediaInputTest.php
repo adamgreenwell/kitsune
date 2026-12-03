@@ -9,11 +9,15 @@
 declare(strict_types=1);
 
 use Illuminate\Filesystem\Filesystem;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Kitsune\Core\Imports\ImportJournal;
 use Kitsune\Core\Imports\ImportMediaAsset;
 use Kitsune\Core\Imports\ImportMediaInput;
 use Kitsune\Core\Imports\StructuredDraftInput;
+use Kitsune\Core\Media\MediaBytes;
+use Kitsune\Core\Media\MediaCustody;
 use Kitsune\Core\Media\MediaCustodyFailure;
 use Kitsune\Core\Media\MediaDisks;
 use Kitsune\Core\Media\MediaLibrary;
@@ -318,6 +322,7 @@ it('adopts the checkpointed SVG bytes after the preparation service changes', fu
         $context->setSite(Site::create(['handle' => 'primary', 'slug' => 'primary', 'name' => 'Primary']));
         $type = EntryType::create(['handle' => 'artwork', 'name' => 'Artwork', 'plural_name' => 'Artworks', 'is_media' => true]);
         $disk = Storage::fake(MediaDisks::PRIVATE);
+        Storage::fake('public');
         $svg = '<svg xmlns="http://www.w3.org/2000/svg"><title>Original</title><rect width="1" height="1"/></svg>';
         $sanitiser = new class implements SanitisesSvg
         {
@@ -350,6 +355,18 @@ it('adopts the checkpointed SVG bytes after the preparation service changes', fu
         expect($prepared)->toContain('<title>Prepared</title>')
             ->and($reservation->managed_sha256)->toBe(hash('sha256', $prepared))
             ->and($reservation->managed_sha256)->not->toBe($asset->sha256);
+
+        $orphan = dirname($reservation->managed_path).'/unclaimed.svg';
+        $partial = $reservation->managed_path.MediaBytes::PARTIAL;
+        $disk->put($orphan, $svg);
+        $disk->put($partial, $prepared);
+        expect(Artisan::call('kitsune:media-prune'))->toBe(0)
+            ->and(Artisan::output())->toContain($orphan)->not->toContain($reservation->managed_path)
+            ->and(MediaCustody::removeOrphan(DB::connection(), $reservation->disk, $reservation->managed_path))->toBe(MediaCustody::CLAIMED)
+            ->and(Artisan::call('kitsune:media-prune', ['--force' => true]))->toBe(0)
+            ->and($disk->exists($orphan))->toBeFalse()
+            ->and($disk->get($partial))->toBe($prepared)
+            ->and($disk->get($reservation->managed_path))->toBe($prepared);
 
         $sanitiser->title = 'Different output';
         $refuse = false;

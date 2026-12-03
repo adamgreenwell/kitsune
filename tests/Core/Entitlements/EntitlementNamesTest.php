@@ -67,8 +67,8 @@ const ENTITLEMENT_NAMES_HOSTILE = 'x"onfocus=alert(1)//<b>&';
 
 beforeEach(function (): void {
     Fx::boot();
-    $this->org = Fx::org('golfdom');
-    $this->site = Site::create(['handle' => 'main', 'slug' => 'golfdom-main', 'name' => 'Main', 'locale' => 'en']);
+    $this->org = Fx::org('publisher');
+    $this->site = Site::create(['handle' => 'main', 'slug' => 'publisher-main', 'name' => 'Main', 'locale' => 'en']);
     $this->rival = Org::create(['slug' => 'rival', 'name' => 'Rival']);
     app(Context::class)->setSite($this->site);
     Fx::declareReaders(Reader::class);
@@ -77,7 +77,7 @@ beforeEach(function (): void {
     entitlementNamesReader($this->org, 1, 'subscriber@kitsune.test');
     entitlementNamesReader($this->rival, 4, 'rival-subscriber@kitsune.test');
 
-    $this->owner = Fx::owner('owner@golfdom.test');
+    $this->owner = Fx::owner('owner@publisher.test');
     PanelTenancy::enter($this->site);
 
     Route::get('/test-entitlements/{tenant:slug}', static fn (): string => '')->name('filament.admin.pages.entitlements');
@@ -316,7 +316,7 @@ it('shows readers by their identifier alone until the operator shows their addre
 it('names each reader by their address beside the identifier once the operator shows them', function (): void {
     Fx::plant($this->site, '1', 'course.a');
 
-    expect(entitlementNamesOperator('shown', $this->site, ['--org' => 'golfdom']))->toBe('Readers\' addresses on [golfdom]: shown.');
+    expect(entitlementNamesOperator('shown', $this->site, ['--org' => 'publisher']))->toBe('Readers\' addresses on [publisher]: shown.');
 
     entitlementNamesWarm();
     $page = entitlementNamesPage();
@@ -366,7 +366,7 @@ it('shows or hides readers\' addresses for the whole organisation alone, and rea
     expect(DB::table('sites')->where('id', $fr->getKey())->value('settings'))->toBeNull()
         ->and(DB::table('audit_log')->whereIn('action', [SettingsWriter::SET, SettingsWriter::REVERTED])->count())->toBe(0);
 
-    entitlementNamesOperator('shown', $this->site, ['--org' => 'golfdom']);
+    entitlementNamesOperator('shown', $this->site, ['--org' => 'publisher']);
 
     // Reader 2 is never asked about here: the page's own rows are the only keys it reads.
     $queries = entitlementNamesQueries(fn () => expect(entitlementNamesCells(entitlementNamesPage()))->toBe(['1' => 'subscriber@kitsune.test']));
@@ -399,7 +399,7 @@ it('shows or hides readers\' addresses for the whole organisation alone, and rea
     entitlementNamesSiteValue($fr, null);
 
     // The org hidden: neither site names anyone, and neither reads a reader.
-    entitlementNamesOperator('hidden', $this->site, ['--org' => 'golfdom']);
+    entitlementNamesOperator('hidden', $this->site, ['--org' => 'publisher']);
 
     foreach ([[$this->site, ['1' => null]], [$fr, ['1' => null, '2' => null]]] as [$site, $cells]) {
         PanelTenancy::moveTo($site);
@@ -421,7 +421,7 @@ it('never names another organisation\'s reader, whatever the host\'s query drops
     // Rival's reader 4, named on a row of this site — what an owner who comps `4` here would see.
     Fx::plant($this->site, '1', 'course.a');
     Fx::plant($this->site, '4', 'course.b');
-    entitlementNamesOperator('shown', $this->site, ['--org' => 'golfdom']);
+    entitlementNamesOperator('shown', $this->site, ['--org' => 'publisher']);
     entitlementNamesDeclare($model, $this->owner);
 
     $page = entitlementNamesPage();
@@ -456,13 +456,13 @@ it('never names another organisation\'s reader, whatever the host\'s query drops
     'a host whose builder drops every org predicate' => [OrgBlindReader::class],
 ]);
 
-it('keeps Rival\'s page to identifiers while Golfdom\'s names its readers, and Golfdom\'s readers off Rival\'s', function (): void {
+it('keeps Rival\'s page to identifiers while Publisher\'s names its readers, and Publisher\'s readers off Rival\'s', function (): void {
     $rivalSite = Fx::site($this->rival, 'main', 'rival-main');
     Fx::plant($rivalSite, '4', 'course.r');
-    // Golfdom's reader 1, named on Rival's site — what a Rival owner who comps `1` would see.
+    // Publisher's reader 1, named on Rival's site — what a Rival owner who comps `1` would see.
     Fx::plant($rivalSite, '1', 'course.s');
 
-    entitlementNamesOperator('shown', $this->site, ['--org' => 'golfdom']);
+    entitlementNamesOperator('shown', $this->site, ['--org' => 'publisher']);
 
     PanelTenancy::moveTo($rivalSite);
     Fx::owner('owner@rival.test');
@@ -474,7 +474,7 @@ it('keeps Rival\'s page to identifiers while Golfdom\'s names its readers, and G
         ->and(entitlementNamesOnReaders($queries))->toBe([])
         ->and(entitlementNamesIntro($page))->toContain('their addresses appear here once whoever runs this installation turns them on');
 
-    // Rival's operator shows them too: Rival's own reader is named, and Golfdom's reader 1 is no account of Rival's.
+    // Rival's operator shows them too: Rival's own reader is named, and Publisher's reader 1 is no account of Rival's.
     entitlementNamesOperator('shown', $rivalSite, ['--org' => 'rival']);
     $page = entitlementNamesPage();
 
@@ -495,7 +495,7 @@ it('reads no reader for an identifier that can never be a key, and names none by
         Fx::plant($this->site, $id, 'course.n'.$n);
     }
 
-    entitlementNamesOperator('shown', $this->site, ['--org' => 'golfdom']);
+    entitlementNamesOperator('shown', $this->site, ['--org' => 'publisher']);
     entitlementNamesWarm();
 
     $page = entitlementNamesPage();
@@ -527,7 +527,7 @@ it('reads no reader for an identifier that can never be a key, and names none by
 /* 6. A host's bare delete. */
 it('says no account once the host has deleted the reader underneath', function (): void {
     Fx::plant($this->site, '1', 'course.a');
-    entitlementNamesOperator('shown', $this->site, ['--org' => 'golfdom']);
+    entitlementNamesOperator('shown', $this->site, ['--org' => 'publisher']);
 
     expect(entitlementNamesCells(entitlementNamesPage()))->toBe(['1' => 'subscriber@kitsune.test']);
 
@@ -559,7 +559,7 @@ it('shows an address only in its one stored spelling, and says so of one that is
         Fx::plant($this->site, (string) $id, 'course.h'.$id);
     }
 
-    entitlementNamesOperator('shown', $this->site, ['--org' => 'golfdom']);
+    entitlementNamesOperator('shown', $this->site, ['--org' => 'publisher']);
     $page = entitlementNamesPage();
 
     expect(entitlementNamesCells($page))->toBe([
@@ -587,7 +587,7 @@ it('shows an address only in its one stored spelling, and says so of one that is
 it('says a reader could not be read, with the SQLSTATE alone, when the readers table is missing', function (): void {
     Fx::plant($this->site, '1', 'course.a');
     Fx::plant($this->site, '7', 'course.b');
-    entitlementNamesOperator('shown', $this->site, ['--org' => 'golfdom']);
+    entitlementNamesOperator('shown', $this->site, ['--org' => 'publisher']);
     entitlementNamesDeclare(MissingTableAccount::class, $this->owner);
 
     // The engine's own SQLSTATE for a table that is not there, measured rather than assumed.
@@ -633,7 +633,7 @@ it('says a reader could not be read, with the SQLSTATE alone, when the readers t
 
 it('reads a reader model on its own connection, and says so when that connection has no readers table', function (): void {
     Fx::plant($this->site, '1', 'course.a');
-    entitlementNamesOperator('shown', $this->site, ['--org' => 'golfdom']);
+    entitlementNamesOperator('shown', $this->site, ['--org' => 'publisher']);
 
     // The same database through a connection of its own, so the read is seen to run where the model lives.
     config(['database.connections.'.ElsewhereReader::CONNECTION => config('database.connections.'.config('database.default'))]);
@@ -662,7 +662,7 @@ it('reads a reader model on its own connection, and says so when that connection
 
 it('leaves the page working when the names read is refused, and Revoke still revokes', function (): void {
     Fx::plant($this->site, '1', 'course.a');
-    entitlementNamesOperator('shown', $this->site, ['--org' => 'golfdom']);
+    entitlementNamesOperator('shown', $this->site, ['--org' => 'publisher']);
 
     // A refusal as the database reports one, its message carrying the bindings — once, on the names read alone.
     $refuse = true;
@@ -696,7 +696,7 @@ it('leaves the page working when the names read is refused, and Revoke still rev
 
 it('says why a host\'s address accessor failed in the database, and lets any other failure of its own through', function (): void {
     Fx::plant($this->site, '1', 'course.a');
-    entitlementNamesOperator('shown', $this->site, ['--org' => 'golfdom']);
+    entitlementNamesOperator('shown', $this->site, ['--org' => 'publisher']);
     entitlementNamesDeclare(ThrowingAddressReader::class, $this->owner);
 
     // A lazy accessor whose own query is refused: its SQLSTATE, as any other read of the readers.
@@ -727,7 +727,7 @@ it('says why a host\'s address accessor failed in the database, and lets any oth
 /* 9. Gates: a reader model that cannot name readers here. */
 it('shows identifiers and reads no reader where the reader model cannot name them', function (string $case): void {
     Fx::plant($this->site, '1', 'course.a');
-    entitlementNamesOperator('shown', $this->site, ['--org' => 'golfdom']);
+    entitlementNamesOperator('shown', $this->site, ['--org' => 'publisher']);
 
     if ($case === 'a token guard over the skeleton\'s reader') {
         config([
@@ -784,7 +784,7 @@ it('binds only the keys and the org for string keys, and names a row only by the
         Fx::plant($this->site, $id, 'course.s'.$n);
     }
 
-    entitlementNamesOperator('shown', $this->site, ['--org' => 'golfdom']);
+    entitlementNamesOperator('shown', $this->site, ['--org' => 'publisher']);
     $page = entitlementNamesPage();
     $cells = null;
     $queries = entitlementNamesQueries(static function () use ($page, &$cells): void {
@@ -832,7 +832,7 @@ it('reads no reader for a string identifier that could never be stored as a key,
 
     expect(DB::table('entitlements')->orderBy('id')->pluck('reader_id')->all())->toBe($neverKeys);
 
-    entitlementNamesOperator('shown', $this->site, ['--org' => 'golfdom']);
+    entitlementNamesOperator('shown', $this->site, ['--org' => 'publisher']);
     entitlementNamesWarm();
 
     $page = entitlementNamesPage();
@@ -898,7 +898,7 @@ it('never names a reader by a key the table folds into theirs', function (): voi
     entitlementNamesReader($this->org, 'abc', 'abc@kitsune.test', FoldingAccount::class);
     Fx::plant($this->site, 'ABC', 'course.a');
 
-    entitlementNamesOperator('shown', $this->site, ['--org' => 'golfdom']);
+    entitlementNamesOperator('shown', $this->site, ['--org' => 'publisher']);
     $queries = entitlementNamesQueries(fn () => expect(entitlementNamesCells(entitlementNamesPage()))->toBe(['ABC' => ENTITLEMENT_NAMES_NONE]));
 
     // The table did find `abc` for `ABC`; the row is still not the one asked about.
@@ -920,7 +920,7 @@ it('holds the page at 25 rows whatever page size a browser sets', function (int|
         Fx::plant($this->site, (string) ($n > 1 ? $n + 100 : 1), 'course.a');
     }
 
-    entitlementNamesOperator('shown', $this->site, ['--org' => 'golfdom']);
+    entitlementNamesOperator('shown', $this->site, ['--org' => 'publisher']);
 
     $page = entitlementNamesPage();
     // As `$wire.set('tableRecordsPerPage', …)` arrives: the property, then Filament's own hook for it.
@@ -943,7 +943,7 @@ it('holds the page at 25 rows whatever page size a browser sets', function (int|
 it('reads the readers once for the page, however often the page asks for its rows', function (): void {
     Fx::plant($this->site, '1', 'course.a');
     Fx::plant($this->site, '4', 'course.b');
-    entitlementNamesOperator('shown', $this->site, ['--org' => 'golfdom']);
+    entitlementNamesOperator('shown', $this->site, ['--org' => 'publisher']);
 
     $page = entitlementNamesPage();
     $queries = entitlementNamesQueries(static function () use ($page): void {
@@ -959,7 +959,7 @@ it('reads the readers once for the page, however often the page asks for its row
 it('keys the memo by the page\'s identifiers, so a row that arrives is named on the same page', function (): void {
     entitlementNamesReader($this->org, 2, 'second@kitsune.test');
     Fx::plant($this->site, '1', 'course.a');
-    entitlementNamesOperator('shown', $this->site, ['--org' => 'golfdom']);
+    entitlementNamesOperator('shown', $this->site, ['--org' => 'publisher']);
 
     $page = entitlementNamesPage();
     expect(entitlementNamesCells($page))->toBe(['1' => 'subscriber@kitsune.test']);
@@ -978,7 +978,7 @@ it('keys the memo by the page\'s identifiers, so a row that arrives is named on 
 /* 13. Kept nowhere. */
 it('says nothing of a row whose reader the page has not read — never that it has no account', function (): void {
     Fx::plant($this->site, '1', 'course.a');
-    entitlementNamesOperator('shown', $this->site, ['--org' => 'golfdom']);
+    entitlementNamesOperator('shown', $this->site, ['--org' => 'publisher']);
     $page = entitlementNamesPage();
     // A row resolved for an action, as `getTableRecord()` resolves one, and never through the page's read: the memo holds
     // nothing for it, and a false "No account in this organisation" would be worse than an empty cell.
@@ -992,7 +992,7 @@ it('says nothing of a row whose reader the page has not read — never that it h
 
 it('keeps a reader\'s address in the page\'s private memo for the request, and nowhere else', function (): void {
     Fx::plant($this->site, '1', 'course.a');
-    entitlementNamesOperator('shown', $this->site, ['--org' => 'golfdom']);
+    entitlementNamesOperator('shown', $this->site, ['--org' => 'publisher']);
 
     $page = entitlementNamesPage();
     expect(entitlementNamesCells($page))->toBe(['1' => 'subscriber@kitsune.test']);
@@ -1030,11 +1030,11 @@ it('keeps a reader\'s address in the page\'s private memo for the request, and n
 /* 14. Nobody, and a member. */
 it('refuses its rows to nobody and to a member with a 403, before reading any', function (string $who): void {
     Fx::plant($this->site, '1', 'course.a');
-    entitlementNamesOperator('shown', $this->site, ['--org' => 'golfdom']);
+    entitlementNamesOperator('shown', $this->site, ['--org' => 'publisher']);
     $page = entitlementNamesPage();
 
     // The page mounted for an owner, then called by name from a session that is not one.
-    $who === 'a member' ? Fx::member('member@golfdom.test') : Fx::nobody();
+    $who === 'a member' ? Fx::member('member@publisher.test') : Fx::nobody();
 
     $queries = entitlementNamesQueries(static function () use ($page): void {
         try {

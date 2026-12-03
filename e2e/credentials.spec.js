@@ -14,10 +14,10 @@ const crypto = require('node:crypto');
  * ⚠️ THE CREDENTIALS ARE THE TEST MODULE'S, `kitsune/e2e-credential-slots`, which `global-setup.js` enables and nothing
  * publishes. Values are made here at runtime, never written into the repository.
  *
- * This session is Golfdom's owner. The refusal for a member who is not one is `permissions.spec.js`'s.
+ * This session is Publisher's owner. The refusal for a member who is not one is `permissions.spec.js`'s.
  */
 
-const SITE = 'golfdom';
+const SITE = 'publisher';
 const PAGE = `/admin/${SITE}/credentials`;
 const SET = `/admin/${SITE}/credentials/set`;
 const REMOVE = `/admin/${SITE}/credentials/remove`;
@@ -358,15 +358,15 @@ test.describe('the credentials page', () => {
         await setValue(page, SHARED, null, v);
 
         // Another site of the same org: the same line. Status and who only — that site's chrome and dates may be French.
-        await page.goto(`/admin/golfdom-fr/credentials`);
+        await page.goto(`/admin/publisher-fr/credentials`);
         await expect(lineOf(page, SHARED, null).locator('.fi-badge').first()).toHaveText('Set');
         await expect(lineOf(page, SHARED, null)).toContainText('Alpha User');
 
         // Another org, from the side of the one crossing.
         await page.goto(PAGE);
         const token = String(await csrf(page));
-        expect((await page.request.get('/admin/rival-golfdom/credentials')).status()).toBe(404);
-        const crossed = await page.request.post('/admin/rival-golfdom/credentials/set', {
+        expect((await page.request.get('/admin/rival-publisher/credentials')).status()).toBe(404);
+        const crossed = await page.request.post('/admin/rival-publisher/credentials/set', {
             form: { _token: token, slot: 'e2e.payment-key', mode: 'test', password: value('fx_test_') },
             maxRedirects: 0,
         });
@@ -376,7 +376,7 @@ test.describe('the credentials page', () => {
 
         try {
             const rivalPage = await rival.newPage();
-            const own = await rivalPage.goto('/admin/rival-golfdom/credentials');
+            const own = await rivalPage.goto('/admin/rival-publisher/credentials');
             expect(own?.status()).toBe(200);
             await expect(lineOf(rivalPage, PAYMENT, 'test').locator('.fi-badge').first()).toHaveText(/Not set|Removed|Set/);
             await expect(rivalPage.locator('body')).not.toContainText('Alpha User');

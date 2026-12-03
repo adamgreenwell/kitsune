@@ -74,7 +74,7 @@ final readonly class WordPressSourceInput
 
             [$values, $links, $issues] = self::recordFields($fields[$row['type']] ?? [], $row['meta']);
             foreach ($issues as $field => $code) {
-                $findings[] = ['code' => $code, 'source_id' => $id, 'field' => $field];
+                $findings[] = ['code' => $code, 'source_id' => $id, 'field' => (string) $field];
             }
             $bodyField = $bodyFields[$row['type']] ?? null;
             if ($bodyField === null) {
@@ -106,13 +106,12 @@ final readonly class WordPressSourceInput
                             'relation' => $reviewed['relation'], 'attachments' => $images['attachments'], 'positions' => $images['positions'],
                         ];
                     }
-                    $notice = match (true) {
-                        $normalized !== $row['body'] => 'wordpress-body-markup-normalized',
-                        ! str_contains($row['body'], '<!-- wp:')
-                            && preg_match('/\R[ \t]*\R/u', $row['body']) === 1 => 'wordpress-body-classic-layout-needs-review',
-                        default => null,
-                    };
-                    if ($notice !== null) {
+                    $notices = [
+                        'wordpress-body-markup-normalized' => $normalized !== $row['body'],
+                        'wordpress-body-classic-layout-needs-review' => ! str_contains($row['body'], '<!-- wp:')
+                            && preg_match('/\R[ \t]*\R/u', $row['body']) === 1,
+                    ];
+                    foreach (array_keys(array_filter($notices)) as $notice) {
                         $bodyNotices[] = [
                             'position' => count($records) + 1,
                             'code' => $notice,
@@ -270,7 +269,7 @@ final readonly class WordPressSourceInput
     /**
      * @param  array<string, array{key: string, kind: string, required: bool}>  $fields
      * @param  array<string, list<?string>>  $meta
-     * @return array{array<string, scalar>, array<string, string>, array<string, string>}
+     * @return array{array<string, scalar|null>, array<string, string|null>, array<string, string>}
      */
     private static function recordFields(array $fields, array $meta): array
     {
@@ -288,6 +287,16 @@ final readonly class WordPressSourceInput
             }
 
             $raw = $valuesForField[0];
+            if ($raw === '' && ! $field['required'] && $field['kind'] === 'media-reference') {
+                $links[$handle] = null;
+
+                continue;
+            }
+            if ($raw === '' && ! $field['required'] && $field['kind'] === 'number') {
+                $values[$handle] = null;
+
+                continue;
+            }
             if ($field['kind'] === 'media-reference' && preg_match('/^[1-9][0-9]{0,63}$/D', $raw) === 1) {
                 $links[$handle] = $raw;
 

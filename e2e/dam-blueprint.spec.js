@@ -28,7 +28,7 @@ const OWNER = '.playwright/blog-owner-auth.json';
 const CONTRIBUTOR = '.playwright/dam-contributor-auth.json';
 const VIEWER = '.playwright/dam-viewer-auth.json';
 const BLOG_WRITER = '.playwright/blog-writer-auth.json';
-const GOLFDOM_OWNER = '.playwright/admin-auth.json';
+const PUBLISHER_OWNER = '.playwright/admin-auth.json';
 
 /* Made per run, so a re-run against the same database meets its own rows and not the last run's. */
 const RUN = Date.now();
@@ -110,16 +110,10 @@ async function upload(page, files) {
     await expect(dialog).toBeHidden({ timeout: 20_000 });
 }
 
-/** A signed upload URL, minted by Filament's topbar as any panel page can — `media-staging.spec.js` says why. */
-async function mintUploadUrl(page) {
-    await page.waitForFunction(() => window.Livewire && window.Livewire.all().length > 0);
-
-    return page.evaluate(() => new Promise((resolve, reject) => {
-        const topbar = window.Livewire.all().find((component) => component.name === 'Filament\\Livewire\\Topbar');
-        topbar.$wire.$on('upload:generatedSignedUrl', ({ url }) => resolve(url));
-        setTimeout(() => reject(new Error('no signed upload URL was minted')), 10_000);
-        topbar.$wire.call('_startUpload', 'probe', [{ name: 'photo.png', size: 67, type: 'image/png' }], false);
-    }));
+/** Prepare the locally signed route in the disposable app, independent of the browser's role. */
+function signedUploadPath() {
+    const url = new URL(tinker('echo app(Livewire\\Features\\SupportFileUploads\\GenerateSignedUploadUrl::class)->forLocal();'), 'http://localhost');
+    return url.pathname + url.search;
 }
 
 /** POST a file to the staging endpoint from this page, with its session and CSRF token, as Livewire's client does. */
@@ -333,9 +327,11 @@ test('lets the viewer open and download a private file, and upload nothing — r
 
     const gateRefusal = tinker('echo Kitsune\\Core\\Http\\Middleware\\GuardUploadStaging::REFUSAL;');
 
+    const url = signedUploadPath();
+
     await page.goto(`/admin/${SITE}`);
     const before = intake();
-    const refused = await stage(page, await mintUploadUrl(page));
+    const refused = await stage(page, url);
 
     expect(refused.status).toBe(403);
     expect(refused.body?.message).toBe(gateRefusal);
@@ -343,12 +339,12 @@ test('lets the viewer open and download a private file, and upload nothing — r
 
     await viewer.close();
 
-    // The control: the contributor, the same file, the same kind of URL — staged, sidecar and all.
+    // The contributor can stage the same file with the same URL.
     const contributor = await browser.newContext({ storageState: CONTRIBUTOR });
     const contributorPage = await contributor.newPage();
     await contributorPage.goto(`/admin/${SITE}`);
     const beforeContributor = intake();
-    const staged = await stage(contributorPage, await mintUploadUrl(contributorPage));
+    const staged = await stage(contributorPage, url);
 
     expect(staged.status).toBe(200);
     expect(staged.body?.paths).toHaveLength(1);
@@ -383,23 +379,23 @@ test('keeps the contributor to assets and their own site, and the Blog writer ou
 });
 
 test('keeps each org out of the other\'s library, from the side of the one crossing', async ({ browser }) => {
-    const golfdom = await browser.newContext({ storageState: GOLFDOM_OWNER });
-    const intruder = await golfdom.newPage();
+    const publisher = await browser.newContext({ storageState: PUBLISHER_OWNER });
+    const intruder = await publisher.newPage();
 
-    // Golfdom's owner holds every grant in Golfdom, and none of it reaches Inkwell's assets — the list or a file.
+    // Publisher's owner holds every grant in Publisher, and none of it reaches Inkwell's assets — the list or a file.
     const intoInkwell = await intruder.goto(`/admin/${SITE}/c/asset`);
     expect(intoInkwell?.status()).toBe(404);
 
     const file = await intruder.request.get(`/admin/${SITE}/media/${stored(PHOTO).id}`);
     expect(file.status()).toBe(404);
 
-    await golfdom.close();
+    await publisher.close();
 
     const contributor = await browser.newContext({ storageState: CONTRIBUTOR });
     const page = await contributor.newPage();
 
-    const intoGolfdom = await page.goto('/admin/golfdom/c/article');
-    expect(intoGolfdom?.status()).toBe(404);
+    const intoPublisher = await page.goto('/admin/publisher/c/article');
+    expect(intoPublisher?.status()).toBe(404);
 
     await contributor.close();
 });

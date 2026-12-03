@@ -47,7 +47,7 @@ return new class extends Migration
             $table->string('handle');
             // slug is the ROUTE key and is globally unique, because the admin
             // URL /admin/{site} has no org segment to disambiguate it. Two
-            // orgs may legitimately both call a site "golfdom"; only one can
+            // orgs may legitimately both call a site "publisher"; only one can
             // own that URL.
             $table->string('slug')->unique();
             $table->string('name');
@@ -98,7 +98,7 @@ return new class extends Migration
              *
              * 1. What this claims is a GLOBALLY SCARCE NAME, not a row an org owns. Leading
              *    with `org_id` would permit exactly what the constraint forbids — two orgs
-             *    each holding `golfdom.test`, with row order deciding which answers.
+             *    each holding `publisher.test`, with row order deciding which answers.
              * 2. Its consumer is a BOOTSTRAP. `ResolveSiteFromRequest` runs before any org
              *    context exists, because the org is derived FROM the site it returns, and
              *    says so through `withoutScopeBecause()`. There is no scope key to lead

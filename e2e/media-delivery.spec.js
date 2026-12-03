@@ -25,12 +25,12 @@ const { test, expect, request: playwrightRequest } = require('@playwright/test')
  * load-bearing risk here is URL generation across page boundaries. Walking `/c/image` → a record page → the
  * media URL crosses two of them.
  *
- * The session is Golfdom's OWNER, who holds every grant in their own org. One block reuses the copy-editor's
+ * The session is Publisher's OWNER, who holds every grant in their own org. One block reuses the copy-editor's
  * storage state — `auth-reader.setup.js`'s output, not a sign-in — because `playwright.config.js` records
  * that signing in inside a spec against one dev server and one SQLite file timed out intermittently.
  */
 
-const SITE = 'golfdom';
+const SITE = 'publisher';
 
 /*
  * ⚠️ READ INSIDE THE TEST, NOT `require`d AT THE TOP. Playwright loads spec files to collect their tests, and
@@ -129,7 +129,7 @@ test('refuses a signed-in user whose grants do not cover the type', async ({ pag
 });
 
 /**
- * ⚠️ ANOTHER ORG'S FILE, ASKED FOR BY AN OWNER. Golfdom's owner holds every grant in their own org, and the
+ * ⚠️ ANOTHER ORG'S FILE, ASKED FOR BY AN OWNER. Publisher's owner holds every grant in their own org, and the
  * file is on the global `image` type both orgs share — so neither the grants nor the type predicate can refuse
  * this. The file is shared across the rival's org, as uploads are by default (ADR-042 decision 2), so no site
  * refuses it either: the ORG boundary does — `SiteScope` admits a shared row only for its own org, and the panel's
@@ -147,7 +147,7 @@ test('answers 404 for another org\'s file, which that org\'s owner is served', a
 
     const rival = await browser.newContext({ storageState: RIVAL_STATE });
 
-    const served = await rival.request.get(`/admin/rival-golfdom/media/${rivalFileId}`);
+    const served = await rival.request.get(`/admin/rival-publisher/media/${rivalFileId}`);
 
     expect(served.status()).toBe(200);
     expect(served.headers()['content-type']).toBe('image/png');
