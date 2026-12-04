@@ -59,7 +59,7 @@ final readonly class WordPressSourceInput
 
             [$values, $links, $issues] = self::recordFields($fields[$row['type']] ?? [], $row['meta']);
             foreach ($issues as $field => $code) {
-                $findings[] = ['code' => $code, 'source_id' => $id, 'field' => $field];
+                $findings[] = ['code' => $code, 'source_id' => $id, 'field' => (string) $field];
             }
             $records[] = [
                 'source' => ['type' => $row['type'], 'id' => $id],
