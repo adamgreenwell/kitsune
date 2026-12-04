@@ -11,12 +11,14 @@ umask 077
 refuse() { printf 'Release verification refused: %s\n' "$1" >&2; exit 1; }
 mode=verify
 case "${1:-}" in fetch|verify) mode=$1; shift ;; esac
-manifest= signature= key= fingerprint= version= channel= directory= artifact= retain= work= release_inputs=
+manifest= signature= manifest_checksum= signature_checksum= key= fingerprint= version= channel= directory= artifact= retain= work= release_inputs=
 for argument in "$@"; do
     [[ "$argument" == --*=* && -n "${argument#*=}" ]] || refuse 'empty or implicit option'
     case "$argument" in
         --manifest=*) [[ -z "$manifest" ]] || refuse 'duplicate manifest'; manifest=${argument#--manifest=} ;;
         --signature=*) [[ -z "$signature" ]] || refuse 'duplicate signature'; signature=${argument#--signature=} ;;
+        --manifest-sha256=*) [[ -z "$manifest_checksum" ]] || refuse 'duplicate manifest checksum'; manifest_checksum=${argument#--manifest-sha256=} ;;
+        --signature-sha256=*) [[ -z "$signature_checksum" ]] || refuse 'duplicate signature checksum'; signature_checksum=${argument#--signature-sha256=} ;;
         --key=*) [[ -z "$key" ]] || refuse 'duplicate key'; key=${argument#--key=} ;;
         --fingerprint=*) [[ -z "$fingerprint" ]] || refuse 'duplicate fingerprint'; fingerprint=${argument#--fingerprint=} ;;
         --version=*) [[ -z "$version" ]] || refuse 'duplicate version'; version=${argument#--version=} ;;
@@ -31,8 +33,12 @@ done
 if [[ "$mode" == verify ]]; then
     [[ -n "$manifest" && -n "$signature" ]] || refuse 'missing manifest or signature'
     [[ -z "$retain" ]] || refuse 'retaining release inputs requires fetch'
+    [[ -z "$manifest_checksum" && -z "$signature_checksum" ]] || refuse 'download checksums require fetch'
 else
     [[ -z "$manifest" && -z "$signature" && -n "$artifact" ]] || refuse 'fetch requires a selected artifact and no local manifest/signature'
+    if [[ -n "$manifest_checksum" || -n "$signature_checksum" ]]; then
+        [[ "$manifest_checksum" =~ ^[a-f0-9]{64}$ && "$signature_checksum" =~ ^[a-f0-9]{64}$ ]] || refuse 'expected both release metadata checksums'
+    fi
 fi
 if [[ -n "$retain" && ( "$artifact" == release.manifest || "$artifact" == release.manifest.sig ) ]]; then
     refuse 'selected artifact conflicts with retained release inputs'
@@ -105,6 +111,12 @@ download() {
     count=$(wc -c < "$destination")
     [[ "$count" -gt 0 && "$count" -le "$maximum" ]] || refuse 'download size'
 }
+check_download_checksum() {
+    local name=$1 path=$2 expected=$3 digest
+    [[ -n "$expected" ]] || return 0
+    digest=$(openssl dgst -sha256 -r < "$path" | awk '{print $1}') || refuse "$name checksum read"
+    [[ "$digest" == "$expected" ]] || refuse "$name checksum mismatch"
+}
 control "$key" key 16384
 IFS= read -r key_header < "$work/key" || refuse 'public key header'
 [[ "${key_header%$'\r'}" == '-----BEGIN PUBLIC KEY-----' ]] || refuse 'public key format'
@@ -117,7 +129,9 @@ actual_pin=$(openssl dgst -sha256 -r < "$work/key.der" | awk '{print $1}') || re
 [[ "$actual_pin" == "$fingerprint" ]] || refuse 'untrusted public key'
 if [[ "$mode" == fetch ]]; then
     download release.manifest "$work/manifest" 65536
+    check_download_checksum manifest "$work/manifest" "$manifest_checksum"
     download release.manifest.sig "$work/signature" 1024
+    check_download_checksum signature "$work/signature" "$signature_checksum"
 else
     control "$manifest" manifest 65536
     control "$signature" signature 1024

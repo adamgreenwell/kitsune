@@ -215,6 +215,10 @@ contract, not a claim that any release exists there. The key is checked before a
 verification and complete schema/identity checks precede requesting the payload. Other-platform payloads
 are not fetched. Missing signatures, unsupported formats, wrong pins, hashes and sizes all refuse.
 
+Pass both `--manifest-sha256` and `--signature-sha256` to require the exact release metadata from a reviewed
+instruction record. The verifier checks each file when it receives it and stops before requesting the archive
+if a checksum differs.
+
 curl configuration is disabled explicitly. Transfers require verified TLS and HTTP **200**, refuse every
 redirect without following it (even if curl exits zero), and bound time and byte counts. Private download
 files live on the output filesystem with restrictive permissions. After exact size/hash checks, exclusive
@@ -249,7 +253,8 @@ bootstrap/payload sizes and hashes, literal versioned routes, and four operator 
 1. `download` obtains the bootstrap into a private directory, checks HTTP200, size and the embedded SHA-256,
    and exclusively promotes it to a checksum-named local file.
 2. `inspect` opens that local script with `less`. Inspection is the operator's deliberate step.
-3. `run` rechecks the local script's size/hash before invoking its authenticated selected-payload fetch.
+3. `run` rechecks the local script's size and checksum. It passes the recorded manifest and signature
+   checksums to the verifier before the selected payload is fetched.
 4. `one_liner` combines download and run with the same literal pins and checks. It skips inspection only.
 
 The operator obtains this record and its fingerprint through an independently trusted, reviewed channel,
