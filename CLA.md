@@ -63,30 +63,26 @@ The corporate variant is otherwise identical to the individual terms.
 ## Signing
 
 Signing happens on your first pull request — a bot comments with a link, you agree once by
-replying to it, and it never asks again. Your GitHub username and the date are recorded on a
-separate `cla-signatures` branch.
+replying to it, and it never asks again. The bot records your signature on the separate
+`cla-signatures` branch.
 
-⚠️ **What the signing bot records, stated exactly rather than approximately.** Read out of the
-pinned action's own source (`contributor-assistant/github-action` v2.6.1) rather than from its
-documentation, because a privacy claim taken on trust is not a claim:
+The signatures file has six fields per signer. These come from
+`contributor-assistant/github-action` v2.6.1 at the pinned commit `ca4a40a`.
 
 | Field | What it is |
 |---|---|
 | `name` | your GitHub login |
 | `id` | your GitHub numeric user id |
 | `comment_id` | the id of the comment you signed with |
-| `body` | the signing sentence itself, lowercased |
 | `created_at` | when you signed |
 | `repoId` | this repository's numeric id |
 | `pullRequestNo` | the pull request you signed on |
 
 **No email address, no postal address, no employer, and no name beyond your GitHub login.**
 
-An earlier draft of this section claimed only a username and a date were stored. That was
-wrong — review caught it, and verifying against the source found one field (`body`) that the
-review had not listed either. The reasoning `pii_class` applies to an **org's** fields
-(ADR-020) applies to the project's own records too, and it starts with saying accurately what
-is held.
+The action normalizes the comment text to check for the signing phrase and removes
+the text before saving the record. The stored `comment_id` refers to the original
+pull request comment. [Comment processing](https://github.com/contributor-assistant/github-action/blob/ca4a40a7d1004f18d9960b404b97e5f30a505a08/dist/index.js#L831-L865) · [Signature writer](https://github.com/contributor-assistant/github-action/blob/ca4a40a7d1004f18d9960b404b97e5f30a505a08/dist/index.js#L345-L372)
 
 ⚠️ **The bot is wired up and deliberately switched off.** `.github/workflows/cla.yml` is gated
 on a repository variable, so enabling it is a settings change rather than a code change — and
@@ -116,7 +112,7 @@ promise the workflow's gate exists to prevent.
 - [ ] **The corporate variant reviewed**, including how the list of authorised employees is
       maintained — a roster in a public repository is personal data the project does not need,
       and the section above is deliberately thin on the mechanism
-- [ ] **The signature record re-verified against the pinned action SHA**, and the seven-field
+- [ ] **The signature record re-verified against the pinned action SHA**, and the six-field
       table above confirmed still accurate. The workflow pins a commit rather than a tag so this
       cannot change underneath the disclosure
 
@@ -130,12 +126,15 @@ the bot until this checklist is complete", so an *"enable the bot"* checkbox ins
 could never be ticked without breaking the rule that gates it — a circular prerequisite, which
 review caught. It is a step that follows a completed list, not a member of it.
 
-1. Add `PERSONAL_ACCESS_TOKEN` — a fine-grained PAT scoped to this repository alone, with
-   Contents: read and write
-2. Set the repository variable `CLA_ENABLED` to `true`
-
-Both are settings changes rather than code changes, which is why the gate is a variable and not
-a commented-out trigger.
+1. Qualify the signature write and PR check in a disposable repository. The pinned action
+   uses `GITHUB_TOKEN` for this repository's signature file. Its personal access token is
+   for remote signature storage. This workflow stores signatures in this repository.
+2. Resolve the automatic recheck before enabling the workflow. The pinned action inspects
+   prior runs and uses `GITHUB_TOKEN` to request a rerun after a failure. The workflow grants
+   Contents, Pull requests and Statuses. GitHub requires Actions write access for the rerun.
+   [Pinned recheck code](https://github.com/contributor-assistant/github-action/blob/ca4a40a7d1004f18d9960b404b97e5f30a505a08/dist/index.js#L428-L502) · [GitHub rerun permissions](https://docs.github.com/en/rest/actions/workflow-runs#re-run-a-workflow)
+3. Set the repository variable `CLA_ENABLED` to `true` after those checks and the review
+   above are complete.
 
 ---
 
