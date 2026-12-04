@@ -1831,6 +1831,14 @@ or extracts the fetched payload. Final package resolution/bundle proof, native/D
 signing/publication with independent fetched-byte verification remain open under #213–#216. The existing
 core-only split workflow cannot silently stand in for the skeleton's complete first-party dependency graph.
 
+### Amendment — Keep the interactive shell in development, 2026-12-04 (#216)
+
+The skeleton puts Laravel Tinker in `require-dev`. A development Composer install still provides
+the interactive shell. The native and Docker runtime archive uses `--no-dev`, so the packaged
+installation ships the audited operator commands for first-owner setup and Site address changes.
+An operator who needs an interactive maintenance shell can declare Tinker in the host application's
+own Composer manifest.
+
 ---
 
 ## ADR-027 — The resource floor is a designed constraint, with a number
