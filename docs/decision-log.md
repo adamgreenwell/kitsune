@@ -3564,13 +3564,56 @@ Any one of these, and none is a schedule:
 2. Evidence justifies promoting chat into core, which would mean amending ADR-027 first.
 3. Wayfindr passes 1.0 and a second real host needs its domain in-process.
 
-### Open, and deliberately not decided here
+### Questions open at the original decision
 
 - **How the widget reaches a page.** Server-rendered into the theme's markup, or loaded client-side. The first puts a
   per-reader token into a cacheable document; the second costs a request and needs the token fetched from a same-origin
   endpoint. The theme layer and Kitsune's caching (both v1.1) decide this together, and neither exists.
 - **What the site does when Wayfindr is unreachable**, for the widget and for the webhook receiver's replay.
 - **Which identifier is stable**, per the warning above.
+
+### Amendment 2026-12-04 — Site identity, key custody and provider outages
+
+The November amendment settles how the widget gets its authorization. Adopt the proposed local identity
+and recovery design. [Support integration #234](https://github.com/adamgreenwell/kitsune/issues/234)
+
+- **Site and reader identity.** The optional support module assigns each participating Site an immutable
+  random UUID v4. It keeps that UUID across address changes, unlinking and recovery of the same Site.
+  A copy provisioned as a new Site gets its own UUID.
+  Use the host account's immutable erasure anchor as the reader identifier. A replacement account gets its
+  own anchor. If either UUID is missing or invalid, refuse identified support. Both UUIDs stay in Kitsune.
+  The provider receives the HMAC over their canonical lowercase forms, separated by a colon.
+  [Host anchor contract](../packages/core/src/Readers/Contracts/AnchorsReaderErasure.php)
+- **Backup and recovery.** The module generates one 256-bit subject derivation key per installation and stores
+  it as encrypted module-owned data in the application database, using the installation's application key
+  ring. The database backup carries the encrypted key and Site UUIDs together. Backup and restore also require
+  the matching application keys. Re-encrypting the stored key during application-key rotation preserves
+  the subject derivation key. Keep provider credentials separate, scoped to their linked Site. If link or
+  privacy records already exist and the derivation key is missing or unreadable, refuse issuance and surface
+  the recovery problem. Restored copies start with outbound support disabled, including queued work. An
+  isolated rehearsal keeps original provider links disconnected. To recover the original service, verify
+  key custody and replay the local erasure records first. Re-admit the original links for privacy
+  reconciliation, then resume identified support after pending erasures have been reconciled.
+  [Backup and restore](backup-restore.md)
+- **Unavailable provider.** The Site page remains usable and the support control can report temporary
+  unavailability. Recheck current consent, reader session and active Site link before every private,
+  same-origin authorization. The widget drops its reader identity or shuts down on sign-out, consent
+  withdrawal or identity reset. A verified webhook gets a success response after its durable receipt and
+  effects commit. Give the provider a retryable response when storage is unavailable, and accept an already
+  committed delivery without repeating the effects.
+- **Privacy during outages.** Capture the provider subject and link references before local account deletion.
+  Persist erasure work per link in the local erasure transaction, then contact the provider after commit.
+  Retain former link references while their outstanding subjects still need reconciliation. An export
+  identifies unavailable provider data. An erasure stays pending until the provider acknowledges completion.
+  Retries use the provider's documented idempotency and acknowledgement contract.
+
+Published Wayfindr v1.7.2 verifies a Site-keyed HMAC over the external identifier alone. Its visitor
+integration routes support listing and reading visitor records. Identified sessions require a published
+release with expiring authorization, identity reset and revocation, and export and erasure by external
+subject. The local and cross-service behavior above remains to be implemented and qualified.
+[Provider release](https://github.com/adamgreenwell/wayfindr/releases/tag/v1.7.2) ·
+[Visitor verifier](https://github.com/adamgreenwell/wayfindr/blob/91d020ec85091bf3269a70feea65f0bd0b625897/apps/server/app/Support/Visitors/VisitorIdentityVerification.php) ·
+[Integration routes](https://github.com/adamgreenwell/wayfindr/blob/91d020ec85091bf3269a70feea65f0bd0b625897/apps/server/routes/api.php)
 
 ### Enforced by
 
