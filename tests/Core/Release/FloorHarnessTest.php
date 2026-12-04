@@ -434,7 +434,7 @@ it('resolves fresh when told nothing, even if the checkout holds a stale skeleto
     floorStubs($this->dir);
 
     $repo = $this->dir.'/repo';
-    foreach (['bin', 'skeleton/database', 'skeleton/bootstrap/cache', 'packages/core'] as $path) {
+    foreach (['bin', 'skeleton/database', 'skeleton/bootstrap/cache', 'skeleton/vendor', 'packages/core/vendor'] as $path) {
         File::makeDirectory($repo.'/'.$path, 0755, true);
     }
     File::copy($this->harness, $repo.'/bin/benchmark-floor.sh');
@@ -443,6 +443,19 @@ it('resolves fresh when told nothing, even if the checkout holds a stale skeleto
     File::put($repo.'/skeleton/composer.json', '{"name":"kitsune/kitsune"}');
     File::put($repo.'/packages/core/composer.json', '{"name":"kitsune/core"}');
     File::put($repo.'/skeleton/composer.lock', (string) json_encode(['packages' => [['name' => 'laravel/framework', 'version' => 'v1.0.0-stale']]]));
+    File::put($repo.'/skeleton/vendor/.prior-install', 'skeleton dependencies');
+    File::put($repo.'/packages/core/vendor/.prior-install', 'package dependencies');
+    File::put($this->dir.'/bin/cp', <<<'STUB'
+        #!/usr/bin/env bash
+        for source in "$@"; do
+          if [[ -f "$source/vendor/.prior-install" || -f "$source/.prior-install" ]]; then
+            echo 'Attempted to copy dependencies from an earlier install' >&2
+            exit 1
+          fi
+        done
+        exec /bin/cp "$@"
+        STUB);
+    chmod($this->dir.'/bin/cp', 0755);
 
     $run = runHarness($this->dir, $repo.'/bin/benchmark-floor.sh', ['--entries', '25']);
 
