@@ -579,6 +579,43 @@ it('uses the registered operator command for an exact preview, apply and status'
     }
 });
 
+it('explains a stale approval without changing the imported draft', function (): void {
+    $draft = journalFixtureDraft($this->type);
+    $first = $this->journal->preview('catalogue', 'json', hash('sha256', 'first snapshot'), [$draft], true);
+    $stale = $this->journal->preview(
+        'catalogue', 'json', hash('sha256', 'second snapshot'), [array_replace($draft, ['title' => 'Update'])], true,
+    );
+    [$entryId] = $this->journal->apply($first->report(), $first->digest());
+    $kernel = app(Kernel::class);
+    $kernel->registerCommand(app(ImportDraftsCommand::class));
+    $path = tempnam(sys_get_temp_dir(), 'kitsune-stale-approval-');
+    if ($path === false) {
+        throw new RuntimeException('Could not allocate fixture input.');
+    }
+
+    try {
+        file_put_contents($path, $stale->report());
+        $output = new BufferedOutput;
+        $exit = $kernel->call('kitsune:import-drafts', [
+            'action' => 'apply',
+            'path' => $path,
+            '--org' => 'home',
+            '--site' => 'home',
+            '--approval' => $stale->digest(),
+        ], $output);
+
+        $entry = Entry::findOrFail($entryId);
+        expect($exit)->toBe(1)
+            ->and($output->fetch())->toContain('The approved destination revision is stale.')
+            ->and($entry->title)->toBe($draft['title'])
+            ->and($entry->revisions()->count())->toBe(1)
+            ->and(ImportActionReceipt::count())->toBe(1)
+            ->and($this->journal->progress($stale->report(), $stale->digest())[0]['outcome'])->toBe('pending');
+    } finally {
+        unlink($path);
+    }
+});
+
 it('approves a local WordPress projection through the command and refuses its source findings', function (): void {
     $kernel = app(Kernel::class);
     $kernel->registerCommand(app(ImportDraftsCommand::class));

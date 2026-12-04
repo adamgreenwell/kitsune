@@ -637,7 +637,9 @@ final readonly class ImportJournal
                 }
 
                 if ($revisionId !== $expectedRevisionId) {
-                    throw new RuntimeException('The approved destination revision is stale.');
+                    throw new DomainException(
+                        'The approved destination revision is stale. Check status, then abandon this approval before preparing a new preview.',
+                    );
                 }
             }
 
