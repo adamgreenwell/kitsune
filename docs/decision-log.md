@@ -1358,6 +1358,18 @@ php artisan kitsune:site address https://acme.example --org=acme --site=acme [--
 
 **Left as they are, and stated.** Taking an address away, so a site is admin-only again, still needs `tinker` (Adam, 2026-10-08: not in this pull request). A prefix under a panel's path, or ending in `account`, still saves and fails closed with a 404 (ADR-019's 2026-10-07 amendment); a fix for that belongs in `Site`, for every way in. A reader signed in on a site's old host signs in again on its new one. `kitsune:readers status` names a site with no address and points at this command.
 
+### Amendment — return a site to admin-only mode, 2026-12-04
+
+```sh
+php artisan kitsune:site address --clear --org=acme --site=acme --force
+```
+
+Clearing a live address uses the same confirmation, scoped lookup, host lock, and stale-claim check
+as moving it. It clears `base_url`, releasing the derived host and path. The former public and reader
+routes stop resolving to that Site. Its admin access, records, and address strategy remain available.
+The command refuses a URL with `--clear`, and repeating the clear on an already cleared Site succeeds.
+The first clear records `site.address_cleared` without a URL in the same transaction as the change.
+
 ### Amendment — a host-less site's mailed links, 2026-10-09
 
 **Status:** Amended · ADR-037, reader accounts' second part, as built
