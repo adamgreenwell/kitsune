@@ -226,6 +226,21 @@ it('finalizes a staged media mapping and links it after a rollback without creat
 
         [$reservationId] = $journal->stageMedia($plan->report(), $plan->digest(), $root);
         $reservation = ImportMediaReservation::findOrFail($reservationId);
+        $changedDuringPreparation = false;
+        ImportMediaReservation::updated(static function (ImportMediaReservation $updated) use ($mediaType, &$changedDuringPreparation): void {
+            if (! $changedDuringPreparation && $updated->wasChanged('managed_sha256')) {
+                $changedDuringPreparation = true;
+                $mediaType->update(['settings' => ['accepts' => ['jpeg']]]);
+            }
+        });
+        expect(fn () => $journal->apply($plan->report(), $plan->digest()))
+            ->toThrow(DomainException::class, 'destination schema changed')
+            ->and($changedDuringPreparation)->toBeTrue()
+            ->and($reservation->fresh()->entry_id)->toBeNull()
+            ->and($mediaStatus()[0]['outcome'])->toBe('staged')
+            ->and($disk->exists($reservation->managed_path))->toBeFalse();
+        $mediaType->update(['settings' => []]);
+
         $refuse = true;
         ImportMapping::creating(static function () use (&$refuse): ?bool {
             return $refuse ? false : null;

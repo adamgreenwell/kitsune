@@ -71,6 +71,8 @@ final class Distribution
             '@SIZE@' => (string) $bootstrap['size'], '@BOUND@' => (string) ($bootstrap['size'] + 1),
             '@LIMIT@' => (string) ((int) ceil($bootstrap['size'] / 512) + 2), '@HASH@' => $bootstrap['sha256'],
         ]);
+        $manifestHash = hash('sha256', $manifest->bytes());
+        $signatureHash = hash('sha256', $signature);
         $run = strtr(<<<'BASH'
             set -euo pipefail
             export LC_ALL=C
@@ -78,22 +80,29 @@ final class Distribution
             [[ "$(wc -c < ./@LOCAL@)" -eq @SIZE@ ]] || exit 1
             digest=$(head -c @BOUND@ ./@LOCAL@ | openssl dgst -sha256 -r | awk '{print $1}') || exit 1
             [[ "$digest" == @HASH@ && "$(wc -c < ./@LOCAL@)" -eq @SIZE@ ]] || exit 1
-            bash ./@LOCAL@ fetch --key="$PWD/release-public.pem" --fingerprint=@PIN@ --version=@VERSION@ --channel=@CHANNEL@ --directory="$PWD" --artifact=@ARTIFACT@ || exit 1
+            bash ./@LOCAL@ fetch \
+                --key="$PWD/release-public.pem" --fingerprint=@PIN@ --version=@VERSION@ --channel=@CHANNEL@ \
+                --manifest-sha256=@MANIFEST_HASH@ --signature-sha256=@SIGNATURE_HASH@ \
+                --directory="$PWD" --artifact=@ARTIFACT@@RETAIN@ || exit 1
             BASH, [
             '@LOCAL@' => $local, '@SIZE@' => (string) $bootstrap['size'],
             '@BOUND@' => (string) ($bootstrap['size'] + 1), '@HASH@' => $bootstrap['sha256'],
             '@PIN@' => $fingerprint, '@VERSION@' => $manifest->version, '@CHANNEL@' => $manifest->channel,
+            '@MANIFEST_HASH@' => $manifestHash, '@SIGNATURE_HASH@' => $signatureHash,
             '@ARTIFACT@' => $artifactName,
         ]);
 
-        return [
+        $installRun = str_replace('@RETAIN@', ' --retain=release-inputs', $run);
+        $run = str_replace('@RETAIN@', '', $run);
+
+        $record = [
             'format' => 'kitsune-release-instructions-v1',
             'publication_verified' => false,
             'version' => $manifest->version, 'channel' => $manifest->channel,
             'source' => $manifest->source, 'tree' => $manifest->tree,
             'fingerprint' => $fingerprint,
-            'manifest_sha256' => hash('sha256', $manifest->bytes()),
-            'signature_sha256' => hash('sha256', $signature),
+            'manifest_sha256' => $manifestHash,
+            'signature_sha256' => $signatureHash,
             'manifest_url' => $base.'release.manifest', 'signature_url' => $base.'release.manifest.sig',
             'bootstrap' => $bootstrap + ['url' => $base.$bootstrapName, 'local_name' => $local],
             'artifact' => $artifact + ['url' => $base.$artifactName], 'packages' => $manifest->packages,
@@ -103,6 +112,13 @@ final class Distribution
             'one_liner' => 'bash -c '.self::quote(str_replace("\\\n", '', $download."\n".$run)),
             'scope' => 'Obtain instructions and fingerprint independently; place the independently trusted key at ./release-public.pem in an operator-controlled directory. Download, inspect, then run the pinned verifier. The companion command skips inspection only. Both fetch one authenticated payload; neither extracts or executes it. URLs describe separately authorized publication, not existing downloads or host/install qualification.',
         ];
+
+        if ($artifact['role'] === 'native') {
+            $record['install_run'] = 'bash -c '.self::quote($installRun);
+            $record['install_one_liner'] = 'bash -c '.self::quote(str_replace("\\\n", '', $download."\n".$installRun));
+        }
+
+        return $record;
     }
 
     private static function quote(string $script): string
