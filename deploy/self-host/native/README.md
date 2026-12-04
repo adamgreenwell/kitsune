@@ -8,8 +8,9 @@ packages. Ubuntu 26.04 uses Ubuntu PHP 8.5. Ubuntu 22.04 and 24.04 use PHP 8.4 f
 
 ## Verify and install
 
-Obtain the exact application archive, manifest and detached signature as described in the
-[release verification workflow](../../../docs/release-artifacts.md). Independently confirm the public
+Use the generated `install_run` command described in the
+[release verification workflow](../../../docs/release-artifacts.md#generate-a-concrete-distribution-record)
+to download the application archive, manifest and detached signature together. Independently confirm the public
 key fingerprint. Inspect the installer and its Nginx configuration in the matching release source.
 Run it on the dedicated target with available ports 80 and 8080.
 

@@ -221,6 +221,11 @@ files live on the output filesystem with restrictive permissions. After exact si
 hard-link promotion refuses an existing or racing destination; there is no overwrite/copy fallback.
 Only the invocation's fixed temporary files are removed. Any refusal exits nonzero with no success receipt.
 
+For a self-host installation, add `--retain=release-inputs` to fetch. The receipt names a new private
+`release_directory` relative to the requested output directory. It contains the selected archive,
+`release.manifest` and `release.manifest.sig` from the same verified download. Keep using the
+independently trusted public key.
+
 ## Generate a concrete distribution record
 
 The maintainer-side `instructions` command first authenticates the manifest and verifies **all** local
@@ -252,8 +257,12 @@ and places the separately trusted public key at `./release-public.pem` in an ope
 directory. The commands run there. They never download a key/checksum to establish its own trust or pipe an
 unverified HTTP response into Bash. They preserve existing files, and refuse a changed inspected bootstrap.
 Run generated commands with Bash; both forms leave one verified payload for a later explicit install step.
-Neither form executes/extracts that payload or qualifies its host, platform, package resolution or upgrade
-origin. Final installer invocation instructions are supplied when #215/#216 integrate their actual formats.
+For a native application archive, the record also provides `install_run` and `install_one_liner`.
+Use `install_run` after inspecting the downloaded bootstrap, or use `install_one_liner` to
+download and verify in one command. Read `release_directory` in the final JSON receipt, then use
+its three files with the [native installer](../deploy/self-host/native/README.md#verify-and-install)
+or [Docker build](../deploy/self-host/docker/README.md#verify-and-build-the-image).
+The commands stop at verified input files.
 
 Generation is offline and reports `publication_verified: false`. It makes no request and cannot establish
 that a URL exists, redirects are absent on the real host, or publication was authorized. A concrete test
