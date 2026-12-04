@@ -75,7 +75,7 @@ final readonly class ImportJournal
                 continue;
             }
 
-            $identity = $action['source_type'].':'.hash('sha256', $action['source_id']);
+            $identity = DraftRelations::identity($action['source_type'], $action['source_id']);
             $slug = $action['entry_type_id'].':'.$action['slug'];
             $type = $availableTypes->get($action['entry_type_id']);
             $conflict = match (true) {
@@ -97,33 +97,46 @@ final readonly class ImportJournal
             $positions[] = $position;
         }
 
-        foreach ($this->relationFindings($records, $source, $siteId, $availableTypes, $media) as $finding) {
-            $findings[] = ['position' => $positions[$finding['position'] - 1], 'code' => $finding['code']];
-        }
-
+        $uniqueMedia = [];
+        $mediaFindings = [];
         foreach ($media as $index => $asset) {
             $position = count($drafts) + $index + 1;
+            $identity = DraftRelations::identity($asset->sourceType, $asset->sourceId);
+            if (isset($identities[$identity])) {
+                $mediaFindings[] = ['position' => $position, 'code' => 'repeated-source-identity', 'source_id' => $asset->sourceId];
+
+                continue;
+            }
+            $identities[$identity] = true;
+            $uniqueMedia[] = $asset;
+
             if ($asset->entryTypeId !== null) {
                 $type = $availableTypes->get($asset->entryTypeId)?->fresh();
                 if ($type?->is_media !== true) {
-                    $findings[] = ['position' => $position, 'code' => 'unavailable-media-type'];
+                    $mediaFindings[] = ['position' => $position, 'code' => 'unavailable-media-type'];
                 } else {
                     $formats = MediaFormats::namedBy($type->settings, $type->handle);
                     if ($formats !== null && ! in_array(MediaFormats::of(MediaIntake::extensionOf($asset->originalName)), $formats, true)) {
-                        $findings[] = ['position' => $position, 'code' => 'unsupported-media-format'];
+                        $mediaFindings[] = ['position' => $position, 'code' => 'unsupported-media-format'];
                     }
                 }
             }
             $conflict = app(ImportMediaReservations::class)->previewConflict($source, $siteId, $asset);
             if ($conflict !== null) {
-                $findings[] = ['position' => $position, 'code' => $conflict];
+                $mediaFindings[] = ['position' => $position, 'code' => $conflict];
             }
             try {
                 ImportMediaInput::inspect($mediaRoot ?? '', $asset);
             } catch (DomainException) {
-                $findings[] = ['position' => $position, 'code' => 'unavailable-media-asset'];
+                $mediaFindings[] = ['position' => $position, 'code' => 'unavailable-media-asset'];
             }
         }
+
+        $media = $uniqueMedia;
+        foreach ($this->relationFindings($records, $source, $siteId, $availableTypes, $media) as $finding) {
+            $findings[] = ['position' => $positions[$finding['position'] - 1], 'code' => $finding['code']];
+        }
+        array_push($findings, ...$mediaFindings);
 
         $schemaDigest = ImportSchema::digest($availableTypes->only([...array_column($records, 'entry_type_id'), ...array_filter(array_column($media, 'entryTypeId'))]));
 
