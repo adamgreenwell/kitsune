@@ -307,10 +307,10 @@ final readonly class ImportJournal
             }
         }
 
-        $schema = ImportSchema::digest($availableTypes->only([
+        $schema = ImportSchema::capture($availableTypes->only([
             ...array_column($plan->records, 'entry_type_id'), ...array_column($plan->media, 'entryTypeId'),
         ]));
-        if (! hash_equals($plan->schemaDigest, $schema)) {
+        if (! hash_equals($plan->schemaDigest, $schema->fingerprint())) {
             throw new DomainException('The destination schema changed. Review a new import preview.');
         }
 
@@ -331,7 +331,7 @@ final readonly class ImportJournal
         $execution = $this->recordApproval((int) $source->getKey(), $approvedDigest);
         $this->transitionExecution($plan->siteId, $execution->id, 'active');
 
-        app(ImportMediaReservations::class)->finalize($execution->id, $plan);
+        app(ImportMediaReservations::class)->finalize($execution->id, $plan, $schema);
 
         $entries = [];
         foreach ($plan->records as $index => $action) {
@@ -346,7 +346,7 @@ final readonly class ImportJournal
                 $execution->id,
                 $action['source_type'],
                 $action['source_id'],
-                $action['entry_type_id'],
+                $availableTypes->get($action['entry_type_id']),
                 [
                     'title' => $action['title'], 'slug' => $action['slug'],
                     'values' => $action['values'] ?? [], 'links' => $action['links'] ?? [],
@@ -354,13 +354,14 @@ final readonly class ImportJournal
                 ],
                 $action['expected_revision_id'],
                 $index + 1,
+                $schema,
             );
             $entries[] = (int) $entry->getKey();
         }
 
         foreach ($plan->records as $index => $action) {
             if (($action['links'] ?? []) !== []) {
-                $this->writeLinks($plan->siteId, $execution->id, count($plan->records) + $index + 1, $action, $availableTypes);
+                $this->writeLinks($plan->siteId, $execution->id, count($plan->records) + $index + 1, $action, $availableTypes, $schema);
             }
         }
         $this->transitionExecution($plan->siteId, $execution->id, 'completed');
@@ -401,9 +402,9 @@ final readonly class ImportJournal
      * @param  DraftAction  $action
      * @param  Collection<int, EntryType>  $types
      */
-    private function writeLinks(int $siteId, int $executionId, int $position, array $action, Collection $types): void
+    private function writeLinks(int $siteId, int $executionId, int $position, array $action, Collection $types, ImportSchema $schema): void
     {
-        TransactionRecovery::run(DB::connection(), function () use ($siteId, $executionId, $position, $action, $types): void {
+        TransactionRecovery::run(DB::connection(), function () use ($siteId, $executionId, $position, $action, $types, $schema): void {
             $execution = ImportExecution::query()->where('site_id', $siteId)->lockForUpdate()->findOrFail($executionId);
             $source = ImportSource::query()->where('site_id', $siteId)->lockForUpdate()->findOrFail($execution->import_source_id);
             if ($this->receiptQuery($siteId, $executionId)->where('position', $position)->lockForUpdate()->exists()) {
@@ -423,7 +424,8 @@ final readonly class ImportJournal
 
             $links = $action['links'] ?? [];
             $resolved = [];
-            $fields = DraftRelations::validate($types->get($action['entry_type_id']), $links, false,
+            $type = $schema->currentType($types->get($action['entry_type_id']));
+            $fields = DraftRelations::validate($type, $links, false,
                 function (string $kind, string $id) use ($siteId, $execution, $types, &$resolved): ?string {
                     $target = $this->mappedEntry($siteId, $execution->import_source_id, $kind, $id);
                     if ($target === null || ! $types->has($target->entry_type_id)) {
@@ -643,12 +645,14 @@ final readonly class ImportJournal
         int $executionId,
         string $sourceType,
         string $sourceId,
-        int $entryTypeId,
+        EntryType $type,
         array $content,
         ?int $expectedRevisionId,
         int $position,
+        ImportSchema $schema,
     ): Entry {
         $siteId = $this->siteId();
+        $entryTypeId = $type->id;
 
         if (! self::validKey($sourceType) || $sourceId === '' || strlen($sourceId) > 4096) {
             throw new InvalidArgumentException('Invalid import record identity.');
@@ -661,7 +665,7 @@ final readonly class ImportJournal
         ];
 
         return TransactionRecovery::run(DB::connection(), function () use (
-            $siteId, $executionId, $sourceType, $sourceId, $entryTypeId, $attributes, $expectedRevisionId, $position
+            $siteId, $executionId, $sourceType, $sourceId, $type, $entryTypeId, $attributes, $expectedRevisionId, $position, $schema
         ): Entry {
             $execution = ImportExecution::query()->where('site_id', $siteId)->lockForUpdate()->findOrFail($executionId);
 
@@ -707,13 +711,14 @@ final readonly class ImportJournal
                 }
 
                 if ($revisionId !== $expectedRevisionId) {
-                    throw new RuntimeException('The approved destination revision is stale.');
+                    throw new DomainException(
+                        'The approved destination revision is stale. Check status, then abandon this approval before preparing a new preview.',
+                    );
                 }
             }
 
-            $type = EntryType::query()->findOrFail($entryTypeId);
             $entry->fill(DraftFieldValues::attributes(
-                $type, $creating ? null : $entry, ['title' => $attributes['title'], 'slug' => $attributes['slug']],
+                $schema->currentType($type), $creating ? null : $entry, ['title' => $attributes['title'], 'slug' => $attributes['slug']],
                 $this->resolveInlineMedia($siteId, $execution->import_source_id, $attributes),
             ));
 

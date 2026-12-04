@@ -11,26 +11,37 @@ umask 077
 refuse() { printf 'Release verification refused: %s\n' "$1" >&2; exit 1; }
 mode=verify
 case "${1:-}" in fetch|verify) mode=$1; shift ;; esac
-manifest= signature= key= fingerprint= version= channel= directory= artifact= work=
+manifest= signature= manifest_checksum= signature_checksum= key= fingerprint= version= channel= directory= artifact= retain= work= release_inputs=
 for argument in "$@"; do
     [[ "$argument" == --*=* && -n "${argument#*=}" ]] || refuse 'empty or implicit option'
     case "$argument" in
         --manifest=*) [[ -z "$manifest" ]] || refuse 'duplicate manifest'; manifest=${argument#--manifest=} ;;
         --signature=*) [[ -z "$signature" ]] || refuse 'duplicate signature'; signature=${argument#--signature=} ;;
+        --manifest-sha256=*) [[ -z "$manifest_checksum" ]] || refuse 'duplicate manifest checksum'; manifest_checksum=${argument#--manifest-sha256=} ;;
+        --signature-sha256=*) [[ -z "$signature_checksum" ]] || refuse 'duplicate signature checksum'; signature_checksum=${argument#--signature-sha256=} ;;
         --key=*) [[ -z "$key" ]] || refuse 'duplicate key'; key=${argument#--key=} ;;
         --fingerprint=*) [[ -z "$fingerprint" ]] || refuse 'duplicate fingerprint'; fingerprint=${argument#--fingerprint=} ;;
         --version=*) [[ -z "$version" ]] || refuse 'duplicate version'; version=${argument#--version=} ;;
         --channel=*) [[ -z "$channel" ]] || refuse 'duplicate channel'; channel=${argument#--channel=} ;;
         --directory=*) [[ -z "$directory" ]] || refuse 'duplicate directory'; directory=${argument#--directory=} ;;
         --artifact=*) [[ -z "$artifact" ]] || refuse 'duplicate artifact'; artifact=${argument#--artifact=} ;;
-        *) refuse 'unknown option; use seven explicit --name=value verification inputs' ;;
+        --retain=release-inputs) [[ -z "$retain" ]] || refuse 'duplicate release inputs option'; retain=release-inputs ;;
+        *) refuse 'unknown verification option' ;;
     esac
 done
 [[ -n "$key" && -n "$directory" ]] || refuse 'missing input'
 if [[ "$mode" == verify ]]; then
     [[ -n "$manifest" && -n "$signature" ]] || refuse 'missing manifest or signature'
+    [[ -z "$retain" ]] || refuse 'retaining release inputs requires fetch'
+    [[ -z "$manifest_checksum" && -z "$signature_checksum" ]] || refuse 'download checksums require fetch'
 else
     [[ -z "$manifest" && -z "$signature" && -n "$artifact" ]] || refuse 'fetch requires a selected artifact and no local manifest/signature'
+    if [[ -n "$manifest_checksum" || -n "$signature_checksum" ]]; then
+        [[ "$manifest_checksum" =~ ^[a-f0-9]{64}$ && "$signature_checksum" =~ ^[a-f0-9]{64}$ ]] || refuse 'expected both release metadata checksums'
+    fi
+fi
+if [[ -n "$retain" && ( "$artifact" == release.manifest || "$artifact" == release.manifest.sig ) ]]; then
+    refuse 'selected artifact conflicts with retained release inputs'
 fi
 if [[ -n "$artifact" ]]; then
     [[ "$artifact" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ && ${#artifact} -le 128 && "$artifact" != *..* ]] || refuse 'invalid selected artifact basename'
@@ -39,11 +50,15 @@ fi
 [[ "$version" =~ ^v[0-9A-Za-z.+-]+$ && ${#version} -le 128 ]] || refuse 'invalid requested version'
 [[ "$channel" == test || "$channel" == stable ]] || refuse 'invalid requested channel'
 directory=$(cd -- "$directory" && pwd -P) || refuse 'artifact directory unavailable'
-if [[ "$mode" == fetch && ( -e "$directory/$artifact" || -L "$directory/$artifact" ) ]]; then
+if [[ "$mode" == fetch && -z "$retain" && ( -e "$directory/$artifact" || -L "$directory/$artifact" ) ]]; then
     refuse 'selected output already exists'
 fi
 
 cleanup() {
+    if [[ -n "$release_inputs" ]]; then
+        rm -f -- "$release_inputs/release.manifest" "$release_inputs/release.manifest.sig" "$release_inputs/$artifact"
+        rmdir -- "$release_inputs" 2>/dev/null || true
+    fi
     # Only this invocation's fixed files in its newly created private directory.
     if [[ -n "$work" && -d "$work" && ! -L "$work" ]]; then
         rm -f -- "$work/manifest" "$work/signature" "$work/key" "$work/key.der" "$work/key.txt" "$work/rows" "$work/nonascii" "$work/payload" "$work/http-status"
@@ -96,6 +111,12 @@ download() {
     count=$(wc -c < "$destination")
     [[ "$count" -gt 0 && "$count" -le "$maximum" ]] || refuse 'download size'
 }
+check_download_checksum() {
+    local name=$1 path=$2 expected=$3 digest
+    [[ -n "$expected" ]] || return 0
+    digest=$(openssl dgst -sha256 -r < "$path" | awk '{print $1}') || refuse "$name checksum read"
+    [[ "$digest" == "$expected" ]] || refuse "$name checksum mismatch"
+}
 control "$key" key 16384
 IFS= read -r key_header < "$work/key" || refuse 'public key header'
 [[ "${key_header%$'\r'}" == '-----BEGIN PUBLIC KEY-----' ]] || refuse 'public key format'
@@ -108,7 +129,9 @@ actual_pin=$(openssl dgst -sha256 -r < "$work/key.der" | awk '{print $1}') || re
 [[ "$actual_pin" == "$fingerprint" ]] || refuse 'untrusted public key'
 if [[ "$mode" == fetch ]]; then
     download release.manifest "$work/manifest" 65536
+    check_download_checksum manifest "$work/manifest" "$manifest_checksum"
     download release.manifest.sig "$work/signature" 1024
+    check_download_checksum signature "$work/signature" "$signature_checksum"
 else
     control "$manifest" manifest 65536
     control "$signature" signature 1024
@@ -191,7 +214,7 @@ while IFS=$'\t' read -r kind first second third fourth fifth sixth; do
         [[ "$(wc -c < "$path")" -eq "$second" ]] || refuse 'artifact size'
         digest=$(head -c "$((second + 1))" "$path" | openssl dgst -sha256 -r | awk '{print $1}') || refuse 'artifact read'
         [[ "$digest" == "$third" && "$(wc -c < "$path")" -eq "$second" ]] || refuse 'artifact checksum or size'
-        if [[ "$mode" == fetch ]]; then
+        if [[ "$mode" == fetch && -z "$retain" ]]; then
             # ln without force refuses a racing/existing destination; only verified bytes are promoted.
             ln -- "$work/payload" "$directory/$artifact" || refuse 'exclusive output creation failed'
             rm -f -- "$work/payload"
@@ -201,9 +224,19 @@ while IFS=$'\t' read -r kind first second third fourth fifth sixth; do
     fi
 done < "$work/rows"
 [[ "$verified_artifacts" -gt 0 ]] || refuse 'selected artifact is absent from the authenticated manifest'
+release_record=
+if [[ -n "$retain" ]]; then
+    # The generated basename is safe to include in the JSON receipt and is relative to the requested directory.
+    release_inputs=$(mktemp -d "$directory/kitsune-release.XXXXXXXX") || refuse 'private release input directory unavailable'
+    mv -- "$work/manifest" "$release_inputs/release.manifest"
+    mv -- "$work/signature" "$release_inputs/release.manifest.sig"
+    mv -- "$work/payload" "$release_inputs/$artifact"
+    release_record=$(printf ',"release_directory":"%s"' "$(basename -- "$release_inputs")")
+    release_inputs=
+fi
 if [[ -n "$artifact" ]]; then
-    printf '{"verified":true,"version":"%s","channel":"%s","source":"%s","tree":"%s","artifact_count":%s,"manifest_artifact_count":%s,"package_count":%s,"artifact_name":"%s"}\n' \
-        "$receipt_version" "$receipt_channel" "$receipt_source" "$receipt_tree" "$verified_artifacts" "$artifact_count" "$package_count" "$artifact"
+    printf '{"verified":true,"version":"%s","channel":"%s","source":"%s","tree":"%s","artifact_count":%s,"manifest_artifact_count":%s,"package_count":%s,"artifact_name":"%s"%s}\n' \
+        "$receipt_version" "$receipt_channel" "$receipt_source" "$receipt_tree" "$verified_artifacts" "$artifact_count" "$package_count" "$artifact" "$release_record"
 else
     printf '{"verified":true,"version":"%s","channel":"%s","source":"%s","tree":"%s","artifact_count":%s,"package_count":%s}\n' \
         "$receipt_version" "$receipt_channel" "$receipt_source" "$receipt_tree" "$verified_artifacts" "$package_count"
