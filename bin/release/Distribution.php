@@ -71,6 +71,8 @@ final class Distribution
             '@SIZE@' => (string) $bootstrap['size'], '@BOUND@' => (string) ($bootstrap['size'] + 1),
             '@LIMIT@' => (string) ((int) ceil($bootstrap['size'] / 512) + 2), '@HASH@' => $bootstrap['sha256'],
         ]);
+        $manifestHash = hash('sha256', $manifest->bytes());
+        $signatureHash = hash('sha256', $signature);
         $run = strtr(<<<'BASH'
             set -euo pipefail
             export LC_ALL=C
@@ -78,11 +80,15 @@ final class Distribution
             [[ "$(wc -c < ./@LOCAL@)" -eq @SIZE@ ]] || exit 1
             digest=$(head -c @BOUND@ ./@LOCAL@ | openssl dgst -sha256 -r | awk '{print $1}') || exit 1
             [[ "$digest" == @HASH@ && "$(wc -c < ./@LOCAL@)" -eq @SIZE@ ]] || exit 1
-            bash ./@LOCAL@ fetch --key="$PWD/release-public.pem" --fingerprint=@PIN@ --version=@VERSION@ --channel=@CHANNEL@ --directory="$PWD" --artifact=@ARTIFACT@@RETAIN@ || exit 1
+            bash ./@LOCAL@ fetch \
+                --key="$PWD/release-public.pem" --fingerprint=@PIN@ --version=@VERSION@ --channel=@CHANNEL@ \
+                --manifest-sha256=@MANIFEST_HASH@ --signature-sha256=@SIGNATURE_HASH@ \
+                --directory="$PWD" --artifact=@ARTIFACT@@RETAIN@ || exit 1
             BASH, [
             '@LOCAL@' => $local, '@SIZE@' => (string) $bootstrap['size'],
             '@BOUND@' => (string) ($bootstrap['size'] + 1), '@HASH@' => $bootstrap['sha256'],
             '@PIN@' => $fingerprint, '@VERSION@' => $manifest->version, '@CHANNEL@' => $manifest->channel,
+            '@MANIFEST_HASH@' => $manifestHash, '@SIGNATURE_HASH@' => $signatureHash,
             '@ARTIFACT@' => $artifactName,
         ]);
 
@@ -95,8 +101,8 @@ final class Distribution
             'version' => $manifest->version, 'channel' => $manifest->channel,
             'source' => $manifest->source, 'tree' => $manifest->tree,
             'fingerprint' => $fingerprint,
-            'manifest_sha256' => hash('sha256', $manifest->bytes()),
-            'signature_sha256' => hash('sha256', $signature),
+            'manifest_sha256' => $manifestHash,
+            'signature_sha256' => $signatureHash,
             'manifest_url' => $base.'release.manifest', 'signature_url' => $base.'release.manifest.sig',
             'bootstrap' => $bootstrap + ['url' => $base.$bootstrapName, 'local_name' => $local],
             'artifact' => $artifact + ['url' => $base.$artifactName], 'packages' => $manifest->packages,

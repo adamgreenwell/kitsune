@@ -74,7 +74,13 @@ it('generates concrete pinned distribution commands only from authenticated actu
         ->and($result['packages'])->toHaveCount(1)
         ->and($result['download'])->toContain('--disable', '--max-redirs 0', '--max-filesize', '== 200', 'ln --')
         ->and($result['inspect'])->toContain('less --')
-        ->and($result['run'])->toContain($this->pin, ' fetch ', '--artifact=fixture.tar')
+        ->and($result['run'])->toContain(
+            $this->pin,
+            ' fetch ',
+            '--manifest-sha256='.$result['manifest_sha256'],
+            '--signature-sha256='.$result['signature_sha256'],
+            '--artifact=fixture.tar',
+        )
         ->and($result['one_liner'])->not->toContain("\n", '| bash', '| sh', '--insecure', '--location')
         ->and($result['run'])->not->toContain('bash ./fixture.tar', 'tar -');
 });
@@ -235,3 +241,21 @@ it('leaves no installation inputs when the fetched archive fails verification', 
         ->and(glob($this->dir.'/operator/kitsune-release.*'))->toBe([])
         ->and(glob($this->dir.'/operator/.kitsune-*'))->toBe([]);
 });
+
+it('refuses to request the archive when release metadata does not match its expected checksum', function (string $control, string $requests): void {
+    distributionSignFixture($this->dir, $this->key, artifactRole: 'native');
+    $result = json_decode(distributionCommand($this->dir, $this->pin)->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+    $argument = '--'.$control.'-sha256=';
+    $recipe = str_replace($argument.$result[$control.'_sha256'], $argument.str_repeat('0', 64), $result['install_one_liner']);
+    $process = distributionRunRecipe($this->dir, $recipe);
+
+    expect($process->isSuccessful())->toBeFalse()
+        ->and($process->getErrorOutput())->toContain($control.' checksum mismatch')
+        ->and($process->getOutput())->toBe('')
+        ->and(File::get($this->dir.'/requests'))->toBe($requests)
+        ->and(glob($this->dir.'/operator/kitsune-release.*'))->toBe([])
+        ->and(glob($this->dir.'/operator/.kitsune-*'))->toBe([]);
+})->with([
+    'manifest' => ['manifest', "bootstrap.sh\nrelease.manifest\n"],
+    'signature' => ['signature', "bootstrap.sh\nrelease.manifest\nrelease.manifest.sig\n"],
+]);
