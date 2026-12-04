@@ -119,6 +119,28 @@ uploads, the plugin's other Filament surfaces, and additional disks outside the
 verified configuration. The candidate remains outside Kitsune's supported allowlist.
 [Filament Media Library](https://filamentphp.com/plugins/filament-spatie-media-library) · [Reviewed Spatie migration](https://github.com/spatie/laravel-medialibrary/blob/1a38ea7eeb6dc089eec575eaaf04e43f37284839/database/migrations/create_media_table.php.stub)
 
+#### Rich Editor attachments
+
+The stock Rich Editor upload uses Livewire staging. In the disposable browser
+rehearsal, the editor's upload received HTTP 403 until the operator had staging
+permission for a first-party media type. With that permission, the PNG staged
+successfully. The editor's submit action then asked Livewire for a preview URL
+and failed. Kitsune disables preview URLs for staged files under [ADR-042](decision-log.md).
+
+For previously stored attachments, the rehearsal used a dedicated media collection
+and a private disk whose temporary URL builder pointed to a Site-scoped host route.
+The route checked the scoped parent record, its view policy and the selected
+attachment collection before serving bytes with `Cache-Control: private, no-store`.
+The host disabled new attachments in the editor and replaced the `attachFiles`
+action with a hidden action that had an empty schema.
+
+The owner could edit and save the surrounding text and reopen the same image.
+A same-Site viewer received the same image and was refused editing. A signed-out
+request redirected to sign-in, and staff on a sibling Site or in another Org
+received HTTP 404 for the signed image URL. The rehearsal retained the attachment
+UUID and file bytes. Stock Rich Editor uploads remain outside the reviewed
+configuration.
+
 #### Clean up cancelled private attachments
 
 An attachment write can leave a private original when its database transaction rolls
