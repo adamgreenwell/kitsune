@@ -245,6 +245,9 @@ for (const delayed of [false, true]) {
             diagnostic.stage = 'rejection';
             await expect(page.getByText('These credentials do not match our records.')).toBeVisible();
             diagnostic.rejection_visible = true;
+            const email = page.getByRole('textbox', { name: 'Email address' });
+            await expect(email).toBeFocused();
+            await expect(email).toHaveAccessibleDescription('These credentials do not match our records.');
             await expect(page).toHaveURL(/\/admin\/login$/);
 
             // And the reader is still signed in where readers are.
