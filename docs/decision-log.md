@@ -1904,6 +1904,16 @@ reasoning about browser behavior at the floor. The portable browser stages have
 their own runtime and timing boundaries. Keep the #331 relation query
 investigation and realistic production concurrency as separate work.
 
+### Follow-up — Broad relation-picker query, 2026-11-26 (#331)
+
+[PR #449](https://github.com/adamgreenwell/kitsune/pull/449) shipped the picker
+change. In the paired MySQL million-entry browser run, the picker median went
+from 14.99 seconds to 1.06 seconds, including the one-second debounce. The
+related SELECT went from 13.93 seconds to 0.72 milliseconds at the median.
+[Issue #331](https://github.com/adamgreenwell/kitsune/issues/331) records the
+paired protocol and its separate baseline. InnoDB deep-page reads and realistic
+production concurrency still need their own measurements.
+
 ## ADR-028 — A generated column is named for its projection, not for its owner
 
 **Status:** Decided · 2026-09-07
@@ -12974,7 +12984,11 @@ existing scope rules.
   2026-09-24, does any request that draws the sweep's lottery after its response; the scheduled
   command is for an installation that runs one, as decision 4 says. Both are runbook changes with their own
   review, and the upload half of ADR-042's measurement waits on the first
-- [Storage benchmark at 10k / 100k / 1M entries](schema-scale-benchmark.md) has measured results. The portable end-to-end launcher remains open (#261)
+- **Schema-scale follow-ups.** The [benchmark report](schema-scale-benchmark.md)
+  and [portable reproduction guide](schema-scale-reproduction.md) cover the
+  10k, 100k and 1M fixtures. The private benchmark trial has separate follow-up
+  in [#261](https://github.com/adamgreenwell/kitsune/issues/261). InnoDB
+  deep-page reads and realistic production concurrency remain open.
 - ~~Blueprint rollback semantics when content already exists~~ — **settled by ADR-039.** Removal is refused while any entry or revision holds data, and there is no rollback: `is_locked` is permanent and both cascade guards count `withTrashed()`, so the reachable states are applied, and gone with the data destroyed. — and built: `kitsune:blueprint reverse` (ADR-039, the reverse, as built).
 - Implement ADR-017’s group references and exact row pins in the translation-aware public schema and renderer.
 - **Name/trademark clearance** — no PHP/CMS collision, but Mozilla's support platform and a Rust ActivityPub project both use "Kitsune." Confirm availability in software/SaaS classes **before** spending on a logo.
