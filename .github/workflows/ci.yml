@@ -110,8 +110,10 @@ jobs:
     name: PHP ${{ matrix.php }} / ${{ matrix.engine }}
     runs-on: ubuntu-latest
     needs: scope
-    # A separate ceiling for each measured engine tail.
-    timeout-minutes: ${{ fromJSON('{"sqlite":45,"pgsql":70,"mysql":90,"mariadb":70}')[matrix.engine] }}
+    # The latest 49 successful MySQL jobs took up to 87:50. PHP 8.4 on #496
+    # and PHP 8.5 on #480 hit the 90-minute ceiling. Allow 105 minutes
+    # for the full MySQL suite while keeping the measured lanes separate.
+    timeout-minutes: ${{ fromJSON('{"sqlite":45,"pgsql":70,"mysql":105,"mariadb":70}')[matrix.engine] }}
     strategy:
       fail-fast: false
       matrix:
