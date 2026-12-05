@@ -14,6 +14,7 @@ use DomainException;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
 use JsonException;
+use Kitsune\Core\Http\SiteAddressResolver;
 use Kitsune\Core\Models\Entry;
 use Kitsune\Core\Models\Site;
 use Kitsune\Core\Models\SiteEntryRedirect;
@@ -29,6 +30,7 @@ final readonly class ImportRedirectPlan
         private ImportJournal $journal,
         private PublicEntryPaths $paths,
         private PublicEntryRedirects $redirects,
+        private SiteAddressResolver $siteAddresses,
     ) {}
 
     public static function digest(string $report): string
@@ -124,6 +126,7 @@ final readonly class ImportRedirectPlan
         $rows = [];
         $keys = [];
         $handoffKeys = [];
+        $handoffPaths = [];
         foreach ($input->addresses as $row) {
             if (! $row instanceof stdClass || array_diff(array_keys(get_object_vars($row)), ['source_type', 'source_id', 'url']) !== []
                 || ! is_string($row->source_type ?? null) || ! is_string($row->source_id ?? null) || ! is_string($row->url ?? null)) {
@@ -140,6 +143,12 @@ final readonly class ImportRedirectPlan
             if ($address !== null && $address['fragment'] === null) {
                 $handoffKeys[$address['origin'].$address['path'].'?'.($address['query'] ?? '')][] = count($rows);
             }
+            $hostRoute = $request === null ? null : self::hostRoute(
+                $address, $blog['path'], $row->source_type, $row->source_id, $result, $request->getSchemeAndHttpHost(),
+            );
+            if ($hostRoute !== null && $address !== null) {
+                $handoffPaths[count($rows)] = $address['path'];
+            }
             $rows[] = [
                 'identity_basis' => 'inventory-asserted',
                 'source_type' => $row->source_type,
@@ -154,9 +163,7 @@ final readonly class ImportRedirectPlan
                     'fingerprint' => hash('sha256', json_encode($entry->getRawOriginal(), JSON_THROW_ON_ERROR)),
                 ],
                 ...$result,
-                'host_route' => $request === null ? null : self::hostRoute(
-                    $address, $blog['path'], $row->source_type, $row->source_id, $result, $request->getSchemeAndHttpHost(),
-                ),
+                'host_route' => $hostRoute,
             ];
         }
         foreach ($keys as $positions) {
@@ -175,7 +182,22 @@ final readonly class ImportRedirectPlan
                     if ($rows[$position]['host_route'] !== null) {
                         $rows[$position]['findings'][] = 'duplicate-old-request';
                         $rows[$position]['host_route'] = null;
+                        unset($handoffPaths[$position]);
                     }
+                }
+            }
+        }
+
+        if ($handoffPaths !== []) {
+            $formerHost = Request::create($blog['origin'])->getHost();
+            $owners = $this->siteAddresses->resolvePaths($formerHost, array_values($handoffPaths));
+            foreach (array_combine(array_keys($handoffPaths), $owners) as $position => $owner) {
+                // A hostless claim covers the known destination host. Only named
+                // claims establish that this install serves an external source host.
+                if ($owner !== null && $owner->id !== $site->id
+                    && ($owner->canonical_host !== '' || $formerHost === $request?->getHost())) {
+                    $rows[$position]['findings'][] = 'former-address-not-owned';
+                    $rows[$position]['host_route'] = null;
                 }
             }
         }

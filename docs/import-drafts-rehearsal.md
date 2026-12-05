@@ -262,5 +262,7 @@ blog path, the supported plain queries are `?p=ID`, `?page_id=ID` for pages, and
 `?post_type=TYPE&p=ID` for custom post types. A known old
 origin or blog prefix change can also produce a proposal. The plan excludes wrong
 source IDs, unrelated origins, duplicate requests and known route conflicts.
+When another Site already claims the old address, the report holds it without a hosting
+proposal.
 The hosting operator reviews ownership and the destination independently before
 using these proposals. `apply-redirects` handles only the Site's former addresses.
