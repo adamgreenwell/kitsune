@@ -579,6 +579,75 @@ it('uses the registered operator command for an exact preview, apply and status'
     }
 });
 
+it('reports recoverable apply contention without exposing driver details', function (string $sqlState, string $driverMessage, bool $contention): void {
+    $plan = $this->journal->preview('locked-catalogue', 'json', hash('sha256', 'snapshot'), [
+        journalFixtureDraft($this->type, 'first', sourceId: '1'),
+        journalFixtureDraft($this->type, 'second', sourceId: '2'),
+    ], true);
+    $kernel = app(Kernel::class);
+    $kernel->registerCommand(app(ImportDraftsCommand::class));
+    $path = tempnam(sys_get_temp_dir(), 'kitsune-locked-approval-');
+    if ($path === false) {
+        throw new RuntimeException('Could not allocate fixture input.');
+    }
+
+    $interrupt = true;
+    ImportActionReceipt::creating(static function (ImportActionReceipt $receipt) use (&$interrupt, $sqlState, $driverMessage): void {
+        if (! $interrupt || $receipt->position !== 2) {
+            return;
+        }
+
+        $failure = new class($driverMessage, $sqlState) extends PDOException
+        {
+            public function __construct(string $message, string $sqlState)
+            {
+                parent::__construct($message);
+                $this->code = $sqlState;
+            }
+        };
+        throw new QueryException(DB::connection()->getName(), 'insert into fixture_private_receipts values (?)', ['database is locked'], $failure);
+    });
+
+    try {
+        file_put_contents($path, $plan->report());
+        $run = static function (string $action) use ($kernel, $path, $plan): array {
+            $output = new BufferedOutput;
+            $exit = $kernel->call('kitsune:import-drafts', [
+                'action' => $action, 'path' => $path, '--org' => 'home', '--site' => 'home', '--approval' => $plan->digest(),
+            ], $output);
+
+            return [$exit, $output->fetch()];
+        };
+        [$exit, $message] = $run('apply');
+        $message = preg_replace('/\s+/', ' ', $message);
+        expect($exit)->toBe(1)
+            ->and($message)->not->toContain('fixture_private_receipts', 'driver fixture detail')
+            ->and($message)->toContain($contention ? 'retry apply with the same approval' : 'The import command stopped.');
+
+        [$exit, $status] = $run('status');
+        $interrupted = json_decode($status, true, flags: JSON_THROW_ON_ERROR);
+        expect($exit)->toBe(0)
+            ->and($interrupted['state'])->toBe('active')
+            ->and(array_column($interrupted['records'], 'outcome'))->toBe(['created', 'pending'])
+            ->and(Entry::count())->toBe(1);
+
+        $interrupt = false;
+        [$exit, $status] = $run('apply');
+        $completed = json_decode($status, true, flags: JSON_THROW_ON_ERROR);
+        expect($exit)->toBe(0)
+            ->and($completed['state'])->toBe('completed')
+            ->and($completed['records'][0])->toBe($interrupted['records'][0])
+            ->and(array_column($completed['records'], 'outcome'))->toBe(['created', 'created'])
+            ->and(Entry::count())->toBe(2);
+    } finally {
+        unlink($path);
+    }
+})->with([
+    'SQLite write lock' => ['HY000', 'database is locked (driver fixture detail)', true],
+    'PostgreSQL lock unavailable' => ['55P03', 'driver fixture detail', true],
+    'unrelated database fault with a lock phrase in a binding' => ['23000', 'driver fixture detail', false],
+]);
+
 it('explains a stale approval without changing the imported draft', function (): void {
     $draft = journalFixtureDraft($this->type);
     $first = $this->journal->preview('catalogue', 'json', hash('sha256', 'first snapshot'), [$draft], true);

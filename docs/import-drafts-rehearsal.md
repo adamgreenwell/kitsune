@@ -21,6 +21,10 @@ before approving the digest. Keep the exact report and the approved digest for s
 restart. The status output reports committed draft and relation actions. Pending actions have no
 committed receipt. An independently changed destination entry or schema requires a new review.
 
+If database contention interrupts `apply`, run `status` with the saved report and approval
+to see which actions committed. Once the competing database work clears, retry `apply`
+with the same report and approval to continue the pending actions.
+
 For media, add `--media-manifest` and `--media-root` to preview. The manifest is a JSON array
 whose entries specify `source_type`, `source_id`, `path`, `original_name`, `size` in bytes,
 `sha256` and the destination `entry_type_id` for an enabled media type. Each path is relative

@@ -12,6 +12,7 @@ namespace Kitsune\Core\Console;
 
 use DomainException;
 use Illuminate\Console\Command;
+use Illuminate\Contracts\Database\ConcurrencyErrorDetector;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Kitsune\Core\Imports\ImportJournal;
@@ -27,6 +28,7 @@ use Kitsune\Core\Models\EntryType;
 use Kitsune\Core\Models\Org;
 use Kitsune\Core\Models\Site;
 use Kitsune\Core\Tenancy\Context;
+use PDOException;
 use Symfony\Component\Console\Output\OutputInterface;
 use Throwable;
 
@@ -66,6 +68,7 @@ final class ImportDraftsCommand extends Command
     {
         $previousOrg = $context->org();
         $previousSite = $context->site();
+        $action = null;
 
         try {
             $action = $this->argument('action');
@@ -168,7 +171,21 @@ final class ImportDraftsCommand extends Command
             $this->output->getErrorStyle()->error($refused->getMessage());
 
             return self::FAILURE;
-        } catch (Throwable) {
+        } catch (Throwable $failure) {
+            if ($action === 'apply' && $failure instanceof PDOException) {
+                // Laravel's outer exception can include SQL bindings. Classify the driver error alone.
+                while (($cause = $failure->getPrevious()) !== null) {
+                    $failure = $cause;
+                }
+
+                if ($failure instanceof PDOException && (in_array((string) $failure->getCode(), ['55P03', '40P01'], true)
+                    || app(ConcurrencyErrorDetector::class)->causedByConcurrencyError($failure))) {
+                    $this->output->getErrorStyle()->error('Database contention interrupted apply. Check committed actions with status, then retry apply with the same approval and report.');
+
+                    return self::FAILURE;
+                }
+            }
+
             $this->output->getErrorStyle()->error('The import command stopped. Use status with the same report to check committed drafts.');
 
             return self::FAILURE;
