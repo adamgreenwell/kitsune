@@ -8,6 +8,7 @@
 
 declare(strict_types=1);
 
+use Kitsune\Core\Imports\ImportJson;
 use PhpParser\Node;
 use PhpParser\NodeFinder;
 use PhpParser\NodeTraverser;
@@ -69,44 +70,6 @@ function acfReadDefinition(string $path): string
     return $contents;
 }
 
-/**
- * json_decode() validates the grammar, then the token scan preserves duplicate
- * members that decoding would otherwise overwrite.
- */
-function acfJson(string $bytes): mixed
-{
-    $value = json_decode($bytes, true, flags: JSON_THROW_ON_ERROR);
-    if (preg_match_all('~"(?:[^"\\\\]++|\\\\.)*+"\s*:?|[{}]~s', $bytes, $tokens) === false) {
-        throw new RuntimeException('Unable to read the ACF JSON members.');
-    }
-
-    $seen = [];
-    foreach ($tokens[0] as $token) {
-        if ($token === '{') {
-            $seen[] = [];
-
-            continue;
-        }
-        if ($token === '}') {
-            array_pop($seen);
-
-            continue;
-        }
-        if (! str_ends_with($token, ':')) {
-            continue;
-        }
-
-        $property = json_decode(substr($token, 0, -1), flags: JSON_THROW_ON_ERROR);
-        $depth = count($seen) - 1;
-        if (! is_string($property) || isset($seen[$depth][$property])) {
-            throw new RuntimeException('An ACF JSON object has an ambiguous member.');
-        }
-        $seen[$depth][$property] = true;
-    }
-
-    return $value;
-}
-
 function acfCallNamed(mixed $node, string $name, string ...$arguments): bool
 {
     return $node instanceof Node\Expr\FuncCall && $node->name instanceof Node\Name
@@ -152,6 +115,8 @@ if ($root === false || ! is_dir($root) || $dependencies === false
     fwrite(STDERR, "Use a separate source directory and install the trusted checkout's Composer dependencies first.\n");
     exit(2);
 }
+require_once $checkout.'/packages/core/src/Imports/ImportJson.php';
+
 spl_autoload_register(static function (string $class) use ($dependencies): void {
     if (! str_starts_with($class, 'PhpParser\\')) {
         return;
@@ -327,7 +292,7 @@ if (is_link($jsonDirectory)) {
         try {
             $contents = acfReadDefinition($path);
             $inputs[$origin] = hash('sha256', $contents);
-            $register(acfJson($contents), $origin);
+            $register(ImportJson::decode($contents, associative: true), $origin);
         } catch (Throwable) {
             $problem('invalid-json-definition', $origin);
         }
