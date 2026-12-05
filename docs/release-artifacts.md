@@ -6,6 +6,20 @@ download verifier and pinned instruction generator**. Native and Docker installe
 bytes under #215/#216. Host qualification, real key custody and publication remain separate gates.
 There is no production public key, supported download URL or usable release one-liner in this document.
 
+## CI for the selected commit
+
+Use the full CI matrix for the release candidate. A push to `main` runs a smaller merge check, and a PR's
+full matrix may have tested a different merge tree if `main` advanced.
+
+When the candidate is the tip of `main`, set `candidate_sha` to its full commit hash and run:
+
+```sh
+gh workflow run ci.yml --ref main -f "expected_sha=$candidate_sha"
+```
+
+If the ref moved before dispatch, the scope job fails before starting the matrix. Record the successful
+run and its commit in the [release acceptance issue](https://github.com/adamgreenwell/kitsune/issues/220).
+
 ## Signature and trust root
 
 The candidate format uses detached **RSA PKCS#1 v1.5 with SHA-256**, with a 3072–8192-bit RSA key.
