@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use Kitsune\Core\Database\TransactionRecovery;
+use Kitsune\Core\Http\Api\EntryFieldContract;
 use Kitsune\Core\Media\MediaFormats;
 use Kitsune\Core\Media\MediaIntake;
 use Kitsune\Core\Models\Entry;
@@ -86,7 +87,7 @@ final readonly class ImportJournal
                 continue;
             }
 
-            $identity = $action['source_type'].':'.hash('sha256', $action['source_id']);
+            $identity = DraftRelations::identity($action['source_type'], $action['source_id']);
             $slug = $action['entry_type_id'].':'.$action['slug'];
             $type = $availableTypes->get($action['entry_type_id']);
             $conflicts = match (true) {
@@ -110,33 +111,46 @@ final readonly class ImportJournal
             $positions[] = $position;
         }
 
-        foreach ($this->relationFindings($records, $source, $siteId, $availableTypes, $media) as $finding) {
-            $findings[] = ['position' => $positions[$finding['position'] - 1], 'code' => $finding['code']];
-        }
-
+        $uniqueMedia = [];
+        $mediaFindings = [];
         foreach ($media as $index => $asset) {
             $position = count($drafts) + $index + 1;
+            $identity = DraftRelations::identity($asset->sourceType, $asset->sourceId);
+            if (isset($identities[$identity])) {
+                $mediaFindings[] = ['position' => $position, 'code' => 'repeated-source-identity', 'source_id' => $asset->sourceId];
+
+                continue;
+            }
+            $identities[$identity] = true;
+            $uniqueMedia[] = $asset;
+
             if ($asset->entryTypeId !== null) {
                 $type = $availableTypes->get($asset->entryTypeId)?->fresh();
                 if ($type?->is_media !== true) {
-                    $findings[] = ['position' => $position, 'code' => 'unavailable-media-type'];
+                    $mediaFindings[] = ['position' => $position, 'code' => 'unavailable-media-type'];
                 } else {
                     $formats = MediaFormats::namedBy($type->settings, $type->handle);
                     if ($formats !== null && ! in_array(MediaFormats::of(MediaIntake::extensionOf($asset->originalName)), $formats, true)) {
-                        $findings[] = ['position' => $position, 'code' => 'unsupported-media-format'];
+                        $mediaFindings[] = ['position' => $position, 'code' => 'unsupported-media-format'];
                     }
                 }
             }
             $conflict = app(ImportMediaReservations::class)->previewConflict($source, $siteId, $asset);
             if ($conflict !== null) {
-                $findings[] = ['position' => $position, 'code' => $conflict];
+                $mediaFindings[] = ['position' => $position, 'code' => $conflict];
             }
             try {
                 ImportMediaInput::inspect($mediaRoot ?? '', $asset);
             } catch (DomainException) {
-                $findings[] = ['position' => $position, 'code' => 'unavailable-media-asset'];
+                $mediaFindings[] = ['position' => $position, 'code' => 'unavailable-media-asset'];
             }
         }
+
+        $media = $uniqueMedia;
+        foreach ($this->relationFindings($records, $source, $siteId, $availableTypes, $media) as $finding) {
+            $findings[] = ['position' => $positions[$finding['position'] - 1], 'code' => $finding['code']];
+        }
+        array_push($findings, ...$mediaFindings);
 
         $schemaDigest = ImportSchema::digest($availableTypes->only([...array_column($records, 'entry_type_id'), ...array_filter(array_column($media, 'entryTypeId'))]));
 
@@ -180,14 +194,19 @@ final readonly class ImportJournal
         try {
             DraftFieldValues::attributes($type, $entry, ['title' => $action['title'], 'slug' => $action['slug']], $action['values'] ?? []);
         } catch (ValidationException $failure) {
+            $definitions = EntryFieldContract::forType($type)->definitions();
             $invalid = [];
             foreach (array_keys($failure->errors()) as $attribute) {
-                if (preg_match('/^values\.([a-z0-9][a-z0-9_-]{0,95})(?:\.|$)/D', $attribute, $parts) === 1) {
-                    $invalid[$parts[1]] = ['code' => 'invalid-field-values', 'field' => $parts[1]];
-                }
+                $path = explode('.', $attribute, 3);
+                $handle = $path[1] ?? '';
+                $field = $path[0] === 'values' && isset($definitions[$handle]) ? $handle : '';
+                $invalid[$field] = [
+                    'code' => 'invalid-field-values',
+                    ...($field === '' ? [] : ['field' => $field]),
+                ];
             }
 
-            return $invalid === [] ? [['code' => 'invalid-field-values']] : array_values($invalid);
+            return array_values($invalid);
         }
 
         $action['expected_revision_id'] = $expectedRevision;

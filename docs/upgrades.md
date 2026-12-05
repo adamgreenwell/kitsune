@@ -137,7 +137,9 @@ Add the certificate mount to the published container for HTTPS. Published readba
 `/up` and `/admin/login` on the inspected loopback port using the persisted hostname and TLS
 verification where applicable. Keep any external proxy closed until the checks pass. From
 `opening_traffic` onward, finish with the signed target and `confirm-traffic`. Writes may already
-exist in the upgraded database.
+exist in the upgraded database. If the confirmation reply is lost, repeat `confirm-traffic` with
+the same signed approval and running target. It rechecks the published installation and returns
+the recorded completion.
 
 For recovery before `opening_traffic`, stop all containers using the upgrade volume and create
 a fresh, unattached volume. Recovery verifies the copy before writing the selected origin image's receipt. A versioned origin image can restore an earlier source-only receipt as its matching versioned receipt.

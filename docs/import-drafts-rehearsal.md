@@ -8,6 +8,9 @@ and `slug`. JSON accepts optional `values` and `links` objects. CSV accepts the 
 `source_type` and `source_id`. The command maps each input `entry_type` token to a destination
 handle supplied through a repeatable `--type` option.
 
+Each property must appear only once within a JSON object. This also applies to the
+objects embedded in CSV fields.
+
 ```json
 [
   {
@@ -35,10 +38,14 @@ php artisan kitsune:import-drafts status review.json --org=demo --site=catalogue
 ```
 
 Use `--complete` when the input covers the intended import. Review the planned actions and findings
-before approving the digest. Field diagnostics identify the affected source or destination field
-when the adapter or validator can name it. Keep the exact report and the approved digest for status checks and a
-restart. The status output reports committed draft and relation actions. Pending actions have no
+before approving the digest. WordPress findings can include a source field name.
+`invalid-field-values` can identify a declared destination field. Keep the exact report and
+approved digest for status checks and restarts. The status output reports committed draft and relation actions. Pending actions have no
 committed receipt. An independently changed destination entry or schema requires a new review.
+
+If database contention interrupts `apply`, run `status` with the saved report and approval
+to see which actions committed. Once the competing database work clears, retry `apply`
+with the same report and approval to continue the pending actions.
 
 Structured previews identify document-wide failures at position zero. These include invalid UTF-8,
 an invalid CSV header, or JSON that cannot be decoded as a list. Row findings use the original
@@ -50,7 +57,9 @@ with a failure status after writing its JSON and cannot be approved or applied.
 
 For media, add `--media-manifest` and `--media-root` to preview. The manifest is a JSON array
 whose entries specify `source_type`, `source_id`, `path`, `original_name`, `size` in bytes,
-`sha256` and the destination `entry_type_id` for an enabled media type. Each path is relative
+`sha256` and the destination `entry_type_id` for an enabled media type. Each `source_type` and
+`source_id` pair must be unique across the drafts and media manifest. Preview reports a
+repeated media identity at its position after the draft rows. Each path is relative
 to the local source directory. Run `stage-media` with the approved report, digest and media root
 before applying. For a completed report, `purge-staged-media` takes the same report and approved
 digest and verifies the managed file before removing its staging copy. For an abandoned report,
@@ -74,9 +83,12 @@ the reservation.
 Run `php bin/inspect-wordpress-acf.php SOURCE_DIR [PHP_FILES...]` from the trusted
 development checkout to prepare a schema report from a disposable source copy.
 The command reads `acf-json/*.json` and the explicitly selected PHP files or a
-top-level `fields.php`. It parses literal ACF registrations without executing
-the source. Review the blockers and exact input hashes. Conditional, dynamic, and
-unsupported definitions need an explicit mapping decision before import.
+top-level `fields.php`. It parses literal ACF registrations, including the
+`acf/include_fields` hook from ACF’s Generate PHP tool, without executing the
+source. Stock settings for text, textarea, number, true/false, and image fields
+can appear in the report without a blocker. Review the exact input hashes and
+any reported custom settings, conditional rules, or unsupported definitions
+before import.
 
 The same command can preview a reviewed local projection using
 `--format=wordpress-direct` or `--format=wordpress-wxr`. Choose an explicit source key,
@@ -99,8 +111,7 @@ destination when the target content needs that hierarchy.
 The raw WXR preview uses `wordpress-taxonomy-links-not-imported` for records
 with WordPress term assignments. These include default categories, tags, post
 formats and custom taxonomies. The notice identifies the post and its position
-in the report. Map and verify its term memberships separately when the
-migration scope includes taxonomy.
+in the report. When taxonomy is in scope, supply the reviewed map below.
 
 
 For a local WXR 1.2 export, use `--format=wxr --wordpress-blog=ADDRESS --acf-schema=REPORT`.
@@ -123,13 +134,58 @@ The positional path in database mode is the reviewed ACF report. The reader conf
 the source URL against the prefix's `home` option and requires InnoDB for a read-only
 repeatable-read snapshot. Configure source credentials in the host environment.
 
+## Review WordPress taxonomy links
+
+Use `--wordpress-taxonomy=reviewed-taxonomy.json` with a local WXR or an
+offline WordPress database. The source must provide term definitions and post
+memberships. Declare the destination type of each term
+with the ordinary type map, for example `--type=wp.term.category=category` and
+`--type=wp.term.post_tag=tag`. On posts, define relations scoped to the matching
+term entry types. The taxonomy map names those relations and, where relevant,
+the parent relation on the term type.
+
+```json
+{
+  "format": 1,
+  "terms": {"category": "parent_category", "post_tag": null},
+  "memberships": {"post": {"category": "categories", "post_tag": "tags"}}
+}
+```
+
+Use `null` for a taxonomy with no parent relation. The source taxonomy and slug
+resolve each assignment to a term ID. The resulting draft identity
+uses the taxonomy and that ID, and each relation keeps the order present
+in WXR. For a database snapshot, the reader uses `term_order` with numeric
+`term_taxonomy_id` as the tie breaker. Switching formats can reorder multi-term
+relations on a newly approved report. WordPress can also attach taxonomies to
+objects other than posts. The offline reader ignores WordPress's built-in
+link categories. Review other taxonomies against the mapped post types when
+preparing the offline copy. A new approved report can clear a previously imported
+relation when the corresponding reviewed membership is now empty. Term
+entries remain drafts, including terms with no attached post in the export.
+
+Preview blocks approval if selected term definitions are absent from WXR, a
+mapped membership or parent is unresolved, or parent links form a cycle. Unmapped
+assignments remain visible as notices. WordPress can omit term definitions
+from filtered exports. Check the coverage before confirming `--complete`.
+The reviewed map and source snapshot contribute to the report's approval. To
+use the map with the offline database reader, grant SELECT on the same prefix's
+`terms`, `term_taxonomy` and `term_relationships` tables in addition to its
+metadata tables. All six tables must use InnoDB. The term tables are read in the
+same read-only snapshot. The reader holds metadata locks on the source tables
+through the snapshot, so an engine change waits for the reader to finish. A
+selected taxonomy can be empty in an offline database. Detached relationships on mapped posts block approval, including
+when the deleted taxonomy row leaves no way to identify the original object
+type. Previously projected WordPress inputs cannot accept a taxonomy map.
+
 ## Review WordPress body fields
 
 Use `--wordpress-body=post=body` in raw WXR or offline database preview to map
 one WordPress post type to an existing single rich-text field on its destination
 entry type. Preview uses paragraph breaks and line breaks for plain-text bodies.
 Review the converted HTML in the report. It flags markup normalization and
-classic layout for review. Blockers identify the affected field.
+classic layout separately. Blockers identify the affected field. The report can
+contain unpublished content. Store it with the private source materials.
 Preview makes no destination changes. Apply checks the reviewed rich text against
 the current field and normalization before writing drafts.
 
@@ -162,6 +218,20 @@ public. Until then, the public view preserves the caption or alternative text.
 
 ## Plan former addresses
 
+For WXR, generate the inventory from the same local export used for preview. Pass the
+same source key, confirmed blog URL and destination type mapping.
+
+```bash
+php artisan kitsune:import-drafts wordpress-addresses wordpress.xml \
+  --org=ORG --site=SITE --source=SOURCE --wordpress-blog=https://old.example/blog \
+  --type=post=article > former-addresses.json
+```
+
+This read-only action copies the item links of published records in the mapped post
+types. A missing, repeated or invalid link stops the inventory export. Review the
+addresses against the source before using them. For offline database copies, supply an
+inventory from the source operator because custom permalink rules can change the paths.
+
 Once an approved draft import is complete, use `plan-redirects` with the same report,
 approval digest, Org and Site. Provide `--redirect-inventory=PATH` with a local JSON
 object containing `source_key`, `source_blog`, and an `addresses` list. Each address
@@ -180,8 +250,10 @@ as `--redirect-approval`. The writer applies candidates in one transaction and c
 current routes and destinations again. Changes require a fresh report. It reuses an
 already-recorded redirect when it still has the same destination.
 
-A held dated URL or an exact WordPress `?p=ID` URL can include a `host_route`
-proposal with the old origin, exact request URI, and destination URL. A known old
+A held dated URL or an exact WordPress ID-based permalink can include a `host_route`
+proposal with the old origin, exact request URI, and destination URL. At the source
+blog path, the supported plain queries are `?p=ID`, `?page_id=ID` for pages, and
+`?post_type=TYPE&p=ID` for custom post types. A known old
 origin or blog prefix change can also produce a proposal. The plan excludes wrong
 source IDs, unrelated origins, duplicate requests and known route conflicts.
 The hosting operator reviews ownership and the destination independently before

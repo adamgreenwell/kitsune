@@ -18,6 +18,7 @@ use Kitsune\Core\Fields\Types\RichTextType;
 /**
  * @internal
  *
+ * @phpstan-import-type Source from WordPressWxrExport
  * @phpstan-import-type SourceRow from WordPressWxrExport
  */
 final readonly class WordPressSourceInput
@@ -25,14 +26,14 @@ final readonly class WordPressSourceInput
     public function __construct(private WordPressDraftInput $drafts) {}
 
     /**
-     * @param  array{sha256: string, blog: string, rows: list<SourceRow>}  $source
+     * @param  Source  $source
      * @param  array<string, int>  $destinationTypes
      * @param  list<ImportMediaAsset>  $media
      * @param  array<string, string>  $bodyFields
      */
     public function preview(
         string $mode, array $source, string $sourceKey, string $acfSchema, array $destinationTypes,
-        bool $complete, array $media, ?string $mediaRoot, array $bodyFields = [], ?string $inlineInventory = null,
+        bool $complete, array $media, ?string $mediaRoot, array $bodyFields = [], ?string $inlineInventory = null, ?WordPressTaxonomyMap $taxonomy = null,
     ): ImportPlan {
         $fields = self::fields($acfSchema);
         $descriptors = array_column($media, null, 'sourceId');
@@ -42,6 +43,11 @@ final readonly class WordPressSourceInput
             }
         }
         $inventory = $inlineInventory === null ? [] : WordPressInlineImages::read($inlineInventory);
+        if ($taxonomy !== null && ! isset($source['terms'])) {
+            throw new InvalidArgumentException('Reviewed taxonomy import requires term definitions from the raw WordPress source.');
+        }
+        [$termDrafts, $termIds, $taxonomyFindings] = $taxonomy?->terms($source['terms'] ?? [], $destinationTypes, completeTermInventory: $mode === 'direct') ?? [[], [], []];
+        $termLinks = [];
         $placements = [];
         $findings = [];
         $notices = $bodyFields === [] ? [] : [[
@@ -74,7 +80,7 @@ final readonly class WordPressSourceInput
 
             [$values, $links, $issues] = self::recordFields($fields[$row['type']] ?? [], $row['meta']);
             foreach ($issues as $field => $code) {
-                $findings[] = ['code' => $code, 'source_id' => $id, 'field' => $field];
+                $findings[] = ['code' => $code, 'source_id' => $id, 'field' => (string) $field];
             }
             $bodyField = $bodyFields[$row['type']] ?? null;
             if ($bodyField === null) {
@@ -106,13 +112,12 @@ final readonly class WordPressSourceInput
                             'relation' => $reviewed['relation'], 'attachments' => $images['attachments'], 'positions' => $images['positions'],
                         ];
                     }
-                    $notice = match (true) {
-                        $normalized !== $row['body'] => 'wordpress-body-markup-normalized',
-                        ! str_contains($row['body'], '<!-- wp:')
-                            && preg_match('/\R[ \t]*\R/u', $row['body']) === 1 => 'wordpress-body-classic-layout-needs-review',
-                        default => null,
-                    };
-                    if ($notice !== null) {
+                    $bodyNoticeFlags = [
+                        'wordpress-body-markup-normalized' => $normalized !== $row['body'],
+                        'wordpress-body-classic-layout-needs-review' => ! str_contains($row['body'], '<!-- wp:')
+                            && preg_match('/\R[ \t]*\R/u', $row['body']) === 1,
+                    ];
+                    foreach (array_keys(array_filter($bodyNoticeFlags)) as $notice) {
                         $notices[] = [
                             'position' => count($records) + 1,
                             'code' => $notice,
@@ -122,7 +127,29 @@ final readonly class WordPressSourceInput
                     }
                 }
             }
-            if (isset($row['has_taxonomy_links'])) {
+            $omitted = isset($row['has_taxonomy_links']);
+            if ($taxonomy !== null) {
+                [$membershipLinks, $missing, $omitted] = $taxonomy->links($row['type'], $row['memberships'] ?? [], $termIds);
+                if (isset($row['unresolved_taxonomy_membership'])) {
+                    if ($membershipLinks === []) {
+                        $omitted = true;
+                    } else {
+                        $findings[] = ['code' => 'taxonomy-relationship-target-unavailable', 'source_id' => $id];
+                    }
+                }
+                foreach ($missing as $field) {
+                    $findings[] = ['code' => 'taxonomy-membership-unmapped', 'source_id' => $id, 'field' => $field];
+                }
+                $occupied = $fields[$row['type']] ?? [];
+                if (array_intersect_key($membershipLinks, $occupied) !== []
+                    || ($bodyField !== null && array_key_exists($bodyField, $membershipLinks))
+                    || (isset($placements[$id]) && array_key_exists($placements[$id]['relation'], $membershipLinks))) {
+                    $findings[] = ['code' => 'taxonomy-relation-already-mapped', 'source_id' => $id];
+                } else {
+                    $termLinks[$id] = $membershipLinks;
+                }
+            }
+            if ($omitted) {
                 $notices[] = [
                     'position' => count($records) + 1, 'code' => 'wordpress-taxonomy-links-not-imported', 'source_id' => $id,
                 ];
@@ -153,11 +180,12 @@ final readonly class WordPressSourceInput
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         $snapshot = hash('sha256', "kitsune.wordpress.1\0".$mode."\0".$source['sha256'].hash('sha256', $acfSchema).hash('sha256', $projection)
             .($bodyFields === [] ? '' : hash('sha256', json_encode($bodyFields, JSON_THROW_ON_ERROR)))
-            .($inlineInventory === null ? '' : hash('sha256', $inlineInventory)));
+            .($inlineInventory === null ? '' : hash('sha256', $inlineInventory))
+            .($taxonomy === null ? '' : "\0taxonomy\0".$taxonomy->digest));
 
         return $this->drafts->preview(
             $mode, $sourceKey, $projection, $destinationTypes, $complete, $approved, $mediaRoot, $snapshot,
-            $source['blog'], $notices, $metadataOnly, $bodyFields, $placements,
+            $source['blog'], $notices, $metadataOnly, $bodyFields, $placements, $termDrafts, $termLinks, $taxonomyFindings,
         );
     }
 
