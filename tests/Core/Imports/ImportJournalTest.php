@@ -231,13 +231,19 @@ it('requires the exact complete report and destination before opening an import 
         'expected_revision_id' => null,
     ];
     $report = draftImportReport($this->home, $this->type, [$record]);
-    $digest = ImportPlan::restore($report)->digest();
+    $legacy = ImportPlan::restore($report);
+    $digest = $legacy->digest();
+    $legacyWithEmptyMedia = substr($report, 0, -1).',"media":[]}';
     $changed = draftImportReport($this->home, $this->type, [array_replace($record, ['title' => 'Other'])]);
     $incomplete = draftImportReport($this->home, $this->type, [$record], false);
     $malformed = draftImportReport($this->home, $this->type, [$record, ['source_type' => 'article']]);
     $duplicate = draftImportReport($this->home, $this->type, [$record, $record]);
 
-    expect(fn () => $this->journal->apply($changed, $digest))->toThrow(DomainException::class, 'differs from the approved')
+    expect($legacy->coverage)->toBeNull()
+        ->and($digest)->toBe(hash('sha256', "kitsune.draft-import.v1\0".$report))
+        ->and(ImportPlan::restore($legacyWithEmptyMedia)->digest())
+        ->toBe(hash('sha256', "kitsune.draft-import.v1\0".$legacyWithEmptyMedia))
+        ->and(fn () => $this->journal->apply($changed, $digest))->toThrow(DomainException::class, 'differs from the approved')
         ->and(fn () => $this->journal->apply($incomplete, ImportPlan::restore($incomplete)->digest()))
         ->toThrow(DomainException::class, 'incomplete report')
         ->and(fn () => $this->journal->apply($malformed, 'invalid'))->toThrow(InvalidArgumentException::class, 'invalid draft action')
@@ -556,13 +562,35 @@ it('uses the registered operator command for an exact preview, apply and status'
         return [$exit, $output->fetch()];
     };
     $this->context->setSite($this->sibling);
+    $mediaPath = null;
 
     try {
         file_put_contents($path, '[{"entry_type":"stock","source_type":"article","source_id":"code","title":"Draft","slug":"draft"}]');
-        [$exit, $bytes] = $run('preview', ['--source' => 'catalogue', '--format' => 'json', '--type' => ['stock=catalogue'], '--complete' => true]);
+        $preview = ['--source' => 'catalogue', '--format' => 'json', '--type' => ['stock=catalogue'], '--complete' => true];
+        [$exit, $bytes] = $run('preview', $preview);
+        $contentOnly = ImportPlan::restore($bytes);
         expect($exit)->toBe(0)
+            ->and($contentOnly->coverage)->toBe(['content'])
             ->and($this->context->siteId())->toBe($this->sibling->id)
             ->and(Entry::count())->toBe(0);
+
+        $mediaPath = tempnam(sys_get_temp_dir(), 'kitsune-import-media-');
+        if ($mediaPath === false) {
+            throw new RuntimeException('Could not allocate fixture media inventory.');
+        }
+        file_put_contents($mediaPath, '[]');
+        [$exit, $reviewedBytes] = $run('preview', $preview + ['--media-manifest' => $mediaPath]);
+        $reviewed = ImportPlan::restore($reviewedBytes);
+        $duplicateEmptyInventory = substr($reviewedBytes, 0, -1).',"media":[]}';
+        expect($exit)->toBe(0)
+            ->and($reviewed->coverage)->toBe(['content', 'media'])
+            ->and($reviewed->media)->toBe([])
+            ->and($reviewed->digest())->not->toBe($contentOnly->digest())
+            ->and(fn () => ImportPlan::restore(str_replace('"content","media"', '"content","redirects"', $reviewedBytes)))
+            ->toThrow(InvalidArgumentException::class, 'report envelope is invalid')
+            ->and(fn () => ImportPlan::restore($duplicateEmptyInventory))
+            ->toThrow(InvalidArgumentException::class, 'report envelope is invalid')
+            ->and($run('preview', $preview + ['--media-manifest' => ''])[0])->toBe(1);
 
         file_put_contents($path, $bytes);
         [$exit, $digest] = $run('digest');
@@ -576,6 +604,9 @@ it('uses the registered operator command for an exact preview, apply and status'
             ->and($this->context->siteId())->toBe($this->sibling->id);
     } finally {
         unlink($path);
+        if (is_string($mediaPath)) {
+            unlink($mediaPath);
+        }
     }
 });
 
@@ -658,7 +689,9 @@ it('approves a local WordPress projection through the command and refuses its so
         file_put_contents($path, json_encode($projection, JSON_THROW_ON_ERROR));
         [$exit, $bytes] = $run('preview', $options);
         $wxr = ImportPlan::restore($bytes);
-        expect($exit)->toBe(0)->and($wxr->sourceNotices)->toHaveCount(4);
+        expect($exit)->toBe(0)
+            ->and($wxr->coverage)->toBe(['content', 'media'])
+            ->and($wxr->sourceNotices)->toHaveCount(4);
         file_put_contents($path, $bytes);
         expect($run('apply', ['--approval' => $wxr->digest()])[0])->toBe(0);
         $destinationId = Entry::query()->sole()->id;

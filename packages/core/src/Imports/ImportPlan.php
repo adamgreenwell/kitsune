@@ -30,9 +30,11 @@ final readonly class ImportPlan
      * @param  list<Finding>  $findings
      * @param  list<ImportMediaAsset>  $media
      * @param  list<Finding>  $sourceNotices
+     * @param  list<'content'|'media'>|null  $coverage
      */
     private function __construct(
         private string $bytes,
+        private int $version,
         public int $orgId,
         public int $siteId,
         public string $sourceKey,
@@ -43,6 +45,7 @@ final readonly class ImportPlan
         public array $media,
         public array $sourceNotices,
         public ?string $sourceAddress,
+        public ?array $coverage,
     ) {}
 
     /**
@@ -53,9 +56,10 @@ final readonly class ImportPlan
      */
     public static function prepare(
         int $orgId, int $siteId, string $sourceKey, string $adapter, string $snapshot, string $schemaDigest, array $records, array $findings, array $media = [], array $sourceNotices = [], ?string $sourceAddress = null,
+        bool $mediaIncluded = false,
     ): self {
         return self::restore(json_encode([
-            'version' => 1,
+            'version' => 2,
             'org_id' => $orgId,
             'site_id' => $siteId,
             'source_key' => $sourceKey,
@@ -73,6 +77,7 @@ final readonly class ImportPlan
                 return $record;
             }, $records),
             'findings' => $findings,
+            'coverage' => $mediaIncluded || $media !== [] ? ['content', 'media'] : ['content'],
             ...($media === [] ? [] : ['media' => array_map(static fn (ImportMediaAsset $asset): array => $asset->descriptor(), $media)]),
             ...($sourceNotices === [] ? [] : ['source_notices' => $sourceNotices]),
             ...($sourceAddress === null ? [] : ['source_address' => $sourceAddress]),
@@ -97,15 +102,19 @@ final readonly class ImportPlan
         }
 
         $plan = get_object_vars($envelope);
-        $keys = ['version', 'org_id', 'site_id', 'source_key', 'adapter', 'snapshot_sha256', 'schema_sha256', 'complete', 'records', 'findings'];
+        $version = $plan['version'] ?? null;
+        $coverage = $plan['coverage'] ?? null;
+        $hasMedia = array_key_exists('media', $plan);
         $expected = [
-            ...$keys,
-            ...(array_key_exists('media', $plan) ? ['media'] : []),
+            'version', 'org_id', 'site_id', 'source_key', 'adapter', 'snapshot_sha256', 'schema_sha256', 'complete', 'records', 'findings',
+            ...($version === 2 ? ['coverage'] : []),
+            ...($hasMedia ? ['media'] : []),
             ...(array_key_exists('source_notices', $plan) ? ['source_notices'] : []),
             ...(array_key_exists('source_address', $plan) ? ['source_address'] : []),
         ];
         if (array_keys($plan) !== $expected
-            || $plan['version'] !== 1
+            || ! in_array($version, [1, 2], true)
+            || ($version === 2 && $coverage !== ['content', 'media'] && ($coverage !== ['content'] || $hasMedia))
             || ! is_int($plan['org_id']) || $plan['org_id'] < 1
             || ! is_int($plan['site_id']) || $plan['site_id'] < 1
             || ! is_string($plan['source_key']) || ! self::validKey($plan['source_key'])
@@ -116,7 +125,7 @@ final readonly class ImportPlan
             || ! is_array($plan['records']) || ! array_is_list($plan['records'])
             || ! is_array($plan['findings']) || ! array_is_list($plan['findings'])
             || $plan['complete'] !== ($plan['findings'] === [])
-            || (array_key_exists('media', $plan) && (! is_array($plan['media']) || ! array_is_list($plan['media'])))
+            || ($hasMedia && (! is_array($plan['media']) || ! array_is_list($plan['media']) || ($version === 2 && $plan['media'] === [])))
             || (array_key_exists('source_address', $plan) && ! self::validSourceAddress($plan['source_address']))
             || (array_key_exists('source_notices', $plan) && (! is_array($plan['source_notices']) || $plan['source_notices'] === [] || ! array_is_list($plan['source_notices'])))) {
             throw new InvalidArgumentException('The import report envelope is invalid.');
@@ -155,7 +164,7 @@ final readonly class ImportPlan
             $media[] = $asset;
         }
 
-        return new self($bytes, $plan['org_id'], $plan['site_id'], $plan['source_key'], $plan['schema_sha256'], $plan['complete'], $records, $findings, $media, $sourceNotices, $plan['source_address'] ?? null);
+        return new self($bytes, $version, $plan['org_id'], $plan['site_id'], $plan['source_key'], $plan['schema_sha256'], $plan['complete'], $records, $findings, $media, $sourceNotices, $plan['source_address'] ?? null, $coverage);
     }
 
     /**
@@ -198,7 +207,7 @@ final readonly class ImportPlan
 
     public function digest(): string
     {
-        return hash('sha256', "kitsune.draft-import.v1\0".$this->bytes);
+        return hash('sha256', "kitsune.draft-import.v{$this->version}\0".$this->bytes);
     }
 
     /** @return DraftAction */

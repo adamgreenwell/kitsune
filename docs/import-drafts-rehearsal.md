@@ -42,6 +42,14 @@ Media prune keeps prepared objects until the import adopts them or its staging c
 the reservation.
 
 
+## Review report coverage
+
+Version 2 reports list their covered sections. `content` covers draft values and links to mapped
+records on existing entry types. `media` appears when the review includes a media inventory. Use
+`--media-manifest` with an empty JSON array to record an explicitly empty inventory for CSV or JSON.
+WordPress projections always include their reviewed attachment inventory. Schema changes and
+redirects require separate review. An existing version 1 report still uses its original bytes and digest.
+
 ## Review a WordPress projection
 
 Run `php bin/inspect-wordpress-acf.php SOURCE_DIR [PHP_FILES...]` from the trusted
