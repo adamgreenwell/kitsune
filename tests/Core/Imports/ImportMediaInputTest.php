@@ -420,17 +420,20 @@ it('cleans an abandoned prepared object only when it matches the recorded checks
         expect(fn () => $journal->apply($plan->report(), $plan->digest()))->toThrow(RuntimeException::class, 'media mapping was refused');
         $reservation = ImportMediaReservation::findOrFail($reservationId);
         $journal->abandon($plan->report(), $plan->digest());
+        $mediaStatus = fn (): array => $journal->executionReport($plan->report(), $plan->digest())['media'][0];
         $disk->put($reservation->managed_path, 'earlier contents replaced');
         expect(fn () => $journal->purgeStagedMedia($plan->report(), $plan->digest()))
             ->toThrow(MediaCustodyFailure::class)
             ->and($disk->get($reservation->managed_path))->toBe('earlier contents replaced')
             ->and($disk->get($reservation->path))->toBe($this->mediaBytes)
-            ->and($reservation->fresh()->staging_purged)->toBeFalse();
+            ->and($reservation->fresh()->staging_purged)->toBeFalse()
+            ->and($mediaStatus()['outcome'])->toBe('staged');
 
         $disk->put($reservation->managed_path, $this->mediaBytes);
         expect($journal->purgeStagedMedia($plan->report(), $plan->digest()))->toBe([$reservationId])
             ->and($journal->purgeStagedMedia($plan->report(), $plan->digest()))->toBe([$reservationId])
             ->and($reservation->fresh()->staging_purged)->toBeTrue()
+            ->and($mediaStatus())->toBe(['source_type' => 'image', 'source_id' => '0042', 'outcome' => 'purged', 'entry_id' => null])
             ->and($disk->allFiles())->toBe([])
             ->and(Entry::count())->toBe(0);
     } finally {
