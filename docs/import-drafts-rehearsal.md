@@ -24,6 +24,9 @@ before approving the digest. Keep the exact report and the approved digest for s
 restart. The status output reports committed draft and relation actions. Pending actions have no
 committed receipt. An independently changed destination entry or schema requires a new review.
 
+JSON objects in the media manifest, reviewed WordPress projection, reviewed ACF report, and
+former-address inventory must have unique keys. The command stops and names the input to correct.
+
 For media, add `--media-manifest` and `--media-root` to preview. The manifest is a JSON array
 whose entries specify `source_type`, `source_id`, `path`, `original_name`, `size` in bytes,
 `sha256` and the destination `entry_type_id` for an enabled media type. Each path is relative

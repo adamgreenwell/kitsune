@@ -670,6 +670,13 @@ it('approves a local WordPress projection through the command and refuses its so
     ];
     $options = ['--source' => 'fixture-wordpress', '--format' => 'wordpress-wxr', '--type' => ['post=catalogue'], '--complete' => true];
     try {
+        $projectionBytes = json_encode($projection, JSON_THROW_ON_ERROR);
+        file_put_contents($path, str_replace('"title":', '"ti\u0074le":"Unreviewed title","title":', $projectionBytes));
+        [$exit, $output] = $run('preview', $options);
+        expect($exit)->toBe(1)
+            ->and($output)->toContain('The WordPress projection must be valid JSON with unique object keys.')
+            ->and(Entry::count())->toBe(0);
+
         $blockedInput = array_replace($projection, [
             'blocked' => true, 'findings' => [['source_id' => '17', 'code' => 'ambiguous-acf-value']],
         ]);
@@ -757,9 +764,15 @@ it('streams a local WXR export through the operator command for the confirmed bl
         return [$exit, $output->fetch()];
     };
     try {
-        file_put_contents($schema, '{"blocked":false,"groups":[]}');
         file_put_contents($xml, $fixture);
         $blog = 'https://fixture.example.test/blog';
+        file_put_contents($schema, '{"blocked":true,"blo\u0063ked":false,"groups":[]}');
+        [$exit, $output] = $run($blog);
+        expect($exit)->toBe(1)
+            ->and($output)->toContain('The reviewed ACF report must be valid JSON with unique object keys.')
+            ->and(Entry::count())->toBe(0);
+
+        file_put_contents($schema, '{"blocked":false,"groups":[]}');
         expect($run('https://fixture.example.test/other')[0])->toBe(1);
         [$exit, $bytes] = $run($blog);
         $plan = ImportPlan::restore($bytes);
@@ -1108,6 +1121,16 @@ it('plans former addresses from committed import identities and holds unroutable
             return [$exit, $output->fetch()];
         };
         expect($apply($report, 'wrong')[0])->toBe(1);
+        $inventoryBytes = json_encode($input, JSON_THROW_ON_ERROR);
+        $ambiguousInventory = str_replace('"url":', '"u\u0072l":"https://example.test/news/post/unreviewed","url":', $inventoryBytes);
+        expect(fn () => $planner->preview($this->home, $plan->report(), $plan->digest(), $ambiguousInventory, 'site.home'))
+            ->toThrow(InvalidArgumentException::class, 'The redirect inventory must be valid JSON with unique object keys.');
+        file_put_contents($theme.'/inventory.json', $ambiguousInventory);
+        [$exit, $refusal] = $apply($report, ImportRedirectPlan::digest($report));
+        expect($exit)->toBe(1)
+            ->and($refusal)->toContain('The redirect inventory must be valid JSON with unique object keys.')
+            ->and(SiteEntryRedirect::query()->count())->toBe(0);
+
         $changingRoutes = $input;
         $changingRoutes['addresses'][] = ['source_type' => 'post', 'source_id' => '100', 'url' => 'https://example.test/news/post/claimed'];
         $beforeClaim = $preview($changingRoutes);
