@@ -56,6 +56,35 @@ the isolated environment. A route that serves the stock welcome page only proves
 any missing theme, archive or redirect behavior as a blocker for a public replacement. Keep the owner's acceptance
 separate from application and hosting readback.
 
+## Take the rehearsal Site offline
+
+On a runtime whose `kitsune:site address` command supports `--clear`, the operator can return the
+isolated Site to admin-only mode while retaining its imported entries, media, receipts and saved
+redirects. Record the current address and run the draft import status check before clearing it.
+
+```sh
+php artisan kitsune:site address --clear --org=ORG --site=SITE --force
+php artisan kitsune:import-drafts status reviewed-import.json \
+  --org=ORG --site=SITE --approval=APPROVAL_DIGEST
+```
+
+Check the former public entry and redirect routes, staff access on the approved admin origin,
+and the retained draft and receipts. Check any hosting routes and access settings separately.
+Clearing the address releases the Site's claim. Another Site can take that address while the
+rehearsal is offline.
+
+When the Site is ready to serve again, set a reviewed public address.
+
+```sh
+php artisan kitsune:site address https://rehearsal.example/edition --org=ORG --site=SITE
+```
+
+Verify the new entry URLs and their saved redirects, and confirm that drafts remain private.
+Generate a fresh [former-address report](import-drafts-rehearsal.md#plan-former-addresses)
+when the address or route ownership changes. Keep any former address claimed by another Site
+on hold for hosting review. Use the verified recovery set below when the stored data itself
+needs to return to an earlier state.
+
 ## Recover the target or review an authorized cutover
 
 For a rehearsal, leave the source serving and keep routing pointed at its existing destination. If counts, media,
