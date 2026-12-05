@@ -579,6 +579,84 @@ it('uses the registered operator command for an exact preview, apply and status'
     }
 });
 
+it('reviews and replays a draft import against the primary while the replica is behind', function (): void {
+    if (! in_array('sqlite', PDO::getAvailableDrivers(), true)) {
+        $this->markTestSkipped('The isolated primary and replica fixture requires PDO SQLite.');
+    }
+
+    $name = 'import-primary';
+    config(['database.connections.'.$name => [
+        'driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => true,
+    ]]);
+    $files = sys_get_temp_dir().'/kitsune-import-replica-'.bin2hex(random_bytes(8));
+    mkdir($files, 0700);
+
+    try {
+        DB::usingConnection($name, function () use ($files): void {
+            $kernel = app(Kernel::class);
+            $kernel->registerCommand(app(ImportDraftsCommand::class));
+            expect($kernel->call('migrate', ['--force' => true]))->toBe(0);
+            $org = Org::create(['name' => 'Writer', 'slug' => 'writer']);
+            $this->context->setOrg($org);
+            $site = Site::create(['name' => 'Writer', 'handle' => 'writer', 'slug' => 'writer']);
+            $this->context->setSite($site);
+            EntryType::create(['handle' => 'article', 'name' => 'Article', 'plural_name' => 'Articles']);
+
+            $connection = DB::connection();
+            $connection->statement('VACUUM INTO ?', [$files.'/replica.sqlite']);
+            $replica = new PDO('sqlite:'.$files.'/replica.sqlite');
+            $replica->exec('PRAGMA query_only = ON');
+            $connection->setReadPdo($replica);
+
+            $run = static function (string $action, string $file, array $options = []) use ($kernel, $files): array {
+                $output = new BufferedOutput;
+                $exit = $kernel->call('kitsune:import-drafts', [
+                    'action' => $action, 'path' => $files.'/'.$file, '--org' => 'writer', '--site' => 'writer', ...$options,
+                ], $output);
+
+                return [$exit, $output->fetch()];
+            };
+            $source = [
+                'entry_type' => 'article', 'source_type' => 'article', 'source_id' => '0042',
+                'title' => 'First draft', 'slug' => 'first-draft',
+            ];
+            $preview = [
+                '--format' => 'json', '--source' => 'fixture', '--type' => ['article=article'], '--complete' => true,
+            ];
+
+            file_put_contents($files.'/input.json', json_encode([$source], JSON_THROW_ON_ERROR));
+            [$exit, $report] = $run('preview', 'input.json', $preview);
+            expect($exit)->toBe(0, $report)->and($connection->getReadPdo())->toBe($replica);
+            file_put_contents($files.'/approval.json', $report);
+            $approval = ['--approval' => ImportPlan::restore($report)->digest()];
+            [$exit, $result] = $run('apply', 'approval.json', $approval);
+            expect($exit)->toBe(0, $result)
+                ->and($run('apply', 'approval.json', $approval))->toBe([$exit, $result])
+                ->and($run('status', 'approval.json', $approval))->toBe([$exit, $result])
+                ->and($run('apply', 'approval.json', ['--approval' => 'wrong'])[0])->toBe(1)
+                ->and($connection->getReadPdo())->toBe($replica)
+                ->and(ImportSource::count())->toBe(0)
+                ->and(ImportSource::query()->useWritePdo()->count())->toBe(1);
+
+            $source['title'] = 'Updated draft';
+            file_put_contents($files.'/input.json', json_encode([$source], JSON_THROW_ON_ERROR));
+            [$exit, $updated] = $run('preview', 'input.json', $preview);
+            expect($exit)->toBe(0, $updated)
+                ->and(ImportPlan::restore($updated)->records[0]['expected_revision_id'])->not->toBeNull();
+            file_put_contents($files.'/updated.json', $updated);
+            [$exit, $result] = $run('apply', 'updated.json', ['--approval' => ImportPlan::restore($updated)->digest()]);
+            expect($exit)->toBe(0, $result)
+                ->and(Entry::query()->useWritePdo()->sole()->title)->toBe('Updated draft')
+                ->and(ImportMapping::query()->useWritePdo()->count())->toBe(1)
+                ->and($connection->getReadPdo())->toBe($replica);
+        });
+    } finally {
+        $this->context->forget();
+        DB::purge($name);
+        (new Filesystem)->deleteDirectory($files);
+    }
+});
+
 it('explains a stale approval without changing the imported draft', function (): void {
     $draft = journalFixtureDraft($this->type);
     $first = $this->journal->preview('catalogue', 'json', hash('sha256', 'first snapshot'), [$draft], true);
