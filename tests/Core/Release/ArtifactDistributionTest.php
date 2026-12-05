@@ -161,6 +161,12 @@ function distributionCurlAdapter(): string
     if ($name === 'bootstrap.sh' && $case === 'corrupt-tail') { $bytes[strlen($bytes) - 1] = "\v"; }
     if ($name === 'bootstrap.sh' && $case === 'oversize') { $bytes .= '!'; }
     if ($name === 'fixture.tar' && $case === 'corrupt-payload') { $bytes[0] = '!'; }
+    if ($name === 'bootstrap.sh' && $case === 'bootstrap collision') {
+        if (! mkdir('kitsune-bootstrap-'.hash('sha256', $bytes).'.sh', 0700)) { exit(95); }
+    }
+    if ($name === 'fixture.tar' && $case === 'payload collision') {
+        if (! mkdir('fixture.tar', 0700)) { exit(95); }
+    }
     file_put_contents($path, $bytes);
     echo '200';
     PHP;
@@ -201,6 +207,25 @@ it('rechecks the inspected local bootstrap before run and preserves an existing 
         ->and(File::get($path))->toBe($before)
         ->and(File::get($this->dir.'/requests'))->toBe("bootstrap.sh\n");
 });
+
+it('refuses a directory that appears at the selected filename during download', function (string $input, string $requests): void {
+    $result = json_decode(distributionCommand($this->dir, $this->pin)->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+    $filename = $input === 'bootstrap' ? $result['bootstrap']['local_name'] : 'fixture.tar';
+    $recipe = $input === 'bootstrap' ? $result['download'] : $result['one_liner'];
+    $directory = $this->dir.'/operator/'.$filename;
+
+    $process = distributionRunRecipe($this->dir, $recipe, $input.' collision');
+
+    expect($process->isSuccessful())->toBeFalse()
+        ->and($process->getOutput())->toBe('')
+        ->and(is_dir($directory))->toBeTrue()
+        ->and(scandir($directory))->toBe(['.', '..'])
+        ->and(File::get($this->dir.'/requests'))->toBe($requests)
+        ->and(glob($this->dir.'/operator/.kitsune-*'))->toBe([]);
+})->with([
+    'bootstrap' => ['bootstrap', "bootstrap.sh\n"],
+    'payload' => ['payload', "bootstrap.sh\nrelease.manifest\nrelease.manifest.sig\nfixture.tar\n"],
+]);
 
 it('keeps the verified archive and release records together for installation', function (string $variant): void {
     distributionSignFixture($this->dir, $this->key, artifactRole: 'native');

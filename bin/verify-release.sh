@@ -11,7 +11,7 @@ umask 077
 refuse() { printf 'Release verification refused: %s\n' "$1" >&2; exit 1; }
 mode=verify
 case "${1:-}" in fetch|verify) mode=$1; shift ;; esac
-manifest= signature= manifest_checksum= signature_checksum= key= fingerprint= version= channel= directory= artifact= retain= work= release_inputs=
+manifest= signature= manifest_checksum= signature_checksum= key= fingerprint= version= channel= directory= artifact= retain= work= payload= release_inputs=
 for argument in "$@"; do
     [[ "$argument" == --*=* && -n "${argument#*=}" ]] || refuse 'empty or implicit option'
     case "$argument" in
@@ -61,7 +61,11 @@ cleanup() {
     fi
     # Only this invocation's fixed files in its newly created private directory.
     if [[ -n "$work" && -d "$work" && ! -L "$work" ]]; then
-        rm -f -- "$work/manifest" "$work/signature" "$work/key" "$work/key.der" "$work/key.txt" "$work/rows" "$work/nonascii" "$work/payload" "$work/http-status"
+        if [[ -n "$payload" ]]; then
+            rm -f -- "$payload"
+            rmdir -- "$work/payload" 2>/dev/null || true
+        fi
+        rm -f -- "$work/manifest" "$work/signature" "$work/key" "$work/key.der" "$work/key.txt" "$work/rows" "$work/nonascii" "$work/http-status"
         rmdir -- "$work" 2>/dev/null || true
     fi
 }
@@ -71,6 +75,8 @@ trap 'exit 143' TERM
 if [[ "$mode" == fetch ]]; then
     # Same filesystem as the destination, so promotion can be exclusive without a copy fallback.
     work=$(mktemp -d "$directory/.kitsune-fetch.XXXXXXXX") || refuse 'private download directory unavailable'
+    mkdir -- "$work/payload" || refuse 'private payload directory unavailable'
+    payload="$work/payload/$artifact"
 else
     work=$(mktemp -d "${TMPDIR:-/tmp}/kitsune-verify.XXXXXXXX") || refuse 'private temporary directory unavailable'
 fi
@@ -205,8 +211,8 @@ while IFS=$'\t' read -r kind first second third fourth fifth sixth; do
         [[ -z "$artifact" || "$first" == "$artifact" ]] || continue
         verified_artifacts=$((verified_artifacts + 1))
         if [[ "$mode" == fetch ]]; then
-            download "$first" "$work/payload" "$second"
-            path="$work/payload"
+            download "$first" "$payload" "$second"
+            path="$payload"
         else
             path="$directory/$first"
         fi
@@ -215,9 +221,9 @@ while IFS=$'\t' read -r kind first second third fourth fifth sixth; do
         digest=$(head -c "$((second + 1))" "$path" | openssl dgst -sha256 -r | awk '{print $1}') || refuse 'artifact read'
         [[ "$digest" == "$third" && "$(wc -c < "$path")" -eq "$second" ]] || refuse 'artifact checksum or size'
         if [[ "$mode" == fetch && -z "$retain" ]]; then
-            # ln without force refuses a racing/existing destination; only verified bytes are promoted.
-            ln -- "$work/payload" "$directory/$artifact" || refuse 'exclusive output creation failed'
-            rm -f -- "$work/payload"
+            # Link into the parent with the staged basename so a directory at that name is also refused.
+            ln -- "$payload" "$directory" || refuse 'exclusive output creation failed'
+            rm -f -- "$payload"
         fi
     else
         receipt_version=$first receipt_channel=$second receipt_source=$third receipt_tree=$fourth artifact_count=$fifth package_count=$sixth
@@ -230,7 +236,7 @@ if [[ -n "$retain" ]]; then
     release_inputs=$(mktemp -d "$directory/kitsune-release.XXXXXXXX") || refuse 'private release input directory unavailable'
     mv -- "$work/manifest" "$release_inputs/release.manifest"
     mv -- "$work/signature" "$release_inputs/release.manifest.sig"
-    mv -- "$work/payload" "$release_inputs/$artifact"
+    mv -- "$payload" "$release_inputs/$artifact"
     release_record=$(printf ',"release_directory":"%s"' "$(basename -- "$release_inputs")")
     release_inputs=
 fi
