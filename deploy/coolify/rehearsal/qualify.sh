@@ -105,7 +105,7 @@ readback() {
       $db = new PDO("sqlite:/var/lib/kitsune-rehearsal/database.sqlite");
       if($db->query("PRAGMA integrity_check")->fetchColumn()!=="ok"||$db->query("PRAGMA foreign_key_check")->fetchAll()!==[])exit(2);
       $data=[];
-      foreach(["orgs","sites","entry_types","entries","users"] as $table)
+      foreach(["orgs","sites","entry_types","entries","users","import_sources","import_executions","migration_map","import_media_reservations"] as $table)
          $data[$table]=$db->query("SELECT * FROM ".$table." ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
       if(count($data["orgs"])!==1||count($data["sites"])!==1||count($data["users"])!==1)exit(3);
       if($argv[1]==="true" && count($data["entries"])!==1)exit(4);
@@ -113,6 +113,21 @@ readback() {
     ' "$mode"
 }
 before=$(readback)
+preview=$(el sh -c '
+    set -eu
+    fixture=$(mktemp)
+    remove_fixture() { rm -- "$fixture"; }
+    trap remove_fixture EXIT
+    cat > "$fixture"
+    php artisan kitsune:import-drafts preview "$fixture" --org=migration --site=migration \
+        --source=rehearsal --format=json --type=page=page --complete --no-interaction
+' <<'JSON'
+[{"source_type":"page","source_id":"rehearsal-page","entry_type":"page","title":"Reviewed fixture","slug":"reviewed-fixture"}]
+JSON
+)
+printf '%s' "$preview" | jq -e '.complete and (.findings == []) and (.records | length == 1)' >/dev/null
+test "$(readback)" = "$before"
+printf '%s\n' 'The host-shell importer previewed one draft without changing destination records.'
 "${compose[@]}" up -d --no-build --force-recreate --wait --wait-timeout 60
 afterContainer=$("${compose[@]}" ps --quiet app)
 test "$afterContainer" != "$container"
