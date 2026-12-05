@@ -14,6 +14,7 @@ use Kitsune\Core\Models\Org;
 use Kitsune\Core\Models\Site;
 use Kitsune\Core\Tenancy\Context;
 use Kitsune\Core\Tenancy\Scopes\OrgScope;
+use Kitsune\Core\Tests\Fixtures\MariaDbSnapshotRetry;
 
 /**
  * Two concurrent claimants of one hostname cannot both pass the overlap check — issue #61.
@@ -362,10 +363,17 @@ it('sees a rival committed while this save waited, not an older snapshot', funct
         'created_at' => now(), 'updated_at' => now(),
     ]);
 
-    expect(fn () => Site::create([
-        'org_id' => $this->org->id, 'handle' => 'mine', 'slug' => 'mine', 'name' => 'Mine',
-        'locale' => 'en', 'url_strategy' => 'domain', 'base_url' => 'https://snapshot.test/news',
-    ]))->toThrow(RuntimeException::class, 'another org already holds');
+    expect(fn () => MariaDbSnapshotRetry::run(
+        fn () => Site::create([
+            'org_id' => $this->org->id, 'handle' => 'mine', 'slug' => 'mine', 'name' => 'Mine',
+            'locale' => 'en', 'url_strategy' => 'domain', 'base_url' => 'https://snapshot.test/news',
+        ]),
+        function (): void {
+            // The claimant's Org was created in the transaction MariaDB rolled back.
+            $this->org = Org::create(['name' => 'Claimant', 'slug' => 'claimant']);
+            app(Context::class)->setOrg($this->org);
+        },
+    ))->toThrow(RuntimeException::class, 'another org already holds');
 
     /*
      * ⚠️ THE SWEEP CANNOT HAPPEN HERE, and trying it cost fifty seconds and a deadlock. These rows
@@ -556,7 +564,8 @@ it('refuses a save whose row moved hosts since the instance was loaded', functio
     // This instance still believes `stale-before.test`, and is moving to a third host.
     $site->base_url = 'https://stale-after.test';
 
-    expect(fn () => $site->save())->toThrow(RuntimeException::class, 'another save moved it');
+    expect(fn () => MariaDbSnapshotRetry::run(fn () => $site->save()))
+        ->toThrow(RuntimeException::class, 'another save moved it');
 
     /*
      * ⚠️ READ BACK THROUGH THE RIVAL, not through this connection. Under REPEATABLE READ this
@@ -583,7 +592,7 @@ it('allows a save whose row moved to the host it was already heading for', funct
 
     $site->base_url = 'https://stale-target.test/news';
 
-    expect($site->save())->toBeTrue()
+    expect(MariaDbSnapshotRetry::run(fn () => $site->save()))->toBeTrue()
         ->and($site->canonical_host)->toBe('stale-target.test')
         ->and($site->path_prefix)->toBe('/news');
 })->skip(fn (): bool => ! lockingEngine(), 'a second connection to SQLite :memory: is a different database');
@@ -621,7 +630,8 @@ it('refuses a stale save on a site that was loaded with no host', function (): v
 
     $site->base_url = 'https://stale-third.test';
 
-    expect(fn () => $site->save())->toThrow(RuntimeException::class, 'another save moved it');
+    expect(fn () => MariaDbSnapshotRetry::run(fn () => $site->save()))
+        ->toThrow(RuntimeException::class, 'another save moved it');
 })->skip(fn (): bool => ! lockingEngine(), 'a second connection to SQLite :memory: is a different database');
 
 it('allows a save on a site whose row genuinely has no host', function (): void {
