@@ -60,3 +60,22 @@ inventory, and document the removed capabilities in the upgrade guide.
 The candidate checker and synthetic regression fixtures prepare this workflow. The
 v1.2 freeze still needs to select the inventory, retain the real consumers, and make
 the check a release admission step. [Versioning and upgrades](versioning-and-upgrades.md)
+
+## Rehearse the candidate Blade contract
+
+The independent contract 1 probe installs its own trusted theme in a disposable
+Laravel host. It uses SQLite in memory and exercises the candidate's real
+renderer through public HTTP requests. It checks three Sites across two Orgs,
+including an Arabic path-prefixed Site, with repeated requests in one process.
+The fixture exercises published fields, escaped text, rich text, menu and
+relation order, canonical paths, and the private, no-store response policy.
+
+Run the same probe against any trusted candidate autoloader.
+
+```sh
+php tools/extension-compatibility/probes/blade-contract-one.php /path/to/candidate/vendor/autoload.php
+```
+
+The probe prints `compatible` on success and can be run by the checker with a
+candidate behavior inventory. The v1.2 freeze still selects the published probe
+and supported behavior identifiers.

@@ -27,8 +27,10 @@ uses host-defined keys and the host’s access checks.
 
 - `menu($handle)` provides authored links with labels, paths, and children.
 - `related($handle)` supplies eligible published links in configured order.
-- `field($handle)` supplies an allowlisted inline value, its type, and cardinality.
-  Use normal Blade escaping for that value.
+- `field($handle)` supplies an allowlisted inline field as `type`, `multiple`,
+  and `value`, or returns `null` when unavailable. `multiple` is a boolean.
+  A multi-select field supplies a list of option keys. Use Blade escaping for
+  the displayed values.
 - `richText($handle)` supplies sanitized rich text for a selected field. Authorized
   public image delivery remains through the existing Site media path.
 
