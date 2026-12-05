@@ -21,12 +21,6 @@ before approving the digest. Keep the exact report and the approved digest for s
 restart. The status output reports committed draft and relation actions. Pending actions have no
 committed receipt. An independently changed destination entry or schema requires a new review.
 
-Version 2 reports list their covered sections. `content` covers draft values and links to mapped
-records on existing entry types. `media` appears when the review includes a media inventory. Use
-`--media-manifest` with an empty JSON array to record an explicitly empty inventory for CSV or JSON.
-WordPress projections always include their reviewed attachment inventory. Schema changes and
-redirects require separate review. An existing version 1 report still uses its original bytes and digest.
-
 For media, add `--media-manifest` and `--media-root` to preview. The manifest is a JSON array
 whose entries specify `source_type`, `source_id`, `path`, `original_name`, `size` in bytes,
 `sha256` and the destination `entry_type_id` for an enabled media type. Each path is relative
@@ -47,6 +41,14 @@ conflicts in preview.
 Media prune keeps prepared objects until the import adopts them or its staging cleanup releases
 the reservation.
 
+
+## Review report coverage
+
+Version 2 reports list their covered sections. `content` covers draft values and links to mapped
+records on existing entry types. `media` appears when the review includes a media inventory. Use
+`--media-manifest` with an empty JSON array to record an explicitly empty inventory for CSV or JSON.
+WordPress projections always include their reviewed attachment inventory. Schema changes and
+redirects require separate review. An existing version 1 report still uses its original bytes and digest.
 
 ## Review a WordPress projection
 
