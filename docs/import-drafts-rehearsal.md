@@ -110,5 +110,7 @@ A held dated URL or an exact WordPress `?p=ID` URL can include a `host_route`
 proposal with the old origin, exact request URI, and destination URL. A known old
 origin or blog prefix change can also produce a proposal. The plan excludes wrong
 source IDs, unrelated origins, duplicate requests and known route conflicts.
+When another Site already claims the old address, the report holds it without a hosting
+proposal.
 The hosting operator reviews ownership and the destination independently before
 using these proposals. `apply-redirects` handles only the Site's former addresses.

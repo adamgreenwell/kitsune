@@ -990,7 +990,7 @@ it('plans former addresses from committed import identities and holds unroutable
     mkdir($theme.'/journal', 0700, true);
     file_put_contents($theme.'/journal/theme.json', '{"entry_types":["catalogue"]}');
     file_put_contents($theme.'/journal/home.blade.php', 'Home');
-    file_put_contents($theme.'/journal/entry.blade.php', 'Entry');
+    file_put_contents($theme.'/journal/entry.blade.php', 'Entry {{ $entry->title }}');
     app()->instance(ThemeRegistry::class, new ThemeRegistry($theme));
 
     try {
@@ -1107,6 +1107,30 @@ it('plans former addresses from committed import identities and holds unroutable
         $this->get('https://example.test/news/post/old')->assertStatus(302)
             ->assertRedirect('/news/catalogue/story')->assertHeader('Cache-Control', 'no-store, private');
         $this->get('https://example.test/news/catalogue/story')->assertOk();
+
+        $this->context->setSite($this->home);
+        $this->home->update(['base_url' => 'https://example.test/edition']);
+        $oldAddress = array_replace($input, ['addresses' => [$input['addresses'][1]]]);
+        $availableReport = $preview($oldAddress);
+        $available = json_decode($availableReport, true, flags: JSON_THROW_ON_ERROR)['rows'][0];
+        expect($available['host_route']['location'])->toBe('https://example.test/edition/catalogue/story');
+
+        $this->sibling->update(['base_url' => 'https://example.test/news', 'theme' => 'journal']);
+        $this->context->setSite($this->sibling);
+        Entry::create([
+            'entry_type_id' => $this->type->id, 'slug' => 'story',
+            'title' => 'Sibling edition', 'status' => 'published',
+        ]);
+        $this->get('https://example.test/news/catalogue/story')->assertOk()->assertSee('Sibling edition');
+        $this->context->setSite($this->home);
+
+        $claimed = json_decode($preview($oldAddress), true, flags: JSON_THROW_ON_ERROR)['rows'][0];
+        file_put_contents($theme.'/inventory.json', json_encode($oldAddress, JSON_THROW_ON_ERROR));
+        expect($claimed['disposition'])->toBe('held')
+            ->and($claimed['findings'])->toContain('former-address-not-owned')
+            ->and($claimed['host_route'])->toBeNull()
+            ->and($apply($availableReport, ImportRedirectPlan::digest($availableReport))[0])->toBe(1)
+            ->and(SiteEntryRedirect::query()->sole()->target_entry_id)->toBe($id);
     } finally {
         (new Filesystem)->deleteDirectory($theme);
     }
