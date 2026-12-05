@@ -1489,7 +1489,7 @@ it('imports reviewed WXR bodies and taxonomy and inventories the same former add
     try {
         file_put_contents($acf, '{"blocked":false,"groups":[]}');
         file_put_contents($map, $mapBytes);
-        $preview = static function (string $source) use ($kernel, $xml, $acf, $map): array {
+        $rawPreview = static function (string $source) use ($kernel, $xml, $acf, $map): array {
             file_put_contents($xml, $source);
             $output = new BufferedOutput;
             $exit = $kernel->call('kitsune:import-drafts', [
@@ -1501,8 +1501,20 @@ it('imports reviewed WXR bodies and taxonomy and inventories the same former add
                 '--complete' => true,
             ], $output);
 
-            return [$exit, ImportPlan::restore($output->fetch())];
+            return [$exit, $output->fetch()];
         };
+        $preview = static function (string $source) use ($rawPreview): array {
+            [$exit, $bytes] = $rawPreview($source);
+
+            return [$exit, ImportPlan::restore($bytes)];
+        };
+
+        file_put_contents($map, str_replace('"category":"parent_category"', '"catego\u0072y":null,"category":"parent_category"', $mapBytes));
+        [$exit, $error] = $rawPreview($fixture);
+        expect($exit)->toBe(1)
+            ->and($error)->toContain('The WordPress taxonomy map needs valid JSON with unique keys.')
+            ->and(Entry::count())->toBe(0);
+        file_put_contents($map, $mapBytes);
 
         [$exit, $missing] = $preview(str_replace('nicename="news"', 'nicename="missing"', $fixture));
         expect($exit)->toBe(1)->and($missing->complete)->toBeFalse()
@@ -2048,12 +2060,18 @@ it('plans the selected WordPress rich text field and writes only reviewed draft 
             'relation' => 'illustration', 'images' => [$reference, $reference],
         ];
         $inlineOptions = ['--media-manifest' => $manifest, '--media-root' => $temporary, '--wordpress-inline-media' => $inventory];
+        $reviewedInventory = json_encode([$reviewed], JSON_THROW_ON_ERROR);
+        file_put_contents($inventory, str_replace('"attachment_id":', '"attachment_\u0069d":"41","attachment_id":', $reviewedInventory));
+        [$heldStatus, $heldBytes] = $preview($inlineBody, override: $inlineOptions, attachment: $attachment);
+        expect($heldStatus)->toBe(1)
+            ->and($heldBytes)->toContain('The WordPress inline image inventory needs valid JSON with unique keys.');
+
         file_put_contents($inventory, json_encode([array_replace($reviewed, ['images' => [$reference]])], JSON_THROW_ON_ERROR));
         [$heldStatus, $heldBytes] = $preview($inlineBody, override: $inlineOptions, attachment: $attachment);
         expect($heldStatus)->toBe(1)
             ->and(array_column(ImportPlan::restore($heldBytes)->findings, 'code'))
             ->toContain('wordpress-finding-inline-image-inventory-mismatch');
-        file_put_contents($inventory, json_encode([$reviewed], JSON_THROW_ON_ERROR));
+        file_put_contents($inventory, $reviewedInventory);
         [$inlineStatus, $inlineReport] = $preview($inlineBody, override: $inlineOptions, attachment: $attachment);
         $inlinePlan = ImportPlan::restore($inlineReport);
         expect($inlinePlan->findings)->toBe([])

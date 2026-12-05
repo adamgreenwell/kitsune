@@ -57,8 +57,9 @@ and conflicts found in the destination. A malformed quoted CSV record can consum
 the file. Repair the quoting and preview again to recover its row boundaries. A held report exits
 with a failure status after writing its JSON and cannot be approved or applied.
 
-JSON objects in the media manifest, reviewed WordPress projection, reviewed ACF report, and
-former-address inventory must have unique keys. The command stops and names the input to correct.
+JSON objects in the media manifest, reviewed WordPress projection, reviewed ACF report, taxonomy map,
+inline image inventory, and former-address inventory must have unique keys. The command stops and
+names the input to correct.
 
 For media, add `--media-manifest` and `--media-root` to preview. The manifest is a JSON array
 whose entries specify `source_type`, `source_id`, `path`, `original_name`, `size` in bytes,

@@ -12,6 +12,7 @@ namespace Kitsune\Core\Imports;
 
 use DomainException;
 use InvalidArgumentException;
+use JsonException;
 use stdClass;
 
 /**
@@ -26,7 +27,12 @@ final class WordPressInlineImages
     /** @return array<array-key, InventoryRow> */
     public static function read(string $bytes): array
     {
-        $rows = json_decode($bytes, depth: 16, flags: JSON_THROW_ON_ERROR);
+        try {
+            $rows = ImportJson::decode($bytes, depth: 16);
+        } catch (JsonException $failure) {
+            throw new InvalidArgumentException('The WordPress inline image inventory needs valid JSON with unique keys.', previous: $failure);
+        }
+
         if (! is_array($rows) || ! array_is_list($rows) || $rows === []) {
             throw new InvalidArgumentException('Provide a nonempty WordPress inline image inventory.');
         }

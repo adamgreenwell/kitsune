@@ -41,9 +41,9 @@ final readonly class WordPressTaxonomyMap
     public static function read(string $bytes): self
     {
         try {
-            $map = json_decode($bytes, depth: 16, flags: JSON_THROW_ON_ERROR);
+            $map = ImportJson::decode($bytes, depth: 16);
         } catch (JsonException $failure) {
-            throw new InvalidArgumentException('The reviewed WordPress taxonomy map is not valid JSON.', previous: $failure);
+            throw new InvalidArgumentException('The WordPress taxonomy map needs valid JSON with unique keys.', previous: $failure);
         }
         if (! $map instanceof stdClass || ($map->format ?? null) !== 1
             || ! ($map->terms ?? null) instanceof stdClass || ! ($map->memberships ?? null) instanceof stdClass
