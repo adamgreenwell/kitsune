@@ -1575,6 +1575,49 @@ it('imports reviewed WXR bodies and taxonomy and inventories the same former add
     }
 });
 
+it('previews quoted CSV records independently of the PHP regex limits', function (): void {
+    $storage = FieldStorage::create([
+        'handle' => 'summary', 'type' => 'textarea', 'pii_class' => 'none', 'cardinality' => 1,
+    ]);
+    Field::create([
+        'entry_type_id' => $this->type->id, 'field_storage_id' => $storage->id, 'label' => 'Summary',
+    ]);
+    $header = "source_type,source_id,entry_type,title,slug,values_json\r\n";
+    $summary = str_repeat('Printed "book". ', 1500);
+    $values = json_encode(['summary' => $summary], JSON_THROW_ON_ERROR);
+    $row = 'article,0042,catalogue,"Annual, ""quoted""'."\r\n".'reference",reference,"'
+        .str_replace('"', '""', $values)."\"\r\n";
+    $preview = fn (string $record) => app(StructuredDraftInput::class)->preview(
+        'csv', 'catalogue', $header.$record, ['catalogue' => $this->type->id], true,
+    );
+    $reference = $preview($row);
+    $jit = (string) ini_get('pcre.jit');
+    $backtrack = (string) ini_get('pcre.backtrack_limit');
+
+    try {
+        expect(ini_set('pcre.jit', '0'))->not->toBeFalse()
+            ->and(ini_set('pcre.backtrack_limit', '3000'))->not->toBeFalse();
+        $constrained = $preview($row);
+        $afterQuote = $preview(str_replace('reference",reference,', 'reference"x,reference,', $row));
+        $unclosed = $preview(substr($row, 0, -3));
+    } finally {
+        ini_set('pcre.backtrack_limit', $backtrack);
+        ini_set('pcre.jit', $jit);
+    }
+
+    expect($reference->complete)->toBeTrue()
+        ->and($constrained->report())->toBe($reference->report())
+        ->and($constrained->records[0]['source_id'])->toBe('0042')
+        ->and($constrained->records[0]['title'])->toBe("Annual, \"quoted\"\r\nreference")
+        ->and($constrained->records[0]['values']['summary'])->toBe($summary)
+        ->and($afterQuote->complete)->toBeFalse()
+        ->and(array_column($afterQuote->findings, 'position'))->toBe([1])
+        ->and($unclosed->complete)->toBeFalse()
+        ->and($unclosed->findings)->toBe($afterQuote->findings)
+        ->and(Entry::count())->toBe(0)
+        ->and(ImportSource::count())->toBe(0);
+});
+
 it('resolves ordered forward links by typed source ID and resumes atomically after a link receipt fails', function (): void {
     $storage = FieldStorage::create([
         'handle' => 'related_drafts', 'type' => 'relation', 'settings' => ['targetTypes' => ['catalogue']],
