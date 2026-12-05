@@ -183,13 +183,18 @@ final readonly class ImportRedirectPlan
         }
 
         if ($handoffPaths !== []) {
-            $formerHost = Request::create($blog['origin'])->getHost();
+            $formerRequest = Request::create($blog['origin']);
+            $formerHost = $formerRequest->getHost();
+            $knownHost = $formerHost === $request?->getHost();
             $owners = $this->siteAddresses->resolvePaths($formerHost, array_values($handoffPaths));
             foreach (array_combine(array_keys($handoffPaths), $owners) as $position => $owner) {
                 // A hostless claim covers the known destination host. Only named
                 // claims establish that this install serves an external source host.
-                if ($owner !== null && $owner->id !== $site->id
-                    && ($owner->canonical_host !== '' || $formerHost === $request?->getHost())) {
+                $claimedByAnotherSite = $owner !== null && $owner->id !== $site->id
+                    && ($owner->canonical_host !== '' || $knownHost);
+                if ($claimedByAnotherSite || ($knownHost && ! $this->paths->routesThrough(
+                    $formerRequest, $handoffPaths[$position], $entryRoute,
+                ))) {
                     $rows[$position]['findings'][] = 'former-address-not-owned';
                     $rows[$position]['host_route'] = null;
                 }
@@ -231,10 +236,6 @@ final readonly class ImportRedirectPlan
             if ($address['query'] !== null || $address['fragment'] !== null || count($segments) !== 2
                 || ! PublicEntryPaths::validType($segments[0]) || ! PublicEntryPaths::validSlug($segments[1])) {
                 $findings[] = 'unsupported-former-address';
-                if ($request !== null && $request->getSchemeAndHttpHost() === $address['origin']
-                    && ! $this->paths->ownsPath($request, $site, $address['path'] === '' ? '/' : $address['path'], $entryRoute)) {
-                    $findings[] = 'former-address-not-owned';
-                }
             } elseif ($findings === []) {
                 [$formerType, $formerSlug] = $segments;
                 $formerPath = PublicEntryPaths::path($site, $formerType, $formerSlug);
