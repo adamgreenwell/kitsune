@@ -12,6 +12,7 @@ namespace Kitsune\Core\Console;
 
 use DomainException;
 use Illuminate\Console\Command;
+use Illuminate\Contracts\Database\ConcurrencyErrorDetector;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Kitsune\Core\Fields\StorageStrategy;
@@ -32,6 +33,7 @@ use Kitsune\Core\Models\EntryType;
 use Kitsune\Core\Models\Org;
 use Kitsune\Core\Models\Site;
 use Kitsune\Core\Tenancy\Context;
+use PDOException;
 use Symfony\Component\Console\Output\OutputInterface;
 use Throwable;
 
@@ -45,11 +47,11 @@ use Throwable;
 final class ImportDraftsCommand extends Command
 {
     protected $signature = 'kitsune:import-drafts
-        {action : preview, digest, stage-media, apply, status, purge-staged-media, abandon, plan-redirects, redirect-digest or apply-redirects}
+        {action : preview, digest, stage-media, apply, status, purge-staged-media, abandon, wordpress-addresses, plan-redirects, redirect-digest or apply-redirects}
         {path : Local draft input, WordPress export, reviewed ACF report or exact approval report}
         {--org= : Destination Org slug}
         {--site= : Destination Site handle}
-        {--source= : Stable source identity for preview}
+        {--source= : Stable source identity for preview or WordPress address inventory}
         {--format= : csv, json, wxr, wordpress-database, wordpress-direct or wordpress-wxr for preview}
         {--wordpress-blog= : Confirmed blog address for WordPress preview}
         {--wordpress-connection= : A separate Laravel source connection for the offline WordPress database}
@@ -74,11 +76,12 @@ final class ImportDraftsCommand extends Command
     {
         $previousOrg = $context->org();
         $previousSite = $context->site();
+        $action = null;
 
         try {
             $action = $this->argument('action');
-            if (! in_array($action, ['preview', 'digest', 'stage-media', 'apply', 'status', 'purge-staged-media', 'abandon', 'plan-redirects', 'redirect-digest', 'apply-redirects'], true)) {
-                throw new InvalidArgumentException('Choose preview, digest, stage-media, apply, status, purge-staged-media, abandon, plan-redirects, redirect-digest or apply-redirects.');
+            if (! in_array($action, ['preview', 'digest', 'stage-media', 'apply', 'status', 'purge-staged-media', 'abandon', 'wordpress-addresses', 'plan-redirects', 'redirect-digest', 'apply-redirects'], true)) {
+                throw new InvalidArgumentException('Choose preview, digest, stage-media, apply, status, purge-staged-media, abandon, wordpress-addresses, plan-redirects, redirect-digest or apply-redirects.');
             }
 
             $org = Org::query()->useWritePdo()->where('slug', $this->requiredOption('org'))->first();
@@ -129,6 +132,16 @@ final class ImportDraftsCommand extends Command
                 $this->output->write($plan->report(), false, OutputInterface::OUTPUT_RAW);
 
                 return $plan->complete ? self::SUCCESS : self::FAILURE;
+            }
+
+            if ($action === 'wordpress-addresses') {
+                $inventory = app(WordPressWxrExport::class)->addressInventory(
+                    (string) $this->argument('path'), $this->requiredOption('wordpress-blog'), $this->requiredOption('source'),
+                    array_keys($this->destinationTypes($site)),
+                );
+                $this->output->writeln(json_encode($inventory, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), OutputInterface::OUTPUT_RAW);
+
+                return self::SUCCESS;
             }
 
             $bytes = $this->readInput();
@@ -195,7 +208,21 @@ final class ImportDraftsCommand extends Command
             $this->output->getErrorStyle()->error($refused->getMessage());
 
             return self::FAILURE;
-        } catch (Throwable) {
+        } catch (Throwable $failure) {
+            if ($action === 'apply' && $failure instanceof PDOException) {
+                // Laravel's outer exception can include SQL bindings. Classify the driver error alone.
+                while (($cause = $failure->getPrevious()) !== null) {
+                    $failure = $cause;
+                }
+
+                if ($failure instanceof PDOException && (in_array((string) $failure->getCode(), ['55P03', '40P01'], true)
+                    || app(ConcurrencyErrorDetector::class)->causedByConcurrencyError($failure))) {
+                    $this->output->getErrorStyle()->error('Database contention interrupted apply. Check committed actions with status, then retry apply with the same approval and report.');
+
+                    return self::FAILURE;
+                }
+            }
+
             $this->output->getErrorStyle()->error('The import command stopped. Use status with the same report to check committed drafts.');
 
             return self::FAILURE;

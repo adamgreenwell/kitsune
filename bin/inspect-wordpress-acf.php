@@ -8,6 +8,7 @@
 
 declare(strict_types=1);
 
+use Kitsune\Core\Imports\ImportJson;
 use PhpParser\Node;
 use PhpParser\NodeFinder;
 use PhpParser\NodeTraverser;
@@ -69,50 +70,12 @@ function acfReadDefinition(string $path): string
     return $contents;
 }
 
-/**
- * json_decode() validates the grammar, then the token scan preserves duplicate
- * members that decoding would otherwise overwrite.
- */
-function acfJson(string $bytes): mixed
-{
-    $value = json_decode($bytes, true, flags: JSON_THROW_ON_ERROR);
-    if (preg_match_all('~"(?:[^"\\\\]++|\\\\.)*+"\s*:?|[{}]~s', $bytes, $tokens) === false) {
-        throw new RuntimeException('Unable to read the ACF JSON members.');
-    }
-
-    $seen = [];
-    foreach ($tokens[0] as $token) {
-        if ($token === '{') {
-            $seen[] = [];
-
-            continue;
-        }
-        if ($token === '}') {
-            array_pop($seen);
-
-            continue;
-        }
-        if (! str_ends_with($token, ':')) {
-            continue;
-        }
-
-        $property = json_decode(substr($token, 0, -1), flags: JSON_THROW_ON_ERROR);
-        $depth = count($seen) - 1;
-        if (! is_string($property) || isset($seen[$depth][$property])) {
-            throw new RuntimeException('An ACF JSON object has an ambiguous member.');
-        }
-        $seen[$depth][$property] = true;
-    }
-
-    return $value;
-}
-
-function acfCallNamed(mixed $node, string $name, string $argument): bool
+function acfCallNamed(mixed $node, string $name, string ...$arguments): bool
 {
     return $node instanceof Node\Expr\FuncCall && $node->name instanceof Node\Name
         && strtolower($node->name->toString()) === $name
         && ($node->getArgs()[0]->value ?? null) instanceof Node\Scalar\String_
-        && $node->getArgs()[0]->value->value === $argument;
+        && in_array($node->getArgs()[0]->value->value, $arguments, true);
 }
 
 function acfKnownRegistrationContext(Node\Expr\FuncCall $call): bool
@@ -124,7 +87,7 @@ function acfKnownRegistrationContext(Node\Expr\FuncCall $call): bool
         if ($parent instanceof Node\Expr\Closure) {
             $argument = $parent->getAttribute('parent');
             $hook = $argument instanceof Node\Arg ? $argument->getAttribute('parent') : null;
-            if ($hook instanceof Node\Expr\FuncCall && acfCallNamed($hook, 'add_action', 'acf/init')
+            if ($hook instanceof Node\Expr\FuncCall && acfCallNamed($hook, 'add_action', 'acf/init', 'acf/include_fields')
                 && ($hook->getArgs()[1] ?? null) === $argument) {
                 continue;
             }
@@ -152,6 +115,8 @@ if ($root === false || ! is_dir($root) || $dependencies === false
     fwrite(STDERR, "Use a separate source directory and install the trusted checkout's Composer dependencies first.\n");
     exit(2);
 }
+require_once $checkout.'/packages/core/src/Imports/ImportJson.php';
+
 spl_autoload_register(static function (string $class) use ($dependencies): void {
     if (! str_starts_with($class, 'PhpParser\\')) {
         return;
@@ -266,7 +231,10 @@ $register = static function (mixed $raw, string $origin) use (&$groups, &$groupK
 
             continue;
         }
-        $inertDefaults = [
+        $inertDefaults = array_replace([
+            'aria-label' => [''],
+            'allow_in_bindings' => [0, false],
+            'instructions' => [''],
             'default_value' => ['', null],
             'conditional_logic' => [0, false, []],
             'placeholder' => [''],
@@ -274,7 +242,23 @@ $register = static function (mixed $raw, string $origin) use (&$groups, &$groupK
             'append' => [''],
             'maxlength' => [''],
             'wrapper' => [[], ['width' => '', 'class' => '', 'id' => '']],
-        ];
+        ], match ($type) {
+            'textarea' => ['new_lines' => [''], 'rows' => ['']],
+            'number' => ['min' => [''], 'max' => [''], 'step' => ['']],
+            'true_false' => [
+                'default_value' => ['', null, 0, false],
+                'message' => [''],
+                'ui' => [0, false],
+                'ui_on_text' => [''],
+                'ui_off_text' => [''],
+            ],
+            'image' => [
+                'preview_size' => ['medium'],
+                'library' => ['all'],
+                'mime_types' => [''],
+            ] + array_fill_keys(['min_width', 'min_height', 'min_size', 'max_width', 'max_height', 'max_size'], ['', 0]),
+            default => [],
+        });
         $extra = array_diff(array_keys($field), ['key', 'label', 'name', 'type', 'required', 'return_format']);
         $extra = array_filter($extra, static fn (string $setting): bool => ! in_array($field[$setting], $inertDefaults[$setting] ?? [], true));
         if ($extra !== []) {
@@ -308,7 +292,7 @@ if (is_link($jsonDirectory)) {
         try {
             $contents = acfReadDefinition($path);
             $inputs[$origin] = hash('sha256', $contents);
-            $register(acfJson($contents), $origin);
+            $register(ImportJson::decode($contents, associative: true), $origin);
         } catch (Throwable) {
             $problem('invalid-json-definition', $origin);
         }
