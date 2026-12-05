@@ -1042,6 +1042,8 @@ it('plans former addresses from committed import identities and holds unroutable
         })->middleware([ResolveSiteFromRequest::class, SetSiteLocale::class])->name('site.home');
         $plan = $this->journal->preview('wordpress-fixture', 'wordpress:direct:v1', hash('sha256', 'source'), [
             journalFixtureDraft($this->type, 'story', 'post', '100'),
+            journalFixtureDraft($this->type, 'about', 'page', '101'),
+            journalFixtureDraft($this->type, 'first-lesson', 'lesson_item', '102'),
         ], true, sourceAddress: 'https://example.test/news');
         $input = [
             'source_key' => 'wordpress-fixture',
@@ -1062,14 +1064,35 @@ it('plans former addresses from committed import identities and holds unroutable
                 'https://example.test/news/2025/06/claimed',
             ]),
         ];
+        $plainAddresses = [
+            ['page', '101', 'page_id=101', 'about'],
+            ['page', '101', 'page_id=102', null],
+            ['page', '101', 'page_id=101&preview=true', null],
+            ['post', '100', 'page_id=100', null],
+            ['lesson_item', '102', 'post_type=lesson_item&p=102', 'first-lesson'],
+            ['lesson_item', '102', 'post_type=other&p=102', null],
+            ['lesson_item', '102', 'post_type=lesson_item&p=103', null],
+            ['lesson_item', '102', 'post_type=lesson_item&p=102&preview=true', null],
+        ];
+        $plainOffset = count($input['addresses']);
+        foreach ($plainAddresses as [$sourceType, $sourceId, $query]) {
+            $input['addresses'][] = ['source_type' => $sourceType, 'source_id' => $sourceId, 'url' => 'https://example.test/news/?'.$query];
+        }
         $planner = app(ImportRedirectPlan::class);
         $preview = fn (array $values) => $planner->preview($this->home, $plan->report(), $plan->digest(), json_encode($values, JSON_THROW_ON_ERROR), 'site.home');
         expect(fn () => $preview($input))->toThrow(DomainException::class, 'Finish the approved draft import');
-        [$id] = $this->journal->apply($plan->report(), $plan->digest());
+        $ids = $this->journal->apply($plan->report(), $plan->digest());
+        $id = $ids[0];
         $unpublished = json_decode($preview($input), true, flags: JSON_THROW_ON_ERROR);
         expect($unpublished['rows'][0]['findings'])->toBe(['destination-unpublished']);
+        foreach (array_slice($unpublished['rows'], $plainOffset) as $row) {
+            expect($row['findings'])->toContain('destination-unpublished')
+                ->and($row['host_route'])->toBeNull();
+        }
 
-        Entry::query()->findOrFail($id)->update(['status' => 'published']);
+        foreach ($ids as $entryId) {
+            Entry::query()->findOrFail($entryId)->update(['status' => 'published']);
+        }
         $report = $preview($input);
         expect($preview($input))->toBe($report);
         file_put_contents($theme.'/import.json', $plan->report());
@@ -1082,7 +1105,7 @@ it('plans former addresses from committed import identities and holds unroutable
             '--approval' => $plan->digest(), '--redirect-inventory' => $theme.'/inventory.json',
         ], $output))->toBe(0)->and($output->fetch())->toBe($report);
         $read = json_decode($report, true, flags: JSON_THROW_ON_ERROR);
-        expect(array_column($read['rows'], 'disposition'))->toBe(['candidate', 'no-op', 'held', 'held', 'held', 'held', 'held', 'held', 'held', 'held', 'held', 'held', 'held'])
+        expect(array_column(array_slice($read['rows'], 0, $plainOffset), 'disposition'))->toBe(['candidate', 'no-op', 'held', 'held', 'held', 'held', 'held', 'held', 'held', 'held', 'held', 'held', 'held'])
             ->and($read['rows'][0]['destination']['entry_id'])->toBe($id)
             ->and($read['rows'][2]['findings'])->toContain('unsupported-former-address')
             ->and($read['rows'][3]['findings'])->toContain('outside-source-origin', 'unsupported-former-address')
@@ -1104,6 +1127,17 @@ it('plans former addresses from committed import identities and holds unroutable
             ->and(SiteEntryRedirect::query()->count())->toBe(0)
             ->and(fn () => $preview(array_replace($input, ['source_key' => 'other'])))->toThrow(InvalidArgumentException::class)
             ->and(fn () => $preview(array_replace($input, ['source_blog' => 'https://other.example.test/news'])))->toThrow(InvalidArgumentException::class);
+
+        foreach ($plainAddresses as $position => [, , $query, $destination]) {
+            $row = $read['rows'][$plainOffset + $position];
+            expect($row['disposition'])->toBe('held')
+                ->and($row['findings'])->toContain('unsupported-former-address')
+                ->and($row['host_route'])->toBe($destination === null ? null : [
+                    'origin' => 'https://example.test',
+                    'request_uri' => '/news/?'.$query,
+                    'location' => 'https://example.test/news/catalogue/'.$destination,
+                ]);
+        }
 
         $apply = static function (string $reviewed, string $digest) use ($kernel, $theme, $plan): array {
             file_put_contents($theme.'/redirects.json', $reviewed);
