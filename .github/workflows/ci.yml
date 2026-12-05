@@ -60,7 +60,7 @@ jobs:
       # conventions - its entrypoints are copied verbatim from laravel/laravel
       # and reformatting them would diverge from upstream for no benefit.
       - run: vendor/bin/pint --test skeleton --config skeleton/pint.json
-      - run: vendor/bin/phpstan analyse --memory-limit=512M --no-progress
+      - run: composer stan -- --no-progress
 
   # ADR-024's pillar-three mitigation, enforced rather than asserted.
   #
