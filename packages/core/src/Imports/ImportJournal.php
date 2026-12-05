@@ -576,7 +576,9 @@ final readonly class ImportJournal
         foreach ($plan->media as $asset) {
             $reservation = $reservations->get(DraftRelations::identity($asset->sourceType, hash('sha256', $asset->sourceId)));
             $outcome = 'pending';
-            if ($reservation?->staged === true) {
+            if ($reservation?->staging_purged === true && $reservation->entry_id === null) {
+                $outcome = 'purged';
+            } elseif ($reservation?->staged === true) {
                 $outcome = match (true) {
                     $reservation->path === null => 'reused',
                     $reservation->entry_id !== null => 'finalized',

@@ -15,10 +15,12 @@ use Illuminate\Console\Command;
 use Illuminate\Contracts\Database\ConcurrencyErrorDetector;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use JsonException;
 use Kitsune\Core\Fields\StorageStrategy;
 use Kitsune\Core\Fields\Types\RichTextType;
 use Kitsune\Core\Http\Api\EntryFieldContract;
 use Kitsune\Core\Imports\ImportJournal;
+use Kitsune\Core\Imports\ImportJson;
 use Kitsune\Core\Imports\ImportMediaAsset;
 use Kitsune\Core\Imports\ImportPlan;
 use Kitsune\Core\Imports\ImportRedirectPlan;
@@ -73,6 +75,27 @@ final class ImportDraftsCommand extends Command
     protected $description = 'Rehearse a resumable draft import from a trusted host shell';
 
     public function handle(Context $context, StructuredDraftInput $input, WordPressDraftInput $wordPress, WordPressSourceInput $sourceInput, ImportJournal $journal): int
+    {
+        $connection = DB::connection();
+        $run = fn (): int => $this->runImport($context, $input, $wordPress, $sourceInput, $journal);
+
+        // Preview and replay must read the destination's current schema, mappings and receipts.
+        if (in_array('usingWritePdo', get_class_methods($connection), true)) {
+            return $connection->usingWritePdo($run);
+        }
+
+        // Earlier Laravel 13 releases fall back to the write PDO when no read PDO is set.
+        $reader = $connection->getRawReadPdo();
+        $connection->setReadPdo(null);
+
+        try {
+            return $run();
+        } finally {
+            $connection->setReadPdo($reader);
+        }
+    }
+
+    private function runImport(Context $context, StructuredDraftInput $input, WordPressDraftInput $wordPress, WordPressSourceInput $sourceInput, ImportJournal $journal): int
     {
         $previousOrg = $context->org();
         $previousSite = $context->site();
@@ -305,7 +328,12 @@ final class ImportDraftsCommand extends Command
             return [];
         }
 
-        $items = json_decode($this->readLocalFile($path), flags: JSON_THROW_ON_ERROR);
+        try {
+            $items = ImportJson::decode($this->readLocalFile($path));
+        } catch (JsonException $failure) {
+            throw new InvalidArgumentException('The import media manifest must be valid JSON with unique object keys.', previous: $failure);
+        }
+
         if (! is_array($items) || ! array_is_list($items)) {
             throw new InvalidArgumentException('The import media manifest must be a list.');
         }

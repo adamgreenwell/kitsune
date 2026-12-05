@@ -153,6 +153,55 @@ it('refuses an escaped source and checks the file type even when the digest is c
         ->toThrow(DomainException::class, 'not accepted by the media library');
 });
 
+it('refuses ambiguous media manifest JSON in preview and accepts the corrected inventory', function (): void {
+    $context = app(Context::class);
+    try {
+        $org = Org::create(['name' => 'Imports', 'slug' => 'imports']);
+        $context->setOrg($org);
+        $site = Site::create(['handle' => 'fixtures', 'slug' => 'fixtures', 'name' => 'Fixtures']);
+        $context->setSite($site);
+        $type = EntryType::create([
+            'handle' => 'imported_asset', 'name' => 'Asset', 'plural_name' => 'Assets', 'is_media' => true,
+        ]);
+        $disk = Storage::fake(MediaDisks::PRIVATE);
+        $manifest = $this->mediaFixture.'/manifest.json';
+        $input = $this->mediaFixture.'/records.json';
+        file_put_contents($input, '[]');
+        $descriptor = array_replace($this->descriptor->descriptor(), ['entry_type_id' => $type->id]);
+        $bytes = json_encode([$descriptor], JSON_THROW_ON_ERROR);
+        $kernel = app(Kernel::class);
+        $kernel->registerCommand(app(ImportDraftsCommand::class));
+
+        $preview = function (string $manifestBytes) use ($kernel, $manifest, $input): array {
+            file_put_contents($manifest, $manifestBytes);
+            $output = new BufferedOutput;
+            $exit = $kernel->call('kitsune:import-drafts', [
+                'action' => 'preview', 'path' => $input, '--org' => 'imports', '--site' => 'fixtures',
+                '--source' => 'fixtures', '--format' => 'json', '--complete' => true,
+                '--media-manifest' => $manifest, '--media-root' => $this->mediaFixture.'/inside',
+            ], $output);
+
+            return [$exit, $output->fetch()];
+        };
+
+        foreach (['[{', str_replace('"source_id":', '"source_\u0069d":"unreviewed","source_id":', $bytes)] as $invalid) {
+            [$exit, $output] = $preview($invalid);
+            expect($exit)->toBe(1)
+                ->and($output)->toContain('The import media manifest must be valid JSON with unique object keys.');
+        }
+
+        [$exit, $output] = $preview($bytes);
+        expect($exit)->toBe(0)
+            ->and(ImportPlan::restore($output)->media[0]->descriptor())->toBe($descriptor)
+            ->and(Entry::count())->toBe(0)
+            ->and(ImportMapping::count())->toBe(0)
+            ->and(ImportMediaReservation::count())->toBe(0)
+            ->and($disk->allFiles())->toBe([]);
+    } finally {
+        $context->forget();
+    }
+});
+
 it('hands verified bytes to normal Site-only private media storage', function (): void {
     $context = app(Context::class);
     try {
@@ -491,17 +540,20 @@ it('cleans an abandoned prepared object only when it matches the recorded checks
         expect(fn () => $journal->apply($plan->report(), $plan->digest()))->toThrow(RuntimeException::class, 'media mapping was refused');
         $reservation = ImportMediaReservation::findOrFail($reservationId);
         $journal->abandon($plan->report(), $plan->digest());
+        $mediaStatus = fn (): array => $journal->executionReport($plan->report(), $plan->digest())['media'][0];
         $disk->put($reservation->managed_path, 'earlier contents replaced');
         expect(fn () => $journal->purgeStagedMedia($plan->report(), $plan->digest()))
             ->toThrow(MediaCustodyFailure::class)
             ->and($disk->get($reservation->managed_path))->toBe('earlier contents replaced')
             ->and($disk->get($reservation->path))->toBe($this->mediaBytes)
-            ->and($reservation->fresh()->staging_purged)->toBeFalse();
+            ->and($reservation->fresh()->staging_purged)->toBeFalse()
+            ->and($mediaStatus()['outcome'])->toBe('staged');
 
         $disk->put($reservation->managed_path, $this->mediaBytes);
         expect($journal->purgeStagedMedia($plan->report(), $plan->digest()))->toBe([$reservationId])
             ->and($journal->purgeStagedMedia($plan->report(), $plan->digest()))->toBe([$reservationId])
             ->and($reservation->fresh()->staging_purged)->toBeTrue()
+            ->and($mediaStatus())->toBe(['source_type' => 'image', 'source_id' => '0042', 'outcome' => 'purged', 'entry_id' => null])
             ->and($disk->allFiles())->toBe([])
             ->and(Entry::count())->toBe(0);
     } finally {

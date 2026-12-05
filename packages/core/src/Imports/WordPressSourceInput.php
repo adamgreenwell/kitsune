@@ -269,9 +269,9 @@ final readonly class WordPressSourceInput
     private static function fields(string $bytes): array
     {
         try {
-            $schema = json_decode($bytes, true, 64, JSON_THROW_ON_ERROR);
+            $schema = ImportJson::decode($bytes, associative: true, depth: 64);
         } catch (JsonException $failure) {
-            throw new InvalidArgumentException('The reviewed ACF report is not valid JSON.', previous: $failure);
+            throw new InvalidArgumentException('The reviewed ACF report must be valid JSON with unique object keys.', previous: $failure);
         }
         if (! is_array($schema) || ($schema['blocked'] ?? null) !== false || ! is_array($schema['groups'] ?? null)) {
             throw new InvalidArgumentException('Supply an unblocked reviewed ACF field report.');
