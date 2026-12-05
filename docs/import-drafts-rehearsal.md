@@ -20,6 +20,8 @@ Use `--complete` when the input covers the intended import. Review the planned a
 before approving the digest. Keep the exact report and the approved digest for status checks and a
 restart. The status output reports committed draft and relation actions. Pending actions have no
 committed receipt. An independently changed destination entry or schema requires a new review.
+On a host with read replicas, the command reads destination data from the write connection
+so preview, apply and status use current mappings and receipts.
 
 For media, add `--media-manifest` and `--media-root` to preview. The manifest is a JSON array
 whose entries specify `source_type`, `source_id`, `path`, `original_name`, `size` in bytes,

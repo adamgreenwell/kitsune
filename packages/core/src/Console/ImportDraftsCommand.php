@@ -64,6 +64,27 @@ final class ImportDraftsCommand extends Command
 
     public function handle(Context $context, StructuredDraftInput $input, WordPressDraftInput $wordPress, WordPressSourceInput $sourceInput, ImportJournal $journal): int
     {
+        $connection = DB::connection();
+        $run = fn (): int => $this->runImport($context, $input, $wordPress, $sourceInput, $journal);
+
+        // Preview and replay must read the destination's current schema, mappings and receipts.
+        if (in_array('usingWritePdo', get_class_methods($connection), true)) {
+            return $connection->usingWritePdo($run);
+        }
+
+        // Earlier Laravel 13 releases fall back to the write PDO when no read PDO is set.
+        $reader = $connection->getRawReadPdo();
+        $connection->setReadPdo(null);
+
+        try {
+            return $run();
+        } finally {
+            $connection->setReadPdo($reader);
+        }
+    }
+
+    private function runImport(Context $context, StructuredDraftInput $input, WordPressDraftInput $wordPress, WordPressSourceInput $sourceInput, ImportJournal $journal): int
+    {
         $previousOrg = $context->org();
         $previousSite = $context->site();
 
