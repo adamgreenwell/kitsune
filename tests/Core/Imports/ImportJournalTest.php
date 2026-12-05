@@ -990,7 +990,7 @@ it('plans former addresses from committed import identities and holds unroutable
     mkdir($theme.'/journal', 0700, true);
     file_put_contents($theme.'/journal/theme.json', '{"entry_types":["catalogue"]}');
     file_put_contents($theme.'/journal/home.blade.php', 'Home');
-    file_put_contents($theme.'/journal/entry.blade.php', 'Entry');
+    file_put_contents($theme.'/journal/entry.blade.php', 'Entry {{ $entry->title }}');
     app()->instance(ThemeRegistry::class, new ThemeRegistry($theme));
 
     try {
@@ -1107,6 +1107,76 @@ it('plans former addresses from committed import identities and holds unroutable
         $this->get('https://example.test/news/post/old')->assertStatus(302)
             ->assertRedirect('/news/catalogue/story')->assertHeader('Cache-Control', 'no-store, private');
         $this->get('https://example.test/news/catalogue/story')->assertOk();
+
+        $this->context->setSite($this->home);
+        $this->home->update(['base_url' => 'https://example.test/edition']);
+        $oldAddress = array_replace($input, ['addresses' => [$input['addresses'][1]]]);
+        $availableReport = $preview($oldAddress);
+        $available = json_decode($availableReport, true, flags: JSON_THROW_ON_ERROR)['rows'][0];
+        expect($available['host_route']['location'])->toBe('https://example.test/edition/catalogue/story');
+
+        $handoffs = array_replace($input, ['addresses' => [
+            array_replace($input['addresses'][1], ['url' => 'https://example.test/news/post/host-reserved']),
+            $input['addresses'][2],
+            $input['addresses'][8],
+        ]]);
+        $beforeHostRoute = $preview($handoffs);
+        $beforeHostRows = json_decode($beforeHostRoute, true, flags: JSON_THROW_ON_ERROR)['rows'];
+        Route::get('/news/post/host-reserved', fn () => 'Host resource')->name('host-reserved');
+        $this->get('https://example.test/news/post/host-reserved')->assertOk()->assertSee('Host resource');
+        $this->context->setSite($this->home);
+        $afterHostRows = json_decode($preview($handoffs), true, flags: JSON_THROW_ON_ERROR)['rows'];
+        file_put_contents($theme.'/inventory.json', json_encode($handoffs, JSON_THROW_ON_ERROR));
+        expect($afterHostRows[0]['host_route'])->toBeNull()
+            ->and($afterHostRows[0]['findings'])->toContain('former-address-not-owned')
+            ->and($beforeHostRows[0]['host_route']['request_uri'])->toBe('/news/post/host-reserved')
+            ->and($afterHostRows[1]['host_route']['request_uri'])->toBe('/news/2025/01/story')
+            ->and($afterHostRows[2]['host_route']['request_uri'])->toBe('/news/?p=100')
+            ->and(array_slice($afterHostRows, 1))->toBe(array_slice($beforeHostRows, 1))
+            ->and($apply($beforeHostRoute, ImportRedirectPlan::digest($beforeHostRoute))[0])->toBe(1);
+
+        $httpPlan = $this->journal->preview('http-wordpress-fixture', 'wordpress:direct:v1', hash('sha256', 'http-source'), [
+            journalFixtureDraft($this->type, 'http-story', 'post', '300'),
+        ], true, sourceAddress: 'http://example.test/news');
+        [$httpId] = $this->journal->apply($httpPlan->report(), $httpPlan->digest());
+        Entry::query()->findOrFail($httpId)->update(['status' => 'published']);
+        $httpInventory = [
+            'source_key' => 'http-wordpress-fixture',
+            'source_blog' => 'http://example.test/news',
+            'addresses' => [
+                ['source_type' => 'post', 'source_id' => '300', 'url' => 'http://example.test/news/post/host-reserved'],
+                ['source_type' => 'post', 'source_id' => '300', 'url' => 'http://example.test/news/post/available'],
+            ],
+        ];
+        $this->get('http://example.test/news/post/host-reserved')->assertOk()->assertSee('Host resource');
+        $this->context->setSite($this->home);
+        $httpReport = $planner->preview(
+            $this->home, $httpPlan->report(), $httpPlan->digest(), json_encode($httpInventory, JSON_THROW_ON_ERROR), 'site.home',
+        );
+        $httpRows = json_decode($httpReport, true, flags: JSON_THROW_ON_ERROR)['rows'];
+        expect($httpRows[0]['findings'])->toContain('old-origin-needs-host-routing', 'former-address-not-owned')
+            ->and($httpRows[0]['host_route'])->toBeNull()
+            ->and($httpRows[1]['host_route'])->toBe([
+                'origin' => 'http://example.test', 'request_uri' => '/news/post/available',
+                'location' => 'https://example.test/edition/catalogue/http-story',
+            ]);
+
+        $this->sibling->update(['base_url' => 'https://example.test/news', 'theme' => 'journal']);
+        $this->context->setSite($this->sibling);
+        Entry::create([
+            'entry_type_id' => $this->type->id, 'slug' => 'story',
+            'title' => 'Sibling edition', 'status' => 'published',
+        ]);
+        $this->get('https://example.test/news/catalogue/story')->assertOk()->assertSee('Sibling edition');
+        $this->context->setSite($this->home);
+
+        $claimed = json_decode($preview($oldAddress), true, flags: JSON_THROW_ON_ERROR)['rows'][0];
+        file_put_contents($theme.'/inventory.json', json_encode($oldAddress, JSON_THROW_ON_ERROR));
+        expect($claimed['disposition'])->toBe('held')
+            ->and($claimed['findings'])->toContain('former-address-not-owned')
+            ->and($claimed['host_route'])->toBeNull()
+            ->and($apply($availableReport, ImportRedirectPlan::digest($availableReport))[0])->toBe(1)
+            ->and(SiteEntryRedirect::query()->sole()->target_entry_id)->toBe($id);
     } finally {
         (new Filesystem)->deleteDirectory($theme);
     }
