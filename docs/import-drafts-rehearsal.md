@@ -56,9 +56,12 @@ the reservation.
 Run `php bin/inspect-wordpress-acf.php SOURCE_DIR [PHP_FILES...]` from the trusted
 development checkout to prepare a schema report from a disposable source copy.
 The command reads `acf-json/*.json` and the explicitly selected PHP files or a
-top-level `fields.php`. It parses literal ACF registrations without executing
-the source. Review the blockers and exact input hashes. Conditional, dynamic, and
-unsupported definitions need an explicit mapping decision before import.
+top-level `fields.php`. It parses literal ACF registrations, including the
+`acf/include_fields` hook from ACF’s Generate PHP tool, without executing the
+source. Stock settings for text, textarea, number, true/false, and image fields
+can appear in the report without a blocker. Review the exact input hashes and
+any reported custom settings, conditional rules, or unsupported definitions
+before import.
 
 The same command can preview a reviewed local projection using
 `--format=wordpress-direct` or `--format=wordpress-wxr`. Choose an explicit source key,
