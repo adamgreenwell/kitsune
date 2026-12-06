@@ -58,6 +58,60 @@ the built-in content list cannot use the note Resource without its grant. Remove
 plugin from the host’s panel provider, rebuild the route cache, and verify that
 the Resource routes disappear while the selected Blade theme still renders.
 
+### Private attachments in standalone Resources
+
+An attachment replacement affects both the database and file storage. The host
+supplies the write, delivery, and recovery paths for its Resource. Some single-file
+fields remove the previous file while saving the form. If the database rolls back
+after that removal, the previous row can point to a missing file.
+
+Kitsune disables previews of staged uploads across the installation. Filament's
+Rich Editor asks for a temporary preview URL when an image is attached through
+its dialog, by paste, or by drop. The stock attachment action therefore fails
+before any attachment provider runs. A host can replace that action with a fixed
+placeholder while an accepted image is pending, then resolve its saved ID
+through an authorized private route. Adapt or disable paste and drop as well.
+The shared intake disk must stay private, and the upload gate must stay in place.
+Test attach, save, reload, and removal in a real browser. Check that the saved
+body holds attachment IDs instead of staged URLs or placeholder bytes. A PHP
+form test alone does not establish this browser path.
+
+Give each new upload a unique private storage prefix independent of a database
+row ID. Commit an attempt record before writing any bytes. Commit the new active
+attachment and a receipt to retire the previous one in the same database
+transaction. Deliver files through an authorized route for the active attachment.
+The stock Spatie provider may return a URL usable by anyone who holds it, or a
+direct public URL if the disk cannot sign one. After commit, process the scoped
+retirement receipt and verify that the old attachment is inactive before
+removing its files. List its owned prefix to confirm removal before consuming
+the receipt: Spatie's default file remover reports storage errors without
+failing. Deleting a Spatie media row inside an open transaction removes its
+files immediately, before the database commits.
+
+Coordinate retirement with every path that writes derived files, including
+queued, deferred, and inline conversions, responsive images, and regeneration.
+Stock Spatie jobs do not hold this claim. A worker acquires a per-attachment
+claim in the primary database before reading the original and holds it through
+its final file write. Leave retirement pending while a worker holds the claim.
+Once retirement starts, workers skip that attachment. If a worker stops
+responding, establish that it can no longer write before recovering its claim.
+Queue counts and elapsed time alone cannot establish this.
+
+If the commit outcome is unknown, keep the bytes under the attempt's private
+prefix for reconciliation. Use a database claim shared by the writer and
+recovery process. Recovery can claim an attempt only after the writer releases
+its claim or is shown unable to write, for example because its database session
+has ended. Before deleting the owned prefix, verify on the primary database
+that no committed attachment uses it.
+
+Exercise a canceled replacement, an interrupted retirement, and a writer crash
+after the private file is written. Pause a conversion after it copies its input,
+then attempt retirement and confirm it waits. Verify that the completed
+retirement leaves no files when the conversion starts first or when retirement
+starts first. Repeat recovery in a fresh process and verify that the active
+attachment and its conversions are intact. Run these checks on the storage
+backend the host will use.
+
 ## Validate and review
 
 - Use the [plugin SDK candidate](../packages/plugin-sdk/README.md) to test Site and
