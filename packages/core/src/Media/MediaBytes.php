@@ -429,7 +429,7 @@ final class MediaBytes
             $here = @stat(dirname($at));
 
             // Where the entry the name ends at cannot be told, it is taken for this one: kept.
-            if (! is_array($in) || ! is_array($here) || $real === false) {
+            if ($real === false || ! is_array($in) || ! is_array($here)) {
                 $reached[] = $key;
 
                 continue;

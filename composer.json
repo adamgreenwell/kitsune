@@ -47,7 +47,7 @@
         "test:lean": "pest --colors=always --exclude-group=requires-services,requires-browser",
         "lint": "pint --test",
         "fix": "pint",
-        "stan": "phpstan analyse --memory-limit=512M",
+        "stan": "phpstan analyse --memory-limit=768M",
         "ci": [
             "@lint",
             "@stan",
