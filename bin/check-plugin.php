@@ -83,9 +83,38 @@ try {
     exit(2);
 }
 
+// This generated map belongs to the trusted checkout. Reading it does not load the submitted package.
+$installedPrefixPath = $checkout.'/vendor/composer/autoload_psr4.php';
+if (! is_file($installedPrefixPath)) {
+    fwrite(STDERR, "Install the trusted checkout's Composer dependencies before scanning a package.\n");
+    exit(2);
+}
+$installedPrefixes = require $installedPrefixPath;
+if (! is_array($installedPrefixes)) {
+    fwrite(STDERR, "Expected the trusted checkout's Composer namespace map.\n");
+    exit(2);
+}
+$trustedNamespaces = [];
+foreach (array_keys($installedPrefixes) as $prefix) {
+    if (is_string($prefix) && $prefix !== '') {
+        $trustedNamespaces[] = strtolower(trim($prefix, '\\')).'\\';
+    }
+}
+
 $files = [];
 try {
     foreach ($manifest->psr4 as $namespace => $locations) {
+        if (trim($namespace, '\\') === '') {
+            throw new RuntimeException('A submitted PSR-4 namespace is empty after normalization.');
+        }
+        $candidateNamespace = strtolower(trim($namespace, '\\')).'\\';
+        foreach ($trustedNamespaces as $trustedNamespace) {
+            if (str_starts_with($candidateNamespace, $trustedNamespace)
+                || str_starts_with($trustedNamespace, $candidateNamespace)) {
+                throw new RuntimeException('A submitted PSR-4 namespace overlaps a trusted installed namespace.');
+            }
+        }
+
         foreach ($locations as $directory) {
             $source = realpath($root.'/'.$directory);
             if ($source === false || ! is_dir($source) || ! containsDirectory($root, $source)) {
@@ -432,14 +461,20 @@ function validationLiteralFinding(Node $node): ?string
         'rules' => 0,
         'validate' => $validatorFacade ? 1 : 0,
         'validatewithbag' => 1,
-        'make' => $validatorFacade ? 1 : null,
+        'make' => 1,
         default => null,
     };
     if ($ruleArgument === null) {
         return null;
     }
     if ($parent->name !== null) {
-        return $parent->name->toString() === 'rules' ? 'bare-validation-rule' : null;
+        if ($parent->name->toString() !== 'rules') {
+            return null;
+        }
+
+        return $method === 'make' && ! $validatorFacade
+            ? 'review-ambiguous-validation-rule'
+            : 'bare-validation-rule';
     }
 
     if ($call instanceof Node\Expr\MethodCall && $call->var instanceof Node\Expr\Variable && $call->var->name === 'this'
@@ -453,7 +488,13 @@ function validationLiteralFinding(Node $node): ?string
         }
     }
 
-    return ($call->args[$ruleArgument] ?? null) === $parent ? 'bare-validation-rule' : null;
+    if (($call->args[$ruleArgument] ?? null) !== $parent) {
+        return null;
+    }
+
+    return $method === 'make' && ! $validatorFacade
+        ? 'review-ambiguous-validation-rule'
+        : 'bare-validation-rule';
 }
 
 function hasLocalControllerValidationTrait(Node\Expr\MethodCall $call, string $method): bool

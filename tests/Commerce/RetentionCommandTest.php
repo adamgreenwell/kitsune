@@ -22,8 +22,8 @@ use Kitsune\Core\Tests\Fixtures\ReaderFixture;
 beforeEach(function (): void {
     CredentialFixture::boot();
     $this->world = ReaderFixture::world();
-    $this->org = $this->world['golfdom'];
-    app(Context::class)->setSite($this->world['sites']['golfdom']);
+    $this->org = $this->world['publisher'];
+    app(Context::class)->setSite($this->world['sites']['publisher']);
     Module::create(['handle' => 'kitsune/commerce', 'version' => 'old-installed-version', 'is_enabled' => false, 'installed_at' => now()]);
     Artisan::registerCommand(app(RetentionCommand::class));
 });
@@ -47,11 +47,11 @@ it('rejects missing or malformed scope and bounds without losing previous reques
     expect(app(Context::class)->site())->toBe($before)->and(app(Context::class)->orgId())->toBe($this->org->id);
 })->with([
     'missing Org' => [[]],
-    'zero bound' => [['--org' => 'golfdom', '--limit' => '0']],
-    'excess bound' => [['--org' => 'golfdom', '--limit' => '1001']],
-    'negative bound' => [['--org' => 'golfdom', '--limit' => '-1']],
+    'zero bound' => [['--org' => 'publisher', '--limit' => '0']],
+    'excess bound' => [['--org' => 'publisher', '--limit' => '1001']],
+    'negative bound' => [['--org' => 'publisher', '--limit' => '-1']],
     'unknown Org' => [['--org' => 'private-unknown-org']],
-    'control in Org' => [['--org' => "golfdom\nprivate"]],
+    'control in Org' => [['--org' => "publisher\nprivate"]],
 ]);
 
 it('discovers installed commerce retention maintenance without booting disabled or stale runtime', function (): void {

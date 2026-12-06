@@ -101,16 +101,16 @@ function mediaHeld() {
  * articles only, so each permission test gives the role exactly what it measures and takes it away again.
  */
 function copyEditor(method, actions, type = 'image') {
-    tinker("app(\\Kitsune\\Core\\Tenancy\\Context::class)->setOrg(\\Kitsune\\Core\\Models\\Org::query()->findOrFail(DB::table('sites')->where('slug', 'golfdom')->value('org_id')));"
+    tinker("app(\\Kitsune\\Core\\Tenancy\\Context::class)->setOrg(\\Kitsune\\Core\\Models\\Org::query()->findOrFail(DB::table('sites')->where('slug', 'publisher')->value('org_id')));"
         + " $role = \\Kitsune\\Core\\Models\\Role::query()->where('handle', 'copy-editor')->firstOrFail();"
         + ` foreach (${JSON.stringify(actions.map((action) => `entry.${type}.${action}`))} as $p) { if (${method === 'grant' ? '! ' : ''}$role->permissions()->where('permission', $p)->exists()) { $role->${method}($p); } }`);
 }
 
-/** A second media type in Golfdom's org, for a user who may upload there and not to `image`. */
+/** A second media type in Publisher's org, for a user who may upload there and not to `image`. */
 const PROBE_TYPE = 'upload_probe';
 
 function probeType(method) {
-    const org = "app(\\Kitsune\\Core\\Tenancy\\Context::class)->setOrg(\\Kitsune\\Core\\Models\\Org::query()->findOrFail(DB::table('sites')->where('slug', 'golfdom')->value('org_id')));";
+    const org = "app(\\Kitsune\\Core\\Tenancy\\Context::class)->setOrg(\\Kitsune\\Core\\Models\\Org::query()->findOrFail(DB::table('sites')->where('slug', 'publisher')->value('org_id')));";
 
     tinker(method === 'create'
         ? `${org} \\Kitsune\\Core\\Models\\EntryType::create(['org_id' => app(\\Kitsune\\Core\\Tenancy\\Context::class)->orgId(), 'handle' => '${PROBE_TYPE}', 'name' => 'Upload probe', 'plural_name' => 'Upload probes', 'is_media' => true]);`
@@ -231,7 +231,7 @@ test.describe('uploading through the media list', () => {
         const title = 'upload-probe-refused';
 
         try {
-            await page.goto('/admin/golfdom/c/image');
+            await page.goto('/admin/publisher/c/image');
             await uploadButton(page).click();
 
             const dialog = page.getByRole('dialog');
@@ -246,7 +246,7 @@ test.describe('uploading through the media list', () => {
         }
 
         // The control: a real image, staged, and FilePond shows it complete with no refusal.
-        await page.goto('/admin/golfdom/c/image');
+        await page.goto('/admin/publisher/c/image');
         await uploadButton(page).click();
         await addFiles(page.getByRole('dialog'), [png(`${title}.png`)]);
         await expect(page.getByRole('dialog').locator('.filepond--item[data-filepond-item-state="processing-complete"]')).toHaveCount(1, { timeout: 20_000 });
@@ -267,7 +267,7 @@ test.describe('uploading through the media list', () => {
             }
         });
 
-        await page.goto('/admin/golfdom/c/image');
+        await page.goto('/admin/publisher/c/image');
         await uploadButton(page).click();
 
         const dialog = page.getByRole('dialog');
@@ -280,7 +280,7 @@ test.describe('uploading through the media list', () => {
         expect(intake()).toEqual([]);
 
         // The control: an image the type takes is staged, on the same field.
-        await page.goto('/admin/golfdom/c/image');
+        await page.goto('/admin/publisher/c/image');
         await uploadButton(page).click();
         await addFiles(page.getByRole('dialog'), [png('upload-probe-rules.png')]);
         await expect(page.getByRole('dialog').locator('.filepond--item[data-filepond-item-state="processing-complete"]')).toHaveCount(1, { timeout: 20_000 });
@@ -288,23 +288,23 @@ test.describe('uploading through the media list', () => {
     });
 
     test('offers Upload on a media list, and no create page, where an article list keeps both', async ({ page }) => {
-        await page.goto('/admin/golfdom/c/image');
+        await page.goto('/admin/publisher/c/image');
         await expect(page.getByRole('button', { name: 'Upload', exact: true })).toBeVisible();
         await expect(page.locator('a[href$="/c/image/create"]')).toHaveCount(0);
-        expect((await page.goto('/admin/golfdom/c/image/create'))?.status()).toBe(404);
+        expect((await page.goto('/admin/publisher/c/image/create'))?.status()).toBe(404);
 
         // The control: a type that is not media keeps its create page and its link.
-        await page.goto('/admin/golfdom/c/article');
+        await page.goto('/admin/publisher/c/article');
         await expect(page.locator('a[href$="/c/article/create"]').first()).toBeVisible();
         await expect(page.getByRole('button', { name: 'Upload', exact: true })).toHaveCount(0);
-        expect((await page.goto('/admin/golfdom/c/article/create'))?.status()).toBe(200);
+        expect((await page.goto('/admin/publisher/c/article/create'))?.status()).toBe(200);
     });
 
     test('stores a file private and shared, lists it, and leaves nothing staged', async ({ page }) => {
         const title = 'upload-probe-private';
 
         try {
-            await page.goto('/admin/golfdom/c/image');
+            await page.goto('/admin/publisher/c/image');
 
             await upload(page, [png(`${title}.png`)]);
 
@@ -327,7 +327,7 @@ test.describe('uploading through the media list', () => {
         const title = 'upload-probe-unconfirmed';
 
         try {
-            await page.goto('/admin/golfdom/c/image');
+            await page.goto('/admin/publisher/c/image');
 
             await upload(page, [png(`${title}.png`)], { visibility: 'public' });
 
@@ -348,7 +348,7 @@ test.describe('uploading through the media list', () => {
         const title = 'upload-probe-public';
 
         try {
-            await page.goto('/admin/golfdom/c/image');
+            await page.goto('/admin/publisher/c/image');
 
             await upload(page, [png(`${title}.png`)], { visibility: 'public', confirm: true });
 
@@ -362,7 +362,7 @@ test.describe('uploading through the media list', () => {
              * with no PHP in the path. On the host serving the admin (decision 6): a path, with no scheme and no host, where
              * the absolute URL would have named APP_URL's (`http://localhost` here, not the suite's server).
              */
-            await page.goto(`/admin/golfdom/c/image/${row.id}/edit`);
+            await page.goto(`/admin/publisher/c/image/${row.id}/edit`);
             const section = page.locator('.fi-section').filter({ hasText: 'File' }).first();
             await expect(section).toContainText('Public');
             const href = String(await section.getByRole('link', { name: 'Open file' }).getAttribute('href'));
@@ -371,7 +371,7 @@ test.describe('uploading through the media list', () => {
             expect(served.status()).toBe(200);
             expect(served.headers()['content-type']).toContain('image/png');
             expect(served.headers()['content-disposition']).toBeUndefined();
-            await page.goto('/admin/golfdom/c/image');
+            await page.goto('/admin/publisher/c/image');
 
             // Reopened, the modal is private again — no choice carries over — and the confirmation says both things.
             await expect(page.getByRole('dialog')).toBeHidden();
@@ -400,7 +400,7 @@ test.describe('uploading through the media list', () => {
         const body = locatedJpeg('body()');
 
         try {
-            await page.goto('/admin/golfdom/c/image');
+            await page.goto('/admin/publisher/c/image');
             await upload(page, [{ name: `${titles[0]}.jpg`, mimeType: 'image/jpeg', buffer: photo }], { visibility: 'public', confirm: true });
             await expect(page.locator('.fi-no-notification').filter({ hasText: 'The file was uploaded' })).toBeVisible({ timeout: 15_000 });
 
@@ -432,14 +432,14 @@ test.describe('uploading through the media list', () => {
             }, `/storage/${row.path}`);
             expect(drawn).toEqual([8, 16]);
 
-            await page.goto('/admin/golfdom/c/image');
+            await page.goto('/admin/publisher/c/image');
             await upload(page, [{ name: `${titles[1]}.jpg`, mimeType: 'image/jpeg', buffer: photo }], { visibility: 'private' });
             await expect(page.locator('.fi-no-notification').filter({ hasText: 'The file was uploaded' }).last()).toBeVisible({ timeout: 15_000 });
 
             const kept = stored(titles[1]);
             expect(kept.visibility).toBe('private');
             expect(kept.checksum).toBe(sha256(photo));
-            const opened = await page.request.get(`/admin/golfdom/media/${kept.id}`);
+            const opened = await page.request.get(`/admin/publisher/media/${kept.id}`);
             expect(opened.status()).toBe(200);
             expect((await opened.body()).equals(photo)).toBe(true);
         } finally {
@@ -451,7 +451,7 @@ test.describe('uploading through the media list', () => {
         const titles = ['upload-probe-first', 'upload-probe-second'];
 
         try {
-            await page.goto('/admin/golfdom/c/image');
+            await page.goto('/admin/publisher/c/image');
 
             await upload(page, titles.map((title) => png(`${title}.png`)));
 
@@ -487,10 +487,10 @@ test.describe('a file uploaded through the panel, across sites', () => {
         const linked = 'Upload sharing probe';
 
         try {
-            await page.goto('/admin/golfdom/c/image');
+            await page.goto('/admin/publisher/c/image');
             await upload(page, [png(`${shared}.png`)]);
             await expect(page.locator('.fi-no-notification').filter({ hasText: 'The file was uploaded' })).toBeVisible({ timeout: 15_000 });
-            await page.goto('/admin/golfdom/c/image');
+            await page.goto('/admin/publisher/c/image');
             await upload(page, [png(`${kept}.png`)], { siteOnly: true });
             await expect(page.locator('.fi-no-notification').filter({ hasText: 'The file was uploaded' })).toBeVisible({ timeout: 15_000 });
 
@@ -499,17 +499,17 @@ test.describe('a file uploaded through the panel, across sites', () => {
             expect(sharedRow?.site_id).toBeNull();
             expect(keptRow?.site_id).not.toBeNull();
 
-            await page.goto('/admin/golfdom-fr/c/image');
+            await page.goto('/admin/publisher-fr/c/image');
             await expect(page.locator('.fi-ta-record').filter({ hasText: shared })).toBeVisible();
             await expect(page.getByText(kept)).toHaveCount(0);
 
-            expect((await page.request.get(`/admin/golfdom-fr/media/${sharedRow.id}`)).status()).toBe(200);
-            expect((await page.request.get(`/admin/golfdom-fr/media/${keptRow.id}`)).status()).toBe(404);
+            expect((await page.request.get(`/admin/publisher-fr/media/${sharedRow.id}`)).status()).toBe(200);
+            expect((await page.request.get(`/admin/publisher-fr/media/${keptRow.id}`)).status()).toBe(404);
             // The control: the site it was kept to serves it.
-            expect((await page.request.get(`/admin/golfdom/media/${keptRow.id}`)).status()).toBe(200);
+            expect((await page.request.get(`/admin/publisher/media/${keptRow.id}`)).status()).toBe(200);
 
             // Offered by a picker at the second site, and the one kept to the first is not — and the choice is saved.
-            await page.goto('/admin/golfdom-fr/c/product/create');
+            await page.goto('/admin/publisher-fr/c/product/create');
             await page.locator('[id="form.title"]').fill(linked);
             await search(page, /Photo/, 'upload-probe');
             const offered = page.getByRole('option', { name: shared });
@@ -524,18 +524,18 @@ test.describe('a file uploaded through the panel, across sites', () => {
 
             // Neither served, offered by a picker, nor by the Attach dialog where its type is switched off.
             const { nestedNoteId, frNoteId } = media();
-            expect((await page.request.get(`/admin/golfdom-nested/media/${sharedRow.id}`)).status()).toBe(404);
-            await page.goto('/admin/golfdom-nested/c/product/create');
+            expect((await page.request.get(`/admin/publisher-nested/media/${sharedRow.id}`)).status()).toBe(404);
+            await page.goto('/admin/publisher-nested/c/product/create');
             await search(page, /Photo/, 'upload-probe');
             await expectNoOptions(page, 'he');
 
-            await page.goto(`/admin/golfdom-nested/c/article/${nestedNoteId}/related`);
+            await page.goto(`/admin/publisher-nested/c/article/${nestedNoteId}/related`);
             await page.getByRole('button', { name: translated('filament-actions::attach.single.label', 'he'), exact: true }).first().click();
             await search(page, null, 'upload-probe', page.getByRole('dialog'));
             await expectNoOptions(page, 'he');
 
             // The control: the same dialog, the same search, at a site where the type is on.
-            await page.goto(`/admin/golfdom-fr/c/article/${frNoteId}/related`);
+            await page.goto(`/admin/publisher-fr/c/article/${frNoteId}/related`);
             await page.getByRole('button', { name: translated('filament-actions::attach.single.label', 'fr'), exact: true }).first().click();
             await search(page, null, 'upload-probe', page.getByRole('dialog'));
             await expect(dropdownOptions(page).filter({ hasText: shared })).toBeVisible({ timeout: 10_000 });
@@ -545,13 +545,13 @@ test.describe('a file uploaded through the panel, across sites', () => {
             const rivalPage = await rival.newPage();
 
             try {
-                expect((await rivalPage.request.get(`/admin/rival-golfdom/media/${sharedRow.id}`)).status()).toBe(404);
+                expect((await rivalPage.request.get(`/admin/rival-publisher/media/${sharedRow.id}`)).status()).toBe(404);
 
-                await rivalPage.goto('/admin/rival-golfdom/c/confidential/create');
+                await rivalPage.goto('/admin/rival-publisher/c/confidential/create');
                 await search(rivalPage, /Cover/, 'upload-probe');
                 await expectNoOptions(rivalPage, 'en');
 
-                await rivalPage.goto('/admin/rival-golfdom/c/confidential/create');
+                await rivalPage.goto('/admin/rival-publisher/c/confidential/create');
                 await search(rivalPage, /Cover/, 'Rival');
                 await expect(rivalPage.getByRole('option', { name: 'Rival private asset' })).toBeVisible({ timeout: 10_000 });
             } finally {
@@ -568,13 +568,13 @@ test.describe('a media entry\'s pages', () => {
         const title = 'upload-probe-facts';
 
         try {
-            await page.goto('/admin/golfdom/c/image');
+            await page.goto('/admin/publisher/c/image');
             await upload(page, [png(`${title}.png`)]);
             await expect(page.locator('.fi-no-notification').filter({ hasText: 'The file was uploaded' })).toBeVisible({ timeout: 15_000 });
 
             // The list shows no status for a media type — beside its tiles, so the grid is seen to have rendered, and with
             // no Status among what it sorts by, the one place a grid would offer the column.
-            await page.goto('/admin/golfdom/c/image');
+            await page.goto('/admin/publisher/c/image');
             await expect(page.locator('[data-kitsune-tile]').first()).toBeVisible();
             await expect(page.locator('.fi-ta').getByRole('button', { name: 'Status', exact: true })).toHaveCount(0);
             const sortable = await page.locator('.fi-ta select[x-model="column"] option').evaluateAll((options) => options.map((o) => o.value));
@@ -584,18 +584,18 @@ test.describe('a media entry\'s pages', () => {
             const { id } = stored(title);
 
             for (const suffix of ['/edit', '']) {
-                await page.goto(`/admin/golfdom/c/image/${id}${suffix}`);
+                await page.goto(`/admin/publisher/c/image/${id}${suffix}`);
                 const section = page.locator('.fi-section').filter({ hasText: 'File' }).first();
 
                 await expect(section).toContainText('image/png');
                 await expect(section).toContainText('Private');
                 await expect(section).toContainText('Every site in the organisation');
-                await expect(section.getByRole('link', { name: 'Open file' })).toHaveAttribute('href', new RegExp(`/admin/golfdom/media/${id}$`));
+                await expect(section.getByRole('link', { name: 'Open file' })).toHaveAttribute('href', new RegExp(`/admin/publisher/media/${id}$`));
                 await expect(page.locator('[id="form.status"]')).toHaveCount(0);
             }
 
             // The control: an article's edit page and list keep their status.
-            await page.goto('/admin/golfdom/c/article');
+            await page.goto('/admin/publisher/c/article');
             await expect(page.locator('.fi-ta').getByRole('button', { name: 'Status', exact: true })).toHaveCount(1);
             await expect(page.locator('[data-kitsune-tile]')).toHaveCount(0);
             await page.locator('.fi-ta-row a[href*="/edit"]').first().click();
@@ -625,12 +625,12 @@ test.describe('who may upload', () => {
 
         try {
             copyEditor('grant', ['view']);
-            await page.goto('/admin/golfdom/c/image');
+            await page.goto('/admin/publisher/c/image');
             await expect(page.locator('.fi-ta')).toBeVisible();
             await expect(page.getByRole('button', { name: 'Upload', exact: true })).toHaveCount(0);
 
             copyEditor('grant', ['create']);
-            await page.goto('/admin/golfdom/c/image');
+            await page.goto('/admin/publisher/c/image');
             const button = page.getByRole('button', { name: 'Upload', exact: true });
             await expect(button).toBeVisible();
             await expect(button).toBeDisabled();
@@ -639,7 +639,7 @@ test.describe('who may upload', () => {
 
             // The control: with publish too, it is enabled.
             copyEditor('grant', ['publish']);
-            await page.goto('/admin/golfdom/c/image');
+            await page.goto('/admin/publisher/c/image');
             await expect(page.getByRole('button', { name: 'Upload', exact: true })).toBeEnabled();
         } finally {
             await context.close();
@@ -654,9 +654,9 @@ test.describe('who may upload', () => {
         try {
             copyEditor('grant', ['view']);
 
-            expect((await page.goto('/admin/golfdom/c/image/create'))?.status()).toBe(404);
+            expect((await page.goto('/admin/publisher/c/image/create'))?.status()).toBe(404);
             // The control: the same reader, a type they may view and not create — refused by the permission.
-            expect((await page.goto('/admin/golfdom/c/article/create'))?.status()).toBe(403);
+            expect((await page.goto('/admin/publisher/c/article/create'))?.status()).toBe(403);
         } finally {
             await context.close();
         }
@@ -673,7 +673,7 @@ test.describe('who may upload', () => {
 
         try {
             copyEditor('grant', ['view', 'create', 'publish']);
-            await page.goto('/admin/golfdom/c/image');
+            await page.goto('/admin/publisher/c/image');
             await upload(page, [png(`${title}.png`)]);
 
             await expect(page.locator('.fi-no-notification').filter({ hasText: 'The file was uploaded' })).toBeVisible({ timeout: 15_000 });
@@ -700,7 +700,7 @@ test.describe('who may upload', () => {
 
             try {
                 copyEditor('grant', ['view', 'create', 'publish']);
-                await page.goto('/admin/golfdom/c/image');
+                await page.goto('/admin/publisher/c/image');
                 await uploadButton(page).click();
 
                 const dialog = page.getByRole('dialog');
@@ -748,7 +748,7 @@ test.describe('who may upload', () => {
                 copyEditor('revoke', ['view', 'create', 'publish']);
                 copyEditor('grant', grants);
 
-                await page.goto('/admin/golfdom/c/image');
+                await page.goto('/admin/publisher/c/image');
                 await expect(page.locator('.fi-ta')).toBeVisible();
                 await page.evaluate(async (name) => {
                     const list = /** @type {any} */ (window).Livewire.all().find((c) => c.name === name);
@@ -759,7 +759,7 @@ test.describe('who may upload', () => {
             }
 
             // The control: on the type the reader may upload to, the same call mints.
-            await page.goto(`/admin/golfdom/c/${PROBE_TYPE}`);
+            await page.goto(`/admin/publisher/c/${PROBE_TYPE}`);
             await uploadButton(page).click();
             await expect(page.getByRole('dialog').locator('input[type=file]')).toBeAttached();
 

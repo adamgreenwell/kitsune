@@ -113,13 +113,13 @@ module.exports = async () => {
 
     /*
      * ⚠️ THE SKELETON'S OWN READERS (ADR-037): its `AppServiceProvider` declares the reader guard, so every owner's
-     * sidebar carries the *Entitlements* link on every page of every spec, and `DatabaseSeeder` made readers 1–4. Golfdom's
+     * sidebar carries the *Entitlements* link on every page of every spec, and `DatabaseSeeder` made readers 1–4. Publisher's
      * first reader gets a producer's grant the page did not make; anything but a grant stops the run here.
      */
     seedReaderGrant();
 
     /*
-     * ⚠️ AND A FILE OFFERED TO READERS (ADR-041, the reader's download route): a private PDF kept to Golfdom, offered by
+     * ⚠️ AND A FILE OFFERED TO READERS (ADR-041, the reader's download route): a private PDF kept to Publisher, offered by
      * its owner through `MediaVisibility::offer()`, and its name granted to reader 1 — `reader-downloads.spec.js` signs
      * reader 1 in and downloads it. Stored old, so no image list's first page changes; `entitlements.spec.js` erases
      * reader 1's rows before it counts them, so the grant is not among them, and the download spec grants it again.
@@ -127,17 +127,17 @@ module.exports = async () => {
     seedReaderDownload();
 
     /*
-     * ⚠️ AND GOLFDOM MEDIA'S OWNERS SEE READERS' ADDRESSES (ADR-037 decision 1): switched on by the operator's console,
+     * ⚠️ AND PUBLISHER MEDIA'S OWNERS SEE READERS' ADDRESSES (ADR-037 decision 1): switched on by the operator's console,
      * the one thing that writes it, for the org alone — Rival keeps the platform's `hidden`, and `entitlements.spec.js`
      * opens both. Then Rival's reader is planted on both orgs' sites, here rather than in that spec, so the scans that
      * run before it (`accessibility.spec.js`) and after it (`rtl.spec.js`) meet a row that names nobody too.
      */
-    const addresses = execFileSync('php', ['artisan', 'kitsune:readers', 'addresses', 'shown', '--org=golfdom-media', '--no-interaction'], {
+    const addresses = execFileSync('php', ['artisan', 'kitsune:readers', 'addresses', 'shown', '--org=publisher-media', '--no-interaction'], {
         cwd: skeleton, encoding: 'utf8',
     });
 
-    if (! addresses.includes('Readers\' addresses on [golfdom-media]: shown.')) {
-        throw new Error(`global-setup: readers' addresses were not shown on golfdom-media:\n${addresses}`);
+    if (! addresses.includes('Readers\' addresses on [publisher-media]: shown.')) {
+        throw new Error(`global-setup: readers' addresses were not shown on publisher-media:\n${addresses}`);
     }
 
     plantCrossOrgRows();
@@ -239,12 +239,12 @@ module.exports = async () => {
     }
 
     /*
-     * ⚠️ AND THE MEDIA FIXTURES BY ID — the rival org's file, which nobody in Golfdom can walk the admin to, and the
+     * ⚠️ AND THE MEDIA FIXTURES BY ID — the rival org's file, which nobody in Publisher can walk the admin to, and the
      * shared and site-only pair `media-sharing.spec.js` compares at a second site. Joined through `media_files` so each
      * id is a media entry with bytes behind it, not merely a row carrying the title.
      *
      * ⚠️ AND REFUSED UNLESS THEY ARE STORED AS THE SPECS ASSUME (ADR-042 decision 2). A spec asserting that the shared
-     * photo is listed at `golfdom-fr` passes just as well against a seeder that kept it to one site and a list that
+     * photo is listed at `publisher-fr` passes just as well against a seeder that kept it to one site and a list that
      * admits everything; the storage is checked here, once, where a wrong fixture is a setup failure rather than a
      * test that proves the wrong thing.
      */
@@ -274,8 +274,8 @@ module.exports = async () => {
     const rivalFileId = String(rival.id);
 
     /*
-     * ⚠️ AND THE HIDDEN-LINK FIXTURE, refused unless it is there: the shared photo links to an article only `golfdom`
-     * sees, which `media-sharing.spec.js` saves the photo at `golfdom-fr` to keep. Without the link that spec would pass
+     * ⚠️ AND THE HIDDEN-LINK FIXTURE, refused unless it is there: the shared photo links to an article only `publisher`
+     * sees, which `media-sharing.spec.js` saves the photo at `publisher-fr` to keep. Without the link that spec would pass
      * against a save that detached nothing because there was nothing to detach.
      */
     const fixtures = JSON.parse(execFileSync('php', [
@@ -286,11 +286,11 @@ module.exports = async () => {
     ], { cwd: skeleton, encoding: 'utf8' }).trim());
 
     if (! fixtures.notes['note-fr'] || ! fixtures.notes['nested-note']) {
-        throw new Error('global-setup: the articles at golfdom-fr and golfdom-nested were not seeded');
+        throw new Error('global-setup: the articles at publisher-fr and publisher-nested were not seeded');
     }
 
     if (! fixtures.links.map(Number).includes(Number(fixtures.week4))) {
-        throw new Error('global-setup: the shared photo does not link to the golfdom-only article');
+        throw new Error('global-setup: the shared photo does not link to the publisher-only article');
     }
 
     /*

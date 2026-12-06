@@ -276,7 +276,7 @@ final class ReadersCommand extends Command
      * `mode` and `addresses`: one platform key at the org — or, for `mode`, at one of its sites — written through
      * `SettingsWriter`, so audited as every key is, and `inherit` a revert, because absent means inherit (ADR-022).
      *
-     * ⚠️ THE SITE IS FOUND WITHIN THE ORG. The org is in context and `Site` is org-scoped, so `golfdom`, a handle two
+     * ⚠️ THE SITE IS FOUND WITHIN THE ORG. The org is in context and `Site` is org-scoped, so `publisher`, a handle two
      * organisations may each have, names this org's alone.
      */
     private function setting(Org $org, string $setting, string $label): int

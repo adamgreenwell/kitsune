@@ -78,7 +78,7 @@ it('creates a reader in the org in context, storing the hash it is given unchang
 });
 
 it('stores an address in lower case, however it is written', function (): void {
-    app(Context::class)->setOrg($this->world['golfdom']);
+    app(Context::class)->setOrg($this->world['publisher']);
 
     $reader = Reader::createReader('MiXeD@Kitsune.TEST', null, null);
 
@@ -88,19 +88,19 @@ it('stores an address in lower case, however it is written', function (): void {
 });
 
 it('holds one reader per address in each org, and the same address in two', function (): void {
-    ReaderFixture::reader($this->world['golfdom'], 'same@kitsune.test');
+    ReaderFixture::reader($this->world['publisher'], 'same@kitsune.test');
     ReaderFixture::reader($this->world['rival'], 'same@kitsune.test');
 
     expect(DB::table('readers')->where('email', 'same@kitsune.test')->count())->toBe(2);
 
-    app(Context::class)->setOrg($this->world['golfdom']);
+    app(Context::class)->setOrg($this->world['publisher']);
 
     expect(static fn () => Reader::createReader('same@kitsune.test', null, null))->toThrow(QueryException::class);
 });
 
 it('accounts for every column and exports only the classified account projection', function (): void {
-    $reader = ReaderFixture::reader($this->world['golfdom'], 'subscriber@kitsune.test');
-    app(Context::class)->setOrg($this->world['golfdom']);
+    $reader = ReaderFixture::reader($this->world['publisher'], 'subscriber@kitsune.test');
+    app(Context::class)->setOrg($this->world['publisher']);
     $export = Reader::findByEmail('subscriber@kitsune.test')?->exportAccount() ?? [];
 
     $covered = ['id', 'org_id', 'password', 'remember_token', 'email', 'email_verified_at', 'created_at', 'updated_at', 'erasure_anchor'];
@@ -116,9 +116,9 @@ it('accounts for every column and exports only the classified account projection
 });
 
 it('erases its row and nothing else', function (): void {
-    $reader = ReaderFixture::reader($this->world['golfdom'], 'subscriber@kitsune.test');
-    ReaderFixture::reader($this->world['golfdom'], 'other@kitsune.test');
-    app(Context::class)->setOrg($this->world['golfdom']);
+    $reader = ReaderFixture::reader($this->world['publisher'], 'subscriber@kitsune.test');
+    ReaderFixture::reader($this->world['publisher'], 'other@kitsune.test');
+    app(Context::class)->setOrg($this->world['publisher']);
 
     Reader::findByEmail('subscriber@kitsune.test')?->eraseAccount();
 

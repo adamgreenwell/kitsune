@@ -28,9 +28,9 @@ beforeEach(function (): void {
     config(AppServiceProvider::readerConfig());
     config(['hashing.bcrypt.rounds' => 4]);
     $this->world = ReaderFixture::world();
-    $this->org = $this->world['golfdom'];
+    $this->org = $this->world['publisher'];
     $this->reader = ReaderFixture::reader($this->org, 'private-cart@example.test');
-    app(Context::class)->setOrg($this->org)->setSite($this->world['sites']['golfdom']);
+    app(Context::class)->setOrg($this->org)->setSite($this->world['sites']['publisher']);
     Module::create(['handle' => 'kitsune/commerce', 'version' => 'old-installed-version', 'is_enabled' => false, 'installed_at' => now()]);
 });
 
@@ -52,16 +52,16 @@ it('exports and erases real retained cart rows through disabled stale commerce w
     $reader = (string) $this->reader->getKey();
     $main = retainedReaderCart($reader);
     $guest = retainedReaderCart(null);
-    app(Context::class)->setSite($this->world['sites']['golfdom-fr']);
+    app(Context::class)->setSite($this->world['sites']['publisher-fr']);
     $sibling = retainedReaderCart($reader);
     app(Context::class)->setOrg($this->world['rival'])->setSite($this->world['sites']['rival']);
     $rival = retainedReaderCart($reader);
-    app(Context::class)->setOrg($this->org)->setSite($this->world['sites']['golfdom']);
-    EntitlementFixture::plant($this->world['sites']['golfdom'], $reader, 'course.retained');
+    app(Context::class)->setOrg($this->org)->setSite($this->world['sites']['publisher']);
+    EntitlementFixture::plant($this->world['sites']['publisher'], $reader, 'course.retained');
     $export = app(ReaderExport::class)->for($reader);
 
     expect($export['account'])->not->toBeNull()
-        ->and(array_column($export['module_data']['kitsune/commerce']['carts'], 'site'))->toBe(['golfdom', 'golfdom-fr'])
+        ->and(array_column($export['module_data']['kitsune/commerce']['carts'], 'site'))->toBe(['publisher', 'publisher-fr'])
         ->and(json_encode($export['module_data']))->not->toContain('owner_key', 'reader_id', 'private-cart@example.test', CartOwner::readerKey($reader))
         ->and(app()->getProviders(CommerceServiceProvider::class))->toBe([]);
 
@@ -78,7 +78,7 @@ it('rolls back grants, cart lines and the host account when a real cart deletion
 
     $reader = (string) $this->reader->getKey();
     retainedReaderCart($reader);
-    EntitlementFixture::plant($this->world['sites']['golfdom'], $reader, 'course.retained');
+    EntitlementFixture::plant($this->world['sites']['publisher'], $reader, 'course.retained');
     DB::unprepared('CREATE TRIGGER refuse_cart_erasure BEFORE DELETE ON commerce_carts BEGIN SELECT RAISE(IGNORE); END');
 
     try {
@@ -99,7 +99,7 @@ it('refuses complete reader privacy operations for an oversized retained cart an
         CartLine::create(['cart_id' => $cart->getKey(), 'listing_id' => null, 'quantity' => 1]);
     }
 
-    EntitlementFixture::plant($this->world['sites']['golfdom'], $reader, 'course.retained');
+    EntitlementFixture::plant($this->world['sites']['publisher'], $reader, 'course.retained');
 
     expect(fn () => app(ReaderExport::class)->for($reader))->toThrow(ReaderModuleDataUnavailable::class)
         ->and(fn () => app(ReaderErasure::class)->erase($reader))->toThrow(ReaderModuleDataUnavailable::class)

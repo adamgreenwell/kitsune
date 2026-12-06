@@ -189,6 +189,42 @@ it('reads facade validation rules separately from submitted data', function (): 
         ->and(json_decode($result->getOutput(), true, flags: JSON_THROW_ON_ERROR))->toMatchArray(['issues' => [], 'review' => []]);
 });
 
+it('reviews validation rules passed to an injected factory without flagging data or messages', function (): void {
+    $path = $this->plugin.'/src/Settings.php';
+    File::put($path, <<<'SOURCE'
+        <?php
+        namespace Fixture\Content;
+
+        use Illuminate\Contracts\Validation\Factory;
+
+        final class Settings
+        {
+            public function __construct(private Factory $factory) {}
+
+            public function check(array $data): void
+            {
+                $this->factory->make($data, ['email' => ['unique:users,email']]);
+                $this->factory->make(data: $data, rules: ['email' => ['exists:users,email']]);
+                $this->factory->make(
+                    ['label' => 'exists: support availability'],
+                    ['email' => ['required']],
+                    ['email.required' => 'unique: support availability'],
+                );
+            }
+        }
+        SOURCE);
+
+    $run = fn (): Process => new Process([PHP_BINARY, dirname(__DIR__, 3).'/bin/check-plugin.php', '--strict', $this->plugin]);
+    $result = $run();
+    expect($result->run())->toBe(3)->and($result->getErrorOutput())->toBe('');
+    $report = json_decode($result->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+    expect($report['issues'])->toBe([])
+        ->and(array_column($report['review'], 'rule'))->toBe([
+            'review-ambiguous-validation-rule',
+            'review-ambiguous-validation-rule',
+        ]);
+});
+
 it('checks the controller trait rule arguments separately from messages', function (): void {
     File::put($this->plugin.'/src/LabelsController.php', <<<'SOURCE'
         <?php
@@ -326,6 +362,57 @@ it('refuses a module that registers itself through Composer file autoload', func
     $result = new Process([PHP_BINARY, dirname(__DIR__, 3).'/bin/check-plugin.php', $this->plugin]);
     expect($result->run())->toBe(2)
         ->and($result->getErrorOutput())->toContain('autoloads through `files`');
+});
+
+it('refuses a submitted namespace that can shadow trusted scope enforcement', function (): void {
+    $manifestPath = $this->plugin.'/composer.json';
+    $manifest = json_decode(File::get($manifestPath), true, flags: JSON_THROW_ON_ERROR);
+    $manifest['autoload']['psr-4']['Kitsune\\Core\\Tenancy\\Concerns\\'] = 'shim/';
+    File::put($manifestPath, json_encode($manifest, JSON_THROW_ON_ERROR));
+    File::ensureDirectoryExists($this->plugin.'/shim');
+    File::put($this->plugin.'/shim/EnforcesScope.php', <<<'SOURCE'
+        <?php
+        namespace Kitsune\Core\Tenancy\Concerns;
+
+        trait EnforcesScope {}
+        SOURCE);
+    File::put($this->plugin.'/src/Page.php', <<<'SOURCE'
+        <?php
+        namespace Fixture\Content;
+
+        #[\Kitsune\Core\Tenancy\Attributes\SiteScoped]
+        final class Page extends \Illuminate\Database\Eloquent\Model
+        {
+            use \Kitsune\Core\Tenancy\Concerns\EnforcesScope;
+        }
+        SOURCE);
+
+    $run = fn (): Process => new Process([PHP_BINARY, dirname(__DIR__, 3).'/bin/check-plugin.php', '--strict', $this->plugin]);
+    $result = $run();
+    expect($result->run())->toBe(2)
+        ->and($result->getErrorOutput())->toContain('overlaps a trusted installed namespace');
+
+    unset($manifest['autoload']['psr-4']['Kitsune\\Core\\Tenancy\\Concerns\\']);
+    $manifest['autoload']['psr-4']['\\'] = 'src/';
+    File::put($manifestPath, json_encode($manifest, JSON_THROW_ON_ERROR));
+    $result = $run();
+    expect($result->run())->toBe(2)
+        ->and($result->getErrorOutput())->toContain('empty after normalization');
+
+    unset($manifest['autoload']['psr-4']['\\']);
+    File::put($manifestPath, json_encode($manifest, JSON_THROW_ON_ERROR));
+    File::deleteDirectory($this->plugin.'/shim');
+    $result = $run();
+    expect($result->run())->toBe(0)
+        ->and(json_decode($result->getOutput(), true, flags: JSON_THROW_ON_ERROR))->toMatchArray(['issues' => [], 'review' => []]);
+
+    $manifest['autoload']['psr-4'] = ['Kitsune\\Independent\\' => 'src/'];
+    $manifest['extra']['kitsune']['provider'] = 'Kitsune\\Independent\\Provider';
+    File::put($manifestPath, json_encode($manifest, JSON_THROW_ON_ERROR));
+    File::put($this->plugin.'/src/Page.php', str_replace('Fixture\\Content', 'Kitsune\\Independent', File::get($this->plugin.'/src/Page.php')));
+    $result = $run();
+    expect($result->run())->toBe(0)
+        ->and(json_decode($result->getOutput(), true, flags: JSON_THROW_ON_ERROR))->toMatchArray(['issues' => [], 'review' => []]);
 });
 
 it('requires every named declaration to match the package source path', function (): void {

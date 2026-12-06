@@ -28,7 +28,7 @@ const OWNER = '.playwright/blog-owner-auth.json';
 const CONTRIBUTOR = '.playwright/dam-contributor-auth.json';
 const VIEWER = '.playwright/dam-viewer-auth.json';
 const BLOG_WRITER = '.playwright/blog-writer-auth.json';
-const GOLFDOM_OWNER = '.playwright/admin-auth.json';
+const PUBLISHER_OWNER = '.playwright/admin-auth.json';
 
 /* Made per run, so a re-run against the same database meets its own rows and not the last run's. */
 const RUN = Date.now();
@@ -379,23 +379,23 @@ test('keeps the contributor to assets and their own site, and the Blog writer ou
 });
 
 test('keeps each org out of the other\'s library, from the side of the one crossing', async ({ browser }) => {
-    const golfdom = await browser.newContext({ storageState: GOLFDOM_OWNER });
-    const intruder = await golfdom.newPage();
+    const publisher = await browser.newContext({ storageState: PUBLISHER_OWNER });
+    const intruder = await publisher.newPage();
 
-    // Golfdom's owner holds every grant in Golfdom, and none of it reaches Inkwell's assets — the list or a file.
+    // Publisher's owner holds every grant in Publisher, and none of it reaches Inkwell's assets — the list or a file.
     const intoInkwell = await intruder.goto(`/admin/${SITE}/c/asset`);
     expect(intoInkwell?.status()).toBe(404);
 
     const file = await intruder.request.get(`/admin/${SITE}/media/${stored(PHOTO).id}`);
     expect(file.status()).toBe(404);
 
-    await golfdom.close();
+    await publisher.close();
 
     const contributor = await browser.newContext({ storageState: CONTRIBUTOR });
     const page = await contributor.newPage();
 
-    const intoGolfdom = await page.goto('/admin/golfdom/c/article');
-    expect(intoGolfdom?.status()).toBe(404);
+    const intoPublisher = await page.goto('/admin/publisher/c/article');
+    expect(intoPublisher?.status()).toBe(404);
 
     await contributor.close();
 });

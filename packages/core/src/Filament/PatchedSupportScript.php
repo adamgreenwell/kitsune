@@ -16,9 +16,18 @@ use Filament\Support\Assets\Js;
 /** @internal */
 final class PatchedSupportScript extends Js
 {
-    private const STOCK_DIGEST = 'da5a76e4463c3cc1033df235193f7b7a0dab1a3e0c0562be11fb31cc28503057';
+    private const ASSETS = [
+        'da5a76e4463c3cc1033df235193f7b7a0dab1a3e0c0562be11fb31cc28503057' => [
+            'patched' => '042438f79160ec90be8c225508f64239683bdf03bc8428888b7017f6a6ff0951',
+            'file' => 'support-5.12.3.js',
+        ],
+        '691f0733450205b4d38bf4e38ab1e5f05662f96caf5eada0480a0f85a64bae08' => [
+            'patched' => 'f482c3e7c1b273dbeb390540e1da3cce91b514b5b270f418d1611037d5e1aacd',
+            'file' => 'support-5.12.5.js',
+        ],
+    ];
 
-    private const PATCHED_DIGEST = '042438f79160ec90be8c225508f64239683bdf03bc8428888b7017f6a6ff0951';
+    private ?string $patchedDigest = null;
 
     public static function replace(Js $script): Js
     {
@@ -29,16 +38,23 @@ final class PatchedSupportScript extends Js
 
         $installed = InstalledVersions::getInstallPath('filament/support');
         $stock = $installed === null ? false : realpath($installed.'/dist/index.js');
-        if ($stock === false || realpath($path) !== $stock || ! is_readable($stock)
-            || hash_file('sha256', $stock) !== self::STOCK_DIGEST) {
+        if ($stock === false || realpath($path) !== $stock || ! is_readable($stock)) {
             return $script;
         }
 
-        return new self('support', __DIR__.'/../../resources/filament/support-5.12.3.js');
+        $replacement = self::ASSETS[hash_file('sha256', $stock)] ?? null;
+        if ($replacement === null) {
+            return $script;
+        }
+
+        $patched = new self('support', __DIR__.'/../../resources/filament/'.$replacement['file']);
+        $patched->patchedDigest = $replacement['patched'];
+
+        return $patched;
     }
 
     public function getVersion(): string
     {
-        return parent::getVersion().'-'.substr(self::PATCHED_DIGEST, 0, 12);
+        return parent::getVersion().($this->patchedDigest === null ? '' : '-'.substr($this->patchedDigest, 0, 12));
     }
 }

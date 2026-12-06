@@ -254,16 +254,37 @@ test('honours declared HTML optional-close rules and matching custom tags', asyn
         const paragraphs = parse('<p>first<p>second</p>').getChildren('Element');
         const list = parse('<ul><li>first<li>second</ul>').getChild('Element');
         const custom = parse('<project-card><strong>Example</strong></project-card>').getChild('Element');
+        const nestedTags = tag => {
+            const paragraph = parse(`<p><${tag}>Example</${tag}></p>`).getChild('Element');
+            const child = paragraph.getChild('Element');
+
+            return [Boolean(paragraph.getChild('CloseTag')), Boolean(child?.getChild('CloseTag'))];
+        };
+
+        const parseShape = source => parse(source).toString();
 
         return {
             paragraphs: paragraphs.length,
             listItems: list.getChildren('Element').length,
             customTagClosed: Boolean(custom.getChild('CloseTag')),
             customChildClosed: Boolean(custom.getChild('Element').getChild('CloseTag')),
+            unlistedTags: ['project-card', 'constructor'].map(nestedTags),
+            unlistedParentWithChild: parseShape('<constructor><name>Example</name></constructor>')
+                === parseShape('<project-card><name>Example</name></project-card>'),
+            unlistedParentWithoutClose: parseShape('<article><constructor>Example</article>')
+                === parseShape('<article><project-card>Example</article>'),
         };
     });
 
-    expect(structures).toEqual({ paragraphs: 2, listItems: 2, customTagClosed: true, customChildClosed: true });
+    expect(structures).toEqual({
+        paragraphs: 2,
+        listItems: 2,
+        customTagClosed: true,
+        customChildClosed: true,
+        unlistedTags: [[true, true], [true, true]],
+        unlistedParentWithChild: true,
+        unlistedParentWithoutClose: true,
+    });
 });
 
 test('suggests HTML values from declared global and tag attributes', async ({ page }) => {
@@ -272,7 +293,15 @@ test('suggests HTML values from declared global and tag attributes', async ({ pa
     const suggestions = await page.evaluate(() => {
         const { editor } = Reflect.get(window, 'codeEditorFixture');
 
-        return ['<form method="|">', '<input dir=|>', '<article data-editor-label="|">'].map(source => {
+        const sources = [
+            '<form method="|">',
+            '<input dir=|>',
+            '<article data-editor-label="|">',
+            '<article constructor="|">',
+            '<input toString=|>',
+        ];
+
+        return sources.map(source => {
             const pos = source.indexOf('|');
             editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: source.replace('|', '') } });
 
@@ -282,5 +311,5 @@ test('suggests HTML values from declared global and tag attributes', async ({ pa
         });
     });
 
-    expect(suggestions).toEqual([['delete', 'get', 'post', 'put'], ['auto', 'ltr', 'rtl'], []]);
+    expect(suggestions).toEqual([['delete', 'get', 'post', 'put'], ['auto', 'ltr', 'rtl'], [], [], []]);
 });

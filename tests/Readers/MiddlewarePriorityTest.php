@@ -29,10 +29,10 @@ use Kitsune\Core\Tests\Fixtures\ReaderFixture;
 
 beforeEach(function (): void {
     $this->world = ReaderFixture::world();
-    $this->reader = ReaderFixture::reader($this->world['golfdom'], 'subscriber@kitsune.test');
+    $this->reader = ReaderFixture::reader($this->world['publisher'], 'subscriber@kitsune.test');
 
     // A host's own members-only page, declared as `ReaderGuard`'s contract asks.
-    Route::get('golfdom/members', fn (): string => 'reader '.auth('readers')->id())
+    Route::get('publisher/members', fn (): string => 'reader '.auth('readers')->id())
         ->middleware(['web', ResolveSiteFromRequest::class, 'auth:readers']);
     Route::get('login', static fn (): string => 'the host\'s sign-in')->name('login');
 });
@@ -59,7 +59,7 @@ function priorityWithoutCore(): void
 }
 
 it('resolves the site before the reader guard is asked', function (): void {
-    $order = priorityOrder('/golfdom/members');
+    $order = priorityOrder('/publisher/members');
 
     expect(array_search(ResolveSiteFromRequest::class, $order, true))->toBeLessThan(array_search(Authenticate::class, $order, true));
 });
@@ -67,19 +67,19 @@ it('resolves the site before the reader guard is asked', function (): void {
 it('lets a host\'s members-only page see a signed-in reader — and the test can tell when it would not', function (): void {
     ReaderFixture::signIn($this->reader);
 
-    $this->readerGet('/golfdom/members')->assertOk()->assertSeeText('reader '.$this->reader->getKey());
+    $this->readerGet('/publisher/members')->assertOk()->assertSeeText('reader '.$this->reader->getKey());
 
     priorityWithoutCore();
-    $order = priorityOrder('/golfdom/members');
+    $order = priorityOrder('/publisher/members');
 
     expect(array_search(Authenticate::class, $order, true))->toBeLessThan(array_search(ResolveSiteFromRequest::class, $order, true));
 
     // With no org in context the reader model's scope loads nobody, so the guard sends the reader to sign in.
-    $this->readerGet('/golfdom/members')->assertRedirect('/login');
+    $this->readerGet('/publisher/members')->assertRedirect('/login');
 });
 
 it('moves the resolver ahead of SubstituteBindings on the skeleton\'s own site routes, where it binds nothing', function (): void {
-    foreach (['/', '/golfdom'] as $uri) {
+    foreach (['/', '/publisher'] as $uri) {
         $order = priorityOrder($uri);
 
         expect(array_search(ResolveSiteFromRequest::class, $order, true))->toBeLessThan(array_search(SubstituteBindings::class, $order, true));
@@ -112,8 +112,8 @@ it('runs a download\'s door in its order: the site, its locale, the area, isolat
 
     expect($order)->toBe([ResolveSiteFromRequest::class, SetSiteLocale::class, ReaderArea::class, IsolateDownload::class, RequireReader::class]);
 })->with([
-    'the page' => ['/golfdom/account/downloads/4821'],
-    'the file' => ['/golfdom/account/downloads/4821/file'],
+    'the page' => ['/publisher/account/downloads/4821'],
+    'the file' => ['/publisher/account/downloads/4821/file'],
     'the page at a root' => ['/account/downloads/4821'],
     'the file at a root' => ['/account/downloads/4821/file'],
 ]);
@@ -121,7 +121,7 @@ it('runs a download\'s door in its order: the site, its locale, the area, isolat
 it('gives the download\'s area the parameter that sends a file\'s headers', function (): void {
     app(HttpKernel::class);
 
-    $route = app('router')->getRoutes()->match(Request::create('/golfdom/account/downloads/4821/file'));
+    $route = app('router')->getRoutes()->match(Request::create('/publisher/account/downloads/4821/file'));
 
     expect(app('router')->gatherRouteMiddleware($route))->toContain(ReaderArea::class.':download')
         ->not->toContain(ReaderArea::class);

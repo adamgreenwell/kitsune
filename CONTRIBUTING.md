@@ -291,17 +291,23 @@ php bin/check-plugin.php /path/to/reviewed-module
 ```
 
 The command uses the module manifest's PSR-4 roots and parses PHP with a dedicated
-parser loader. It checks declarations against their source paths without running
-Composer's application autoloader or loading the module. It reports a JSON list of findings with relative files, lines and rules. Exit 1
-means a source check failed. Exit 2 means the scanner could not validate the input or its
-manifest. Exit 0 means the source checks passed.
+parser loader. It refuses namespaces that overlap the trusted checkout's installed
+Composer prefixes. It checks declarations against their source paths without running
+Composer's application autoloader or loading the module. It reports a JSON list of
+findings with relative files, lines and rules. Exit 1 means a source check failed.
+Exit 2 means the scanner could not validate the input or its manifest. Exit 0 means
+no finding in the declared PHP source roots. Routes, migrations, templates, config
+and package dependencies still need separate review.
+Running this command after an unreviewed Composer install cannot undo code that
+Composer or its dependencies already loaded.
 
 Use `php bin/check-plugin.php --strict /path/to/reviewed-module` in CI to also
 fail on findings that require review. Exit 3 means the scan found review items
 and no confirmed violations.
 
 Review the items in `review` with the package author. They include raw queries with a
-visible scope predicate, dynamic calls and deliberate kernel boundary crossings. The
+visible scope predicate, validation factory calls with an unresolved receiver, dynamic
+calls and deliberate kernel boundary crossings. The
 source scan cannot establish runtime authorization or which Org and Site a caller
 actually selects. Use the module verifier in a disposable host, then test requests from
 a sibling Site and another Org. The CLI is a development tool for the pre-alpha

@@ -2215,8 +2215,12 @@ describe('reading in batches', function (): void {
                 $reads[] = ['sql' => strtolower($query->sql), 'bindings' => count($query->bindings)];
             }
 
-            if (preg_match('/path\W{0,2} in \(/i', $query->sql) === 1) {
+            if (preg_match('/\bpath\W{0,2} in \(/i', $query->sql) === 1) {
                 RefusingDisk::note('lookup');
+            }
+
+            if (preg_match('/\bmanaged_path\W{0,2} in \(/i', $query->sql) === 1) {
+                RefusingDisk::note('reservation-lookup');
             }
         });
 
@@ -2226,16 +2230,20 @@ describe('reading in batches', function (): void {
         // From the private disk's first listed file on: the public disk was listed, and asked, before it.
         $listed = 0;
         $lookups = [];
+        $reservationLookups = [];
 
         foreach (array_slice(RefusingDisk::$log, (int) array_search('list', array_column(RefusingDisk::$log, 'event'), true)) as $event) {
             match ($event['event']) {
                 'list' => $listed++,
                 'lookup' => $lookups[] = $listed,
+                'reservation-lookup' => $reservationLookups[] = $listed,
                 default => null,
             };
         }
 
         expect($lookups)->toBe([MediaPruneCommand::BATCH, 2 * MediaPruneCommand::BATCH, 1051])
+            ->and($reservationLookups)->not->toBeEmpty()
+            ->and(array_values(array_intersect($lookups, $reservationLookups)))->toBe($reservationLookups)
             ->and($output)->toContain('300 orphaned files, 30 leftover partial copies and 20 removable extra copies listed and nothing removed')
             ->and($output)->not->toContain($claimed[699].' ')
             ->and($exit)->toBe(0);
