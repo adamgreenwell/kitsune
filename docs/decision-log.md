@@ -280,7 +280,7 @@ write behavior outlined in [architecture §6](architecture.md#6-migration-adapte
 
 ## ADR-008 — Build on full Filament v5 panels
 
-**Status:** Decided · 2026-09-07 · Amended 2026-11-27
+**Status:** Decided · 2026-09-07 · Amended 2026-11-27 and 2026-12-06
 
 Kitsune's admin is a Filament v5 panel — full panel builder, not a fork, not just standalone packages.
 
@@ -309,6 +309,14 @@ Filament 5.12.0 also keeps a stable audio drag callback and clears global drag l
 An idle detached audio element can still retain a listener.
 [Editable tables #355](https://github.com/adamgreenwell/kitsune/issues/355) ·
 [Audio preview #362](https://github.com/adamgreenwell/kitsune/issues/362)
+
+**Amended 2026-12-06.** Core temporarily requires `filament/filament: >=5.12.3 <5.12.5`.
+Filament 5.12.3 and 5.12.4 ship identical bytes for the five stock assets Kitsune replaces.
+A fresh skeleton install resolved 5.12.5, whose Code Editor, Markdown Editor, Rich Editor, File
+Upload and Support assets all changed. Filament published the stock assets and 16 browser tests
+failed. Lift the bound after building and qualifying the replacements on 5.12.5 through the normal
+skeleton install and asset publisher.
+[Browser job](https://github.com/adamgreenwell/kitsune/actions/runs/47665143009/job/146131346985)
 
 ---
 
@@ -1357,6 +1365,18 @@ php artisan kitsune:site address https://acme.example --org=acme --site=acme [--
 - **`SiteCommand` is `@internal`.** The command's name, its one action and its two audit actions are recorded here as built.
 
 **Left as they are, and stated.** Taking an address away, so a site is admin-only again, still needs `tinker` (Adam, 2026-10-08: not in this pull request). A prefix under a panel's path, or ending in `account`, still saves and fails closed with a 404 (ADR-019's 2026-10-07 amendment); a fix for that belongs in `Site`, for every way in. A reader signed in on a site's old host signs in again on its new one. `kitsune:readers status` names a site with no address and points at this command.
+
+### Amendment — return a site to admin-only mode, 2026-12-04
+
+```sh
+php artisan kitsune:site address --clear --org=acme --site=acme --force
+```
+
+Clearing a live address uses the same confirmation, scoped lookup, host lock, and stale-claim check
+as moving it. It clears `base_url`, releasing the derived host and path. The former public and reader
+routes stop resolving to that Site. Its admin access, records, and address strategy remain available.
+The command refuses a URL with `--clear`, and repeating the clear on an already cleared Site succeeds.
+The first clear records `site.address_cleared` without a URL in the same transaction as the change.
 
 ### Amendment — a host-less site's mailed links, 2026-10-09
 

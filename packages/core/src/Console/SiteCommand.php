@@ -23,7 +23,7 @@ use Symfony\Component\Console\Formatter\OutputFormatter;
 /**
  * A site's public address, from the console — ADR-021, amended 2026-10-08. A blueprint's first site has none (an
  * admin-only site, `FirstOrg`), and core registers no admin page for sites, so this is where an operator gives it one,
- * or moves it, without `tinker`.
+ * moves it, or returns it to admin-only mode.
  *
  * ⚠️ AN ABSOLUTE `http(s)://host` ONLY. A bare `acme.example` is a PATH under the `path` strategy every first site has —
  * the prefix `/acme.example` on every host — and a host-less address gives a mailed link no host to stand on, because a
@@ -34,7 +34,7 @@ use Symfony\Component\Console\Formatter\OutputFormatter;
  * refusals all apply, and never `url_strategy`: an explicit scheme outranks the strategy (ADR-021). One site per run, so
  * issue #71's batching deadlock cannot arise.
  *
- * ⚠️ MOVING A LIVE ADDRESS NEEDS `--force` (Adam, 2026-10-08): every link to the old one breaks, and another organisation
+ * ⚠️ MOVING OR CLEARING A LIVE ADDRESS NEEDS `--force` (Adam, 2026-10-08): every link to the old one breaks, and another organisation
  * may then claim it, unless another of this organisation's sites still overlaps it. A respelling of the same claim —
  * case, a trailing slash, a port, `http` to `https` — is not a move. The decision is checked again under the save's own
  * locks, so a run that raced another cannot move what it read as unclaimed. Each real change writes one audit row with
@@ -50,6 +50,9 @@ final class SiteCommand extends Command
     /** A site's address was respelt or moved. */
     public const ADDRESS_REPLACED = 'site.address_replaced';
 
+    /** A site returned to admin-only mode. */
+    public const ADDRESS_CLEARED = 'site.address_cleared';
+
     private const ACTIONS = ['address'];
 
     /** All `parse_url()` may find in an address: so no user name, password, query or fragment is stored or echoed. */
@@ -60,9 +63,10 @@ final class SiteCommand extends Command
         {url? : For address — the public address: https:// or http://, a host and an optional path, e.g. https://acme.example or https://acme.example/blog}
         {--org= : The organisation\'s slug}
         {--site= : The site\'s handle — a blueprint\'s first site has the organisation\'s slug, unless apply was given --site}
-        {--force : Confirm moving a site off the address it answers at now}';
+        {--clear : Return the site to admin-only mode}
+        {--force : Confirm moving or clearing the current public address}';
 
-    protected $description = 'Give a site its public address, or move it (ADR-021)';
+    protected $description = 'Set, move or clear a site\'s public address (ADR-021)';
 
     public function handle(Context $context, Auditor $auditor): int
     {
@@ -78,29 +82,16 @@ final class SiteCommand extends Command
             return $this->refuse('Refusing: address needs --org=<slug> and --site=<handle>. Nothing was read or written.');
         }
 
-        $url = trim((string) $this->argument('url'));
-
-        if ($url === '') {
-            return $this->refuse('Refusing: address needs the site\'s public address, e.g. https://acme.example. Nothing was read or written.');
-        }
-
-        // ⚠️ ITS FORM IS JUDGED BEFORE ANYTHING IS READ, so these refusals neither depend on nor reveal what exists. The
-        // model's refusals at save, below, come after the read, and name what holds the address.
-        $parts = parse_url($url);
-
-        if (! is_array($parts) || ! in_array(strtolower($parts['scheme'] ?? ''), ['http', 'https'], true) || ($parts['host'] ?? '') === '') {
-            // `parse_url()` also fails on a port it cannot read, so the port is named here too.
-            return $this->refuse('Refusing: an address starts with https:// or http://, names its host, and gives any port as a number up to 65535 — e.g. https://acme.example or https://acme.example/blog; a bare acme.example would be read as a path on every host. Nothing was read or written.');
-        }
-
-        // ⚠️ `base_url` IS STORED AS TYPED, so a password in it would be stored, echoed, and later mailed in a link.
-        if (array_diff(array_keys($parts), self::PARTS) !== []) {
-            return $this->refuse('Refusing: an address is a host with an optional port and path — no user name, password, ? or #. The value is not repeated. Nothing was read or written.');
+        $input = $this->argument('url');
+        $clear = $this->option('clear') === true;
+        if ($clear && $input !== null) {
+            return $this->refuse('Refusing: use --clear without an address. Nothing was read or written.');
         }
 
         try {
+            $url = $clear ? null : self::publicAddress(trim((string) $input));
             // An explicit scheme outranks the strategy, so `path` derives what the site's own strategy will on save.
-            [$host, $prefix] = Site::deriveUrlParts($url, 'path');
+            $desired = Site::deriveUrlParts($url, 'path');
         } catch (RuntimeException $refused) {
             return $this->refuse($refused->getMessage().' Nothing was read or written.');
         }
@@ -133,8 +124,10 @@ final class SiteCommand extends Command
             $before = self::claim(...$read);
 
             // ⚠️ THE CLAIM, NOT THE STRING: a respelling answers where it did, so it is not a move.
-            if ($live && [$host, $prefix] !== $read && ! $this->option('force')) {
-                return $this->refuse("Refusing: site [{$site->handle}] answers at {$before} now, and moving it breaks every link to it. Run it again with --force. Nothing was written.");
+            if ($live && $desired !== $read && ! $this->option('force')) {
+                $effect = $clear ? 'clearing its address disables its public routes' : 'moving it breaks every link to it';
+
+                return $this->refuse("Refusing: site [{$site->handle}] answers at {$before} now, and {$effect}. Run it again with --force. Nothing was written.");
             }
 
             self::pinTo($site, $read);
@@ -152,14 +145,27 @@ final class SiteCommand extends Command
                 }
 
                 // Inside the transaction, so a change that cannot be recorded is not kept. The console acts from no site.
-                $auditor->recordOrFail($live ? self::ADDRESS_REPLACED : self::ADDRESS_SET, $site);
+                $action = match (true) {
+                    $url === null => self::ADDRESS_CLEARED,
+                    $live => self::ADDRESS_REPLACED,
+                    default => self::ADDRESS_SET,
+                };
+                $auditor->recordOrFail($action, $site);
 
                 return true;
             });
 
-            $this->line(OutputFormatter::escape($changed
-                ? sprintf('Site [%s] now has the address [%s], and answers at %s. Before: %s.', $site->handle, $url, self::claim($site->canonical_host, $site->path_prefix), $before)
-                : sprintf('Site [%s] already has the address [%s]. Nothing was written.', $site->handle, $url)));
+            if ($clear) {
+                $message = $changed
+                    ? "Site [{$site->handle}] is now admin-only. Before: {$before}."
+                    : "Site [{$site->handle}] is already admin-only. Nothing was written.";
+            } else {
+                $message = $changed
+                    ? sprintf('Site [%s] now has the address [%s], and answers at %s. Before: %s.', $site->handle, $url, self::claim($site->canonical_host, $site->path_prefix), $before)
+                    : sprintf('Site [%s] already has the address [%s]. Nothing was written.', $site->handle, $url);
+            }
+
+            $this->line(OutputFormatter::escape($message));
 
             return self::SUCCESS;
         } catch (UniqueConstraintViolationException) {
@@ -174,6 +180,29 @@ final class SiteCommand extends Command
         } finally {
             $context->forget();
         }
+    }
+
+    private static function publicAddress(string $url): string
+    {
+        if ($url === '') {
+            throw new RuntimeException('Refusing: address needs the site\'s public address, e.g. https://acme.example.');
+        }
+
+        // ⚠️ ITS FORM IS JUDGED BEFORE ANYTHING IS READ, so these refusals neither depend on nor reveal what exists. The
+        // model's refusals at save, below, come after the read, and name what holds the address.
+        $parts = parse_url($url);
+
+        if (! is_array($parts) || ! in_array(strtolower($parts['scheme'] ?? ''), ['http', 'https'], true) || ($parts['host'] ?? '') === '') {
+            // `parse_url()` also fails on a port it cannot read, so the port is named here too.
+            throw new RuntimeException('Refusing: an address starts with https:// or http://, names its host, and gives any port as a number up to 65535 — e.g. https://acme.example or https://acme.example/blog; a bare acme.example would be read as a path on every host.');
+        }
+
+        // ⚠️ `base_url` IS STORED AS TYPED, so a password in it would be stored, echoed, and later mailed in a link.
+        if (array_diff(array_keys($parts), self::PARTS) !== []) {
+            throw new RuntimeException('Refusing: an address is a host with an optional port and path — no user name, password, ? or #. The value is not repeated.');
+        }
+
+        return $url;
     }
 
     /**
