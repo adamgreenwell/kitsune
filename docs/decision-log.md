@@ -1190,6 +1190,8 @@ entries
 >
 > **Amended 2026-11-28 for the v1.2 candidate (#71).** `Site::saveAllInHostOrder()` owns the outer transaction for a single Org and connection. It locks the sorted union of origin and destination hostnames before writing any Site. It also locks existing Site rows in ID order, including admin-only Sites that have no hostname mutex. Creates contribute only a destination. A cancelled save, a missing or stale Site, or an observer attempting to alter the planned address or add a Site save aborts the batch. Callers receive the saved models in input order. The prepared input models remain available for retry after a rollback. Observers should defer external effects until commit.
 >
+> **Clarified 2026-12-06 for the v1.2 candidate.** The batch method supplies ordering and atomicity, not an authenticated actor, address-management authorization, confirmation, or the `kitsune:site` command's audit. A host-facing caller must require current Org-owner authority or an explicit address-management policy over every Site, confirm each live address move or withdrawal, and record each effective change inside the batch transaction so an audit refusal rolls the batch back. A synchronous `Site::saved` observer can write the audit on the same connection and throw on refusal; an audit after the method returns cannot undo the committed batch. The method refuses a caller-owned outer transaction; a host that cannot supply these controls must not expose it as a route.
+>
 > The compatibility promise remains part of the v1.2 freeze. Existing individual saves retain their per-save locking contract.
 >
 > ⚠️ **And the rival lookup's currency is a PRECONDITION on PostgreSQL, not a property of `lockForUpdate()`.** Review found that the clause added for MySQL does not do the same work on Postgres: at REPEATABLE READ a row **inserted** after the transaction's snapshot is invisible, `FOR UPDATE` or not. Measured on PostgreSQL 17 — one session took a snapshot, a rival committed `x.test/`, and the locking read returned only the pre-snapshot `x.test/other`. The whole design rests on one requirement, *the rival lookup must see rivals that committed while this save queued*, and Postgres satisfies it at READ COMMITTED (its default, and Laravel's). That requirement is now **checked for each save**, because the effective level is a property of the *transaction* rather than of the connection — measured on one PostgreSQL connection: `read committed` outside a transaction, `repeatable read` inside a `REPEATABLE READ` one, `read committed` again after. A per-connection cache was tried and is rejected: it would skip the check for a later `REPEATABLE READ` transaction on a connection first seen at READ COMMITTED, and refuse every valid save on one first seen the other way round. A save under Postgres REPEATABLE READ is refused with the reason, rather than silently permitting the overlap the mutex exists to prevent. SERIALIZABLE is not refused: Postgres aborts a transaction whose read has been invalidated, which meets the requirement by failing loudly instead. MySQL and MariaDB run at REPEATABLE READ **by default** and are safe there, because a locking read is a current read — refusing every REPEATABLE READ connection fails 13 of their tests, which is why the check names the engine.
@@ -2165,6 +2167,12 @@ checks the fingerprint again. It returns the validated values or errors by
 field path. Callers keep responsibility for the transaction and any writes.
 Promoted fields and relationships use their existing write paths. This
 candidate supplies evidence for #235's v1.2 extension audit.
+
+**Clarified 2026-12-06 for the v1.2 candidate.** The actor supplied to field
+inspection and inline validation must be the current authenticated staff actor,
+not a caller-selected user. Both calls refuse a missing or different active
+actor before resolving the Site and type. An unattended operator import uses
+the separate approved import journal rather than impersonating a staff actor.
 
 The internal `SiteDraftWriter` candidate puts draft metadata, field values and
 ordered relations in one transaction. It requires the active staff actor and
@@ -5463,6 +5471,17 @@ of the application. Reload long-lived workers after changing provider
 configuration or module admission. The registrar is a candidate for the v1.2
 extension audit in #235. The list of author symbols above governs compatibility
 until that audit selects its supported surface.
+
+### 2026-12-05 proposed amendment · v1.2 Blueprint registration
+
+The [v1.2 inventory proposal](extension-compatibility.md#run-the-combined-rehearsal)
+adds `BlueprintRegistrar::register(BlueprintDefinition $definition)` to the
+Blueprint author surface. A trusted host or admitted module provider resolves
+the registrar from the application container and registers its definition during
+provider boot. The constructor, registry, and apply machinery remain internal.
+Registration keeps the existing handle and lifetime rules. Applying a definition
+remains an Org-scoped operator action. The compatibility promise starts with the
+stable release that approves and publishes the inventory.
 
 ## ADR-040 — Commerce is a module, entitlements are a kernel guard, and v1.0 waits for both
 

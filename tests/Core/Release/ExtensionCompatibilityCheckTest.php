@@ -25,6 +25,13 @@ function extensionCompatibilityInput(string $directory): array
 
         class Document
         {
+            public readonly string $heading;
+
+            public function __construct()
+            {
+                $this->heading = 'News & Notes';
+            }
+
             public function title(string $locale): string
             {
                 trigger_error('Use headline() in v1.3.0.', E_USER_DEPRECATED);
@@ -76,7 +83,11 @@ function extensionCompatibilityInput(string $directory): array
         $fs = new Illuminate\Filesystem\Filesystem;
         $compiler = new Illuminate\View\Compilers\BladeCompiler($fs, __DIR__.'/../cache');
         $template = $compiler->compileString('<h1>{{ $heading }}</h1><p>{{ $menu["children"][0] }}</p>');
-        extract((new Kitsune\CompatibilityFixture\Document)->viewData());
+        $document = new Kitsune\CompatibilityFixture\Document;
+        extract($document->viewData());
+        if (($heading ?? null) !== $document->heading) {
+            throw new RuntimeException('The view property no longer matches the retained heading.');
+        }
         ob_start();
         try {
             eval('?>'.$template);
@@ -111,6 +122,8 @@ function extensionCompatibilityInput(string $directory): array
                 'probe' => 'php', 'probe_sha256' => hash('sha256', $phpProbe), 'status' => 'stable'],
             ['name' => 'blade.menu-children', 'kind' => 'behavior',
                 'probe' => 'theme', 'probe_sha256' => hash('sha256', $bladeProbe), 'status' => 'stable'],
+            ['name' => 'Kitsune\CompatibilityFixture\Document::$heading', 'kind' => 'property',
+                'probe' => 'theme', 'probe_sha256' => hash('sha256', $bladeProbe), 'status' => 'stable'],
         ],
     ];
     $new = $old;
@@ -124,15 +137,21 @@ function extensionCompatibilityInput(string $directory): array
     return [$source, $old, $new];
 }
 
-function runExtensionCompatibilityFixture(string $directory, array $old, array $new): Process
+/** @param  array{string, string}|null  $archive */
+function runExtensionCompatibilityFixture(string $directory, array $old, array $new, ?array $archive = null): Process
 {
     foreach (['published' => $old, 'candidate' => $new] as $name => $inventory) {
         file_put_contents($directory.'/'.$name.'.json', json_encode($inventory, JSON_THROW_ON_ERROR));
     }
 
     $process = new Process([PHP_BINARY, dirname(__DIR__, 3).'/bin/check-extension-compatibility.php',
-        $directory.'/published.json', $directory.'/candidate.json', $directory.'/autoload.php',
+        ...($archive === null ? [] : ['--runtime-archive']),
+        $directory.'/published.json', $directory.'/candidate.json',
+        ...($archive ?? [$directory.'/autoload.php']),
         $directory.'/published', $directory.'/candidate']);
+    if ($archive !== null) {
+        $process->setEnv(['TMPDIR' => $directory.'/extractions']);
+    }
     $process->run();
 
     return $process;
@@ -152,7 +171,32 @@ it('runs the unchanged plugin and theme plus the replacement consumer on the can
     $report = runExtensionCompatibilityFixture($this->dir, $this->published, $this->candidate);
     expect($report->getExitCode())->toBe(0)
         ->and(json_decode($report->getOutput(), true, flags: JSON_THROW_ON_ERROR))
-        ->toBe(['published' => '1.2.0', 'candidate' => '1.3.0', 'exports' => 4, 'probes' => 3]);
+        ->toBe(['published' => '1.2.0', 'candidate' => '1.3.0', 'exports' => 5, 'probes' => 3]);
+});
+
+it('checks the verified runtime archive used to package the candidate', function (): void {
+    $runtime = $this->dir.'/runtime';
+    $extractions = $this->dir.'/extractions';
+    mkdir($runtime.'/vendor', 0700, true);
+    mkdir($extractions, 0700);
+    copy($this->dir.'/autoload.php', $runtime.'/vendor/autoload.php');
+    copy($this->dir.'/contract.php', $runtime.'/vendor/contract.php');
+    $archive = $this->dir.'/runtime.tar.gz';
+    chmod($runtime.'/vendor', 0555);
+    (new Process(['/usr/bin/tar', '-czf', $archive, '-C', $runtime, '.']))->mustRun();
+    chmod($runtime.'/vendor', 0755);
+    $digest = hash_file('sha256', $archive);
+
+    $report = runExtensionCompatibilityFixture($this->dir, $this->published, $this->candidate, [$archive, $digest]);
+    expect($report->getExitCode())->toBe(0)
+        ->and(json_decode($report->getOutput(), true, flags: JSON_THROW_ON_ERROR))
+        ->toBe(['published' => '1.2.0', 'candidate' => '1.3.0', 'exports' => 5, 'probes' => 3, 'runtime_archive_sha256' => $digest])
+        ->and(scandir($extractions))->toBe(['.', '..']);
+
+    $refused = runExtensionCompatibilityFixture($this->dir, $this->published, $this->candidate, [$archive, hash('sha256', 'another release')]);
+    expect($refused->getExitCode())->toBe(1)
+        ->and($refused->getErrorOutput())->toContain('differs from the verified release')
+        ->and(scandir($extractions))->toBe(['.', '..']);
 });
 
 it('refuses runtime visibility or invocation regressions while the inventory is unchanged', function (string $from, string $to, string $diagnostic): void {
@@ -163,6 +207,10 @@ it('refuses runtime visibility or invocation regressions while the inventory is 
     ['public function title', 'public function removed', 'does not expose'],
     ['public function title', 'protected function title', 'does not expose'],
     ['public function title', '/** @internal */ public function title', 'does not expose'],
+    ['public readonly string $heading', 'private readonly string $heading', 'Document::$heading'],
+    ['public readonly string $heading', '/** @internal */ public readonly string $heading', 'Document::$heading'],
+    ['public readonly string $heading', 'public readonly string $Heading', 'Document::$heading'],
+    ['public readonly string $heading;', 'public string $heading { set {} }', 'Document::$heading'],
     ['public function title(string $locale)', 'public function title(string $language)', 'Failed php'],
     ['protected function line(string $locale)', 'protected function line(string $locale, int $scale = 1)', 'Failed php'],
     ["'children' => ['archive']", "'children' => ['renamed']", 'Failed theme'],
@@ -204,7 +252,7 @@ it('refuses a candidate that cannot carry the retained consumers forward', funct
 
 it('allows a new major to retire an old export and requires its own consumer', function (): void {
     file_put_contents($this->dir.'/contract.php', str_replace('public function title', 'private function previousTitle', $this->source));
-    $new = ['release' => '2.0.0', 'exports' => [$this->candidate['exports'][3]]];
+    $new = ['release' => '2.0.0', 'exports' => array_slice($this->candidate['exports'], -1)];
     unlink($this->dir.'/candidate/php.php');
     unlink($this->dir.'/candidate/theme.php');
     $report = runExtensionCompatibilityFixture($this->dir, $this->candidate, $new);

@@ -12,14 +12,36 @@ namespace Kitsune\Release;
 
 use FilesystemIterator;
 use InvalidArgumentException;
-use RecursiveDirectoryIterator;
-use RecursiveIteratorIterator;
 use RuntimeException;
 
 /** Independently derive the expected native runtime from the verified archive. */
 final class SelfHostNativeArchive
 {
     public static function fingerprint(string $archive, string $digest, string $state): string
+    {
+        return self::withExtracted($archive, $digest, static function (string $application) use ($state): string {
+            $storage = $application.'/storage';
+            if (realpath($storage) !== $storage || ! is_dir($storage)
+                || ! rename($storage, dirname($application).'/storage-scaffold')) {
+                throw new InvalidArgumentException('The native archive must include the storage scaffold.');
+            }
+            foreach (['.env' => '.env', 'storage' => 'storage', 'public/storage' => 'storage/app/public'] as $link => $path) {
+                if (! @symlink($state.'/'.$path, $application.'/'.$link)) {
+                    throw new InvalidArgumentException('The native archive already contains installation state or lacks its public directory.');
+                }
+            }
+
+            return SelfHostNativeRuntime::fingerprint($application, $state);
+        });
+    }
+
+    /**
+     * @template T
+     *
+     * @param  callable(string): T  $inspect
+     * @return T
+     */
+    public static function withExtracted(string $archive, string $digest, callable $inspect): mixed
     {
         $temporaryRoot = realpath(sys_get_temp_dir());
         if ($temporaryRoot === false || ! is_dir($temporaryRoot)) {
@@ -69,29 +91,28 @@ final class SelfHostNativeArchive
                 umask($mask);
             }
 
-            $storage = $application.'/storage';
-            if (realpath($storage) !== $storage || ! is_dir($storage)
-                || ! rename($storage, $temporary.'/storage-scaffold')) {
-                throw new InvalidArgumentException('The native archive must include the storage scaffold.');
-            }
-            foreach (['.env' => '.env', 'storage' => 'storage', 'public/storage' => 'storage/app/public'] as $link => $path) {
-                if (! @symlink($state.'/'.$path, $application.'/'.$link)) {
-                    throw new InvalidArgumentException('The native archive already contains installation state or lacks its public directory.');
-                }
-            }
-
-            return SelfHostNativeRuntime::fingerprint($application, $state);
+            return $inspect($application);
         } finally {
-            $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($temporary, FilesystemIterator::SKIP_DOTS),
-                RecursiveIteratorIterator::CHILD_FIRST);
-            foreach ($files as $file) {
-                if ($file->isDir() && ! $file->isLink()) {
-                    rmdir($file->getPathname());
-                } else {
-                    unlink($file->getPathname());
-                }
+            self::removeDirectory($temporary);
+        }
+    }
+
+    private static function removeDirectory(string $directory): void
+    {
+        // Read-only directories in the archive still belong to this temporary extraction.
+        if (! @chmod($directory, 0700)) {
+            throw new RuntimeException('Could not clean the temporary native archive directory.');
+        }
+        foreach (new FilesystemIterator($directory, FilesystemIterator::SKIP_DOTS) as $file) {
+            $path = $file->getPathname();
+            if (! $file->isLink() && $file->isDir()) {
+                self::removeDirectory($path);
+            } elseif (! @unlink($path)) {
+                throw new RuntimeException('Could not remove a temporary native archive file.');
             }
-            rmdir($temporary);
+        }
+        if (! @rmdir($directory)) {
+            throw new RuntimeException('Could not remove the temporary native archive directory.');
         }
     }
 

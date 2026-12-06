@@ -278,6 +278,8 @@ class Site extends Model implements RefusesCascadingDeletes, RequiresModelSave
      * Saves prepared Sites in input order and returns the saved models in that order.
      * The input models are left untouched, including when a later save rolls back.
      * Observers with external side effects must defer those effects until commit.
+     * Host entry points supply actor authorization, live-address confirmation and
+     * an in-transaction audit; this model method supplies none of those.
      *
      * @param  list<self>  $sites
      * @return list<self>
