@@ -2126,6 +2126,12 @@ field path. Callers keep responsibility for the transaction and any writes.
 Promoted fields and relationships use their existing write paths. This
 candidate supplies evidence for #235's v1.2 extension audit.
 
+**Clarified 2026-12-06 for the v1.2 candidate.** The actor supplied to field
+inspection and inline validation must be the current authenticated staff actor,
+not a caller-selected user. Both calls refuse a missing or different active
+actor before resolving the Site and type. An unattended operator import uses
+the separate approved import journal rather than impersonating a staff actor.
+
 The internal `SiteDraftWriter` candidate puts draft metadata, field values and
 ordered relations in one transaction. It requires the active staff actor and
 the same Site and schema fingerprint. An update also supplies the draft's

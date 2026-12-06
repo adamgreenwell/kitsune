@@ -297,6 +297,18 @@ try {
         && $created['values']['summary'] === 'Independent authoring' && $created['relations']['readings'] === [$second, $first]
         && $created['relations']['handout'] === [$asset->id],
         'The saved draft does not match the authored revision or relation order.');
+    Auth::guard('web')->setUser($librarian);
+    requireDraftProbeRefusal(
+        static fn () => $writer->save($site->id, 'studio_lesson', $actor, $reviewed['fingerprint'],
+            ['title' => 'Wrong actor edit'], $save['id'], $save['revision']),
+        'Draft access requires the active staff actor.',
+    );
+    requireDraftProbeRefusal(
+        static fn () => $snapshot->read($site->id, 'studio_lesson', $actor, $save['id']),
+        'Draft access requires the active staff actor.',
+    );
+    Auth::guard('web')->setUser($actor);
+    requireDraftProbeCondition($read() === $created, 'A different actor changed the saved draft.');
     $partial = $fields->validate($site->id, 'studio_lesson', $actor, $reviewed['fingerprint'], [], entryId: $created['id']);
     requireDraftProbeCondition($partial === ['values' => [], 'errors' => []], 'An existing draft required fields for a partial edit.');
     $inlineSnapshot = $snapshot->read($site->id, 'studio_lesson', $actor, $created['id'], relationHandles: []);
