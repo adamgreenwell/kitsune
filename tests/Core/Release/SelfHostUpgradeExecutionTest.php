@@ -444,7 +444,20 @@ it('runs the admitted Docker migration under the runtime lock and leaves the fen
             ->toThrow(RuntimeException::class, 'still starting')
             ->and($journal->state()['phase'])->toBe(Journal::OPENING_TRAFFIC);
         SelfHostDockerUpgrade::confirmTraffic($journal, $this->admission, $this->state, $receipt, $readback);
-        expect($journal->state()['phase'])->toBe(Journal::COMPLETE);
+        $completed = $journal->state();
+        expect($completed['phase'])->toBe(Journal::COMPLETE);
+        $journal->close();
+
+        $journal = Journal::open($this->journalPath);
+        expect(fn () => SelfHostDockerUpgrade::confirmTraffic($journal, $this->admission, $this->state, $receipt, $readiness))
+            ->toThrow(RuntimeException::class, 'still starting')
+            ->and($journal->state())->toBe($completed);
+        $checked = false;
+        SelfHostDockerUpgrade::confirmTraffic($journal, $this->admission, $this->state, $receipt, static function () use (&$checked): void {
+            $checked = true;
+        });
+        expect($checked)->toBeTrue()
+            ->and($journal->state())->toBe($completed);
     } finally {
         $journal->close();
     }

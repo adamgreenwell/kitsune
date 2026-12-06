@@ -22,9 +22,14 @@ it('publishes versioned Filament support assets and preserves host scripts', fun
     $installed = InstalledVersions::getInstallPath('filament/support');
     $version = InstalledVersions::getVersion('filament/support');
     $stock = $installed.'/dist/index.js';
-    $stockDigest = 'da5a76e4463c3cc1033df235193f7b7a0dab1a3e0c0562be11fb31cc28503057';
-    $patchedDigest = '042438f79160ec90be8c225508f64239683bdf03bc8428888b7017f6a6ff0951';
-    expect(hash_file('sha256', $stock))->toBe($stockDigest, 'Requalify or retire the support patch when the Filament script changes.');
+    $replacements = [
+        'da5a76e4463c3cc1033df235193f7b7a0dab1a3e0c0562be11fb31cc28503057' => ['digest' => '042438f79160ec90be8c225508f64239683bdf03bc8428888b7017f6a6ff0951', 'file' => 'support-5.12.3.js'],
+        '691f0733450205b4d38bf4e38ab1e5f05662f96caf5eada0480a0f85a64bae08' => ['digest' => 'f482c3e7c1b273dbeb390540e1da3cce91b514b5b270f418d1611037d5e1aacd', 'file' => 'support-5.12.5.js'],
+    ];
+    $stockDigest = (string) hash_file('sha256', $stock);
+    expect(array_key_exists($stockDigest, $replacements))->toBeTrue('Requalify or retire the support patch when the Filament script changes.');
+    $patchedDigest = $replacements[$stockDigest]['digest'];
+    expect(hash_file('sha256', __DIR__.'/../../../packages/core/resources/filament/'.$replacements[$stockDigest]['file']))->toBe($patchedDigest);
 
     app()->register(LivewireServiceProvider::class);
     app()->register(SupportServiceProvider::class);
