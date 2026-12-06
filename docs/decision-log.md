@@ -318,6 +318,18 @@ failed. Lift the bound after building and qualifying the replacements on 5.12.5 
 skeleton install and asset publisher.
 [Browser job](https://github.com/adamgreenwell/kitsune/actions/runs/47665143009/job/146131346985)
 
+**Amended 2026-12-06.** Filament 5.12.5 is qualified with replacement assets rebuilt from its
+official source and updated locked JavaScript dependencies. Core now requires
+`filament/filament: >=5.12.3 <5.12.6`. Its publisher selects the reviewed replacement by the
+installed stock file's SHA-256, preserving the 5.12.3/5.12.4 build and selecting a separate
+5.12.5 build. The replacement digest also changes the browser cache key. The upper bound keeps a
+future stock asset change from silently dropping these fixes in a fresh install. The root lock
+resolves 5.12.5; an application already locked to 5.12.5 can update Core without downgrading
+Filament. The separately pinned rehearsal profile keeps its lock with its source commit and
+image tag until that profile is refreshed as one unit. The Filament publisher tests pin the
+stock and replacement hashes, published bytes and cache suffixes. The Code Editor, File
+Upload, Markdown Editor, Rich Editor and Support browser specs exercise the fixes on a fresh install.
+
 ---
 
 ## ADR-009 — Multi-tenancy in core, enforced fail-closed by the kernel
