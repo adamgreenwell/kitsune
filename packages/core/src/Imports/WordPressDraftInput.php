@@ -143,10 +143,12 @@ final readonly class WordPressDraftInput
                 throw new InvalidArgumentException('The WordPress projection contains an invalid finding.');
             }
             $id = $finding->source_id ?? null;
+            $field = ImportPlan::diagnosticField($finding->field ?? null);
             $findings[] = [
                 'position' => $id === null ? 0 : ($positions[$id] ?? 0),
                 'code' => 'wordpress-finding-'.$finding->code,
                 ...($id === null ? [] : ['source_id' => $id]),
+                ...($field === null ? [] : ['field' => $field]),
             ];
         }
 

@@ -641,13 +641,22 @@ it('approves a local WordPress projection through the command and refuses its so
     $options = ['--source' => 'fixture-wordpress', '--format' => 'wordpress-wxr', '--type' => ['post=catalogue'], '--complete' => true];
     try {
         $blockedInput = array_replace($projection, [
-            'blocked' => true, 'findings' => [['source_id' => '17', 'code' => 'ambiguous-acf-value']],
+            'blocked' => true,
+            'findings' => [
+                ['source_id' => '17', 'code' => 'ambiguous-acf-value', 'field' => 'summary'],
+                ['source_id' => '17', 'code' => 'ambiguous-acf-value', 'field' => str_repeat('x', 97)],
+                ['source_id' => '17', 'code' => 'unsupported-acf-value', 'field' => null],
+            ],
         ]);
         file_put_contents($path, json_encode($blockedInput, JSON_THROW_ON_ERROR));
         [$exit, $bytes] = $run('preview', $options);
         $blocked = ImportPlan::restore($bytes);
         expect($exit)->toBe(1)
-            ->and($blocked->findings)->toBe([['position' => 1, 'code' => 'wordpress-finding-ambiguous-acf-value', 'source_id' => '17']])
+            ->and($blocked->findings)->toBe([
+                ['position' => 1, 'code' => 'wordpress-finding-ambiguous-acf-value', 'source_id' => '17', 'field' => 'summary'],
+                ['position' => 1, 'code' => 'wordpress-finding-ambiguous-acf-value', 'source_id' => '17'],
+                ['position' => 1, 'code' => 'wordpress-finding-unsupported-acf-value', 'source_id' => '17'],
+            ])
             ->and($blocked->sourceNotices)->toHaveCount(4);
         file_put_contents($path, $bytes);
         expect($run('digest')[0])->toBe(1)->and(Entry::count())->toBe(0);
@@ -767,6 +776,7 @@ it('preserves explicitly empty optional ACF numbers and image references', funct
         'fields' => [
             ['name' => 'rating', 'source_key' => 'field_rating', 'required' => $required, 'proposed_kind' => 'number'],
             ['name' => 'image', 'source_key' => 'field_image', 'required' => $required, 'proposed_kind' => 'media-reference'],
+            ['name' => '123', 'source_key' => 'field_numbered', 'required' => false, 'proposed_kind' => 'text'],
         ],
     ]]], JSON_THROW_ON_ERROR);
     $meta = ['rating' => [''], '_rating' => ['field_rating'], 'image' => [''], '_image' => ['field_image']];
@@ -789,11 +799,14 @@ it('preserves explicitly empty optional ACF numbers and image references', funct
         ->and(Entry::query()->sole()->values)->toBe(['rating' => null]);
 
     $required = $preview($meta, required: true);
-    $badReference = $preview([...$meta, '_image' => ['unreviewed']]);
+    $badReference = $preview([...$meta, '_image' => ['unreviewed'], '123' => ['Example'], '_123' => ['unreviewed']]);
     expect($required->complete)->toBeFalse()
         ->and(array_column($required->findings, 'code'))->toBe(['wordpress-finding-unsupported-acf-value', 'wordpress-finding-unsupported-acf-value'])
         ->and($badReference->complete)->toBeFalse()
-        ->and(array_column($badReference->findings, 'code'))->toBe(['wordpress-finding-ambiguous-acf-value']);
+        ->and($badReference->findings)->toBe([
+            ['position' => 1, 'code' => 'wordpress-finding-ambiguous-acf-value', 'source_id' => '17', 'field' => 'image'],
+            ['position' => 1, 'code' => 'wordpress-finding-ambiguous-acf-value', 'source_id' => '17', 'field' => '123'],
+        ]);
 
     $destinationFields['rating']->update(['is_required' => true]);
     Once::flush();
@@ -833,9 +846,18 @@ it('validates custom fields through the same contract as the Site API in both fo
     ]), $types, true);
     $missing = $input->preview('json', 'catalogue', $json($row), $types, true);
     $invalid = $input->preview('json', 'catalogue', $json($row + ['values' => null]), $types, true);
-    expect($incorrect->findings)->toBe([['position' => 1, 'code' => 'invalid-field-values']])
-        ->and($missing->findings)->toBe([['position' => 1, 'code' => 'invalid-field-values']])
+    $multiple = $input->preview('json', 'catalogue', $json($row + [
+        'values' => ['sort_order' => 'example', 'undeclared' => 'value outside the report'],
+    ]), $types, true);
+    expect($incorrect->findings)->toBe([['position' => 1, 'code' => 'invalid-field-values', 'field' => 'permalink']])
+        ->and($missing->findings)->toBe([['position' => 1, 'code' => 'invalid-field-values', 'field' => 'summary']])
         ->and($invalid->findings)->toBe([['position' => 1, 'code' => 'invalid-record']])
+        ->and($multiple->findings)->toBe([
+            ['position' => 1, 'code' => 'invalid-field-values'],
+            ['position' => 1, 'code' => 'invalid-field-values', 'field' => 'summary'],
+            ['position' => 1, 'code' => 'invalid-field-values', 'field' => 'sort_order'],
+        ])
+        ->and($multiple->report())->not->toContain('undeclared', 'value outside the report')
         ->and(Entry::count())->toBe(0)
         ->and(ImportSource::count())->toBe(0);
 

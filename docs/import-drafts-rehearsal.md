@@ -17,8 +17,9 @@ php artisan kitsune:import-drafts status review.json --org=demo --site=catalogue
 ```
 
 Use `--complete` when the input covers the intended import. Review the planned actions and findings
-before approving the digest. Keep the exact report and the approved digest for status checks and a
-restart. The status output reports committed draft and relation actions. Pending actions have no
+before approving the digest. WordPress findings can include a source field name.
+`invalid-field-values` can identify a declared destination field. Keep the exact report and
+approved digest for status checks and restarts. The status output reports committed draft and relation actions. Pending actions have no
 committed receipt. An independently changed destination entry or schema requires a new review.
 
 For media, add `--media-manifest` and `--media-root` to preview. The manifest is a JSON array
