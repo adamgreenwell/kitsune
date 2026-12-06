@@ -11,7 +11,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* /etc/nginx/sites-enabled/default
 COPY --from=composer /usr/bin/composer /usr/local/bin/composer
 
-ARG KITSUNE_SOURCE_SHA=6d14c7e6681d9318a06c7415bd1f30e641cf5dcb
+ARG KITSUNE_SOURCE_SHA=0c6fb9598f54dc7ff4148a29c91dc66f5a4ee765
 LABEL org.opencontainers.image.base.revision="$KITSUNE_SOURCE_SHA"
 ENV COMPOSER_ALLOW_SUPERUSER=1 GIT_TERMINAL_PROMPT=0
 WORKDIR /srv/kitsune
