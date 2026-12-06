@@ -8,6 +8,24 @@ and `slug`. JSON accepts optional `values` and `links` objects. CSV accepts the 
 `source_type` and `source_id`. The command maps each input `entry_type` token to a destination
 handle supplied through a repeatable `--type` option.
 
+```json
+[
+  {
+    "source_type": "device",
+    "source_id": "0042",
+    "entry_type": "device",
+    "title": "Notebook",
+    "slug": "notebook",
+    "values": {"summary": "A catalogue model."},
+    "links": {"lead_image": [{"source_type": "image", "source_id": "18"}]}
+  }
+]
+```
+
+The destination type must declare the `summary` field and a `lead_image` relation that
+accepts the media type of image `18`. Use the same `--source` and exact typed IDs
+when moving between CSV and JSON so the same Site's mappings can be reused.
+
 ```sh
 php artisan kitsune:import-drafts preview drafts.csv --org=demo --site=catalogue \
   --source=demo-catalogue --format=csv --type=device=device --complete > review.json
@@ -17,9 +35,18 @@ php artisan kitsune:import-drafts status review.json --org=demo --site=catalogue
 ```
 
 Use `--complete` when the input covers the intended import. Review the planned actions and findings
-before approving the digest. Keep the exact report and the approved digest for status checks and a
+before approving the digest. Field diagnostics identify the affected source or destination field
+when the adapter or validator can name it. Keep the exact report and the approved digest for status checks and a
 restart. The status output reports committed draft and relation actions. Pending actions have no
 committed receipt. An independently changed destination entry or schema requires a new review.
+
+Structured previews identify document-wide failures at position zero. These include invalid UTF-8,
+an invalid CSV header, or JSON that cannot be decoded as a list. Row findings use the original
+one-based record position, excluding the CSV header. Quoted line breaks are part of one CSV record.
+The report identifies missing or mistyped metadata, unmapped entry types, malformed field objects,
+and conflicts found in the destination. A malformed quoted CSV record can consume the remainder of
+the file. Repair the quoting and preview again to recover its row boundaries. A held report exits
+with a failure status after writing its JSON and cannot be approved or applied.
 
 For media, add `--media-manifest` and `--media-root` to preview. The manifest is a JSON array
 whose entries specify `source_type`, `source_id`, `path`, `original_name`, `size` in bytes,
@@ -64,6 +91,16 @@ The projection modes read reviewed local files. Content
 bodies and original publication state stay in source custody while destination records
 remain drafts. Check taxonomy, authors, comments, headings, redirects and extension
 behavior against the intended migration scope before treating a source as complete.
+Preview reports `wordpress-parent-link-not-imported` for each record with a
+source parent. It identifies the child by source ID and record position. Review
+each reported relationship before approval and map it explicitly in the
+destination when the target content needs that hierarchy.
+
+The raw WXR preview uses `wordpress-taxonomy-links-not-imported` for records
+with WordPress term assignments. These include default categories, tags, post
+formats and custom taxonomies. The notice identifies the post and its position
+in the report. Map and verify its term memberships separately when the
+migration scope includes taxonomy.
 
 
 For a local WXR 1.2 export, use `--format=wxr --wordpress-blog=ADDRESS --acf-schema=REPORT`.
@@ -85,6 +122,43 @@ confirmed blog URL, exact `--wordpress-prefix`, reviewed ACF report, and type ma
 The positional path in database mode is the reviewed ACF report. The reader confirms
 the source URL against the prefix's `home` option and requires InnoDB for a read-only
 repeatable-read snapshot. Configure source credentials in the host environment.
+
+## Review WordPress body fields
+
+Use `--wordpress-body=post=body` in raw WXR or offline database preview to map
+one WordPress post type to an existing single rich-text field on its destination
+entry type. Preview uses paragraph breaks and line breaks for plain-text bodies.
+Review the converted HTML in the report. It flags markup normalization and
+classic layout for review. Blockers identify the affected field.
+Preview makes no destination changes. Apply checks the reviewed rich text against
+the current field and normalization before writing drafts.
+
+The reader retains up to 512 KiB per source body and 16 MiB of bodies per report.
+The normalized values also have a 16 MiB report budget. Password-protected bodies
+hold approval. The reader keeps the WordPress source bytes local and includes the
+original body digest in its source fingerprint.
+WordPress rendering behavior such as shortcodes remains an editorial review item.
+
+For supported inline images, add `--wordpress-inline-media=PATH` at preview along
+with the local media manifest and root. The inventory is a JSON list. Each row
+contains `source_type`, `source_id`, `body_sha256`, the destination media relation
+handle in `relation`, and an `images` list in body order. Every occurrence contains
+the exact `url` from the body, the WordPress `attachment_id`, and the
+`descriptor_sha256` of the approved attachment descriptor. Repeat occurrences in
+the inventory when a body uses the same image more than once. The attachment path
+must match the offline source, and the destination field must accept its media type.
+Calculate `descriptor_sha256` from PHP's compact JSON encoding of the descriptor,
+with keys ordered as `source_type`, `source_id`, `path`, `original_name`, `size`,
+`sha256`, and `entry_type_id`. Include `entry_type_id` even if its value is null.
+The preview holds unsupported embeds, responsive source sets, mismatches, and unused
+inventory. The importer reads attachment bytes from the local root.
+
+Stage and apply the reviewed report to retain the image positions and caption text in
+the draft. Captions become paragraphs next to their image. The staff editor previews
+rehosted files through the existing media authorization. A public entry template can
+call `{{ $richText('body') }}` in an unversioned theme or `{{ $kitsune->richText('body') }}`
+in a contract 1 theme whose host has selected the body field. An operator can use the media library to make individual assets
+public. Until then, the public view preserves the caption or alternative text.
 
 ## Plan former addresses
 

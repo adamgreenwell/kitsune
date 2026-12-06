@@ -10,8 +10,10 @@ declare(strict_types=1);
 
 namespace Kitsune\Core\Imports;
 
+use DomainException;
 use InvalidArgumentException;
 use JsonException;
+use Kitsune\Core\Fields\Types\RichTextType;
 
 /**
  * @internal
@@ -26,14 +28,27 @@ final readonly class WordPressSourceInput
      * @param  array{sha256: string, blog: string, rows: list<SourceRow>}  $source
      * @param  array<string, int>  $destinationTypes
      * @param  list<ImportMediaAsset>  $media
+     * @param  array<string, string>  $bodyFields
      */
     public function preview(
         string $mode, array $source, string $sourceKey, string $acfSchema, array $destinationTypes,
-        bool $complete, array $media, ?string $mediaRoot,
+        bool $complete, array $media, ?string $mediaRoot, array $bodyFields = [], ?string $inlineInventory = null,
     ): ImportPlan {
         $fields = self::fields($acfSchema);
         $descriptors = array_column($media, null, 'sourceId');
+        foreach ($bodyFields as $type => $field) {
+            if (isset($fields[$type][$field])) {
+                throw new InvalidArgumentException('A body field cannot also be mapped from ACF.');
+            }
+        }
+        $inventory = $inlineInventory === null ? [] : WordPressInlineImages::read($inlineInventory);
+        $placements = [];
         $findings = [];
+        $notices = $bodyFields === [] ? [] : [[
+            'position' => 0, 'code' => 'wordpress-body-source-rendering-not-reproduced',
+        ]];
+        $bodyBytes = 0;
+        $metadataOnly = $bodyFields === [];
         $records = [];
         $attachments = [];
         $approved = [];
@@ -61,6 +76,57 @@ final readonly class WordPressSourceInput
             foreach ($issues as $field => $code) {
                 $findings[] = ['code' => $code, 'source_id' => $id, 'field' => $field];
             }
+            $bodyField = $bodyFields[$row['type']] ?? null;
+            if ($bodyField === null) {
+                $metadataOnly = true;
+            } else {
+                $reviewed = $inventory[$id] ?? null;
+                $images = null;
+                try {
+                    if ($reviewed !== null) {
+                        unset($inventory[$id]);
+                        if (array_key_exists($reviewed['relation'], $fields[$row['type']] ?? [])) {
+                            throw new DomainException('The inline relation is already mapped from ACF.');
+                        }
+                        $images = WordPressInlineImages::verify($reviewed, $row['type'], $row['content_sha256'], $descriptors);
+                    }
+                    [$normalized, $bodyFinding] = self::body($row, $images['urls'] ?? []);
+                } catch (DomainException) {
+                    [$normalized, $bodyFinding] = [null, 'inline-image-inventory-mismatch'];
+                }
+                if ($bodyFinding !== null) {
+                    $findings[] = ['code' => $bodyFinding, 'source_id' => $id, 'field' => $bodyField];
+                } elseif (strlen($normalized) > WordPressBodyRead::MAX_TOTAL_BYTES - $bodyBytes) {
+                    $findings[] = ['code' => 'body-output-exceeds-byte-limit', 'source_id' => $id, 'field' => $bodyField];
+                } else {
+                    $bodyBytes += strlen($normalized);
+                    $values[$bodyField] = $normalized;
+                    if ($images !== null && $reviewed !== null) {
+                        $placements[$id] = [
+                            'relation' => $reviewed['relation'], 'attachments' => $images['attachments'], 'positions' => $images['positions'],
+                        ];
+                    }
+                    $notice = match (true) {
+                        $normalized !== $row['body'] => 'wordpress-body-markup-normalized',
+                        ! str_contains($row['body'], '<!-- wp:')
+                            && preg_match('/\R[ \t]*\R/u', $row['body']) === 1 => 'wordpress-body-classic-layout-needs-review',
+                        default => null,
+                    };
+                    if ($notice !== null) {
+                        $notices[] = [
+                            'position' => count($records) + 1,
+                            'code' => $notice,
+                            'source_id' => $id,
+                            'field' => $bodyField,
+                        ];
+                    }
+                }
+            }
+            if (isset($row['has_taxonomy_links'])) {
+                $notices[] = [
+                    'position' => count($records) + 1, 'code' => 'wordpress-taxonomy-links-not-imported', 'source_id' => $id,
+                ];
+            }
             $records[] = [
                 'source' => ['type' => $row['type'], 'id' => $id],
                 'parent_source_id' => $row['parent'],
@@ -70,6 +136,9 @@ final readonly class WordPressSourceInput
                 'title' => $row['title'], 'slug' => $row['slug'],
                 'values' => (object) $values, 'media_references' => (object) $links,
             ];
+        }
+        foreach (array_keys($inventory) as $unused) {
+            $findings[] = ['code' => 'unmatched-inline-image-inventory', 'source_id' => (string) $unused];
         }
         if (count($approved) !== count($media)) {
             $findings[] = ['code' => 'attachment-descriptors-not-used'];
@@ -82,9 +151,88 @@ final readonly class WordPressSourceInput
             'media' => $attachments,
             'findings' => $findings,
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-        $snapshot = hash('sha256', "kitsune.wordpress.1\0".$mode."\0".$source['sha256'].hash('sha256', $acfSchema).hash('sha256', $projection));
+        $snapshot = hash('sha256', "kitsune.wordpress.1\0".$mode."\0".$source['sha256'].hash('sha256', $acfSchema).hash('sha256', $projection)
+            .($bodyFields === [] ? '' : hash('sha256', json_encode($bodyFields, JSON_THROW_ON_ERROR)))
+            .($inlineInventory === null ? '' : hash('sha256', $inlineInventory)));
 
-        return $this->drafts->preview($mode, $sourceKey, $projection, $destinationTypes, $complete, $approved, $mediaRoot, $snapshot, $source['blog']);
+        return $this->drafts->preview(
+            $mode, $sourceKey, $projection, $destinationTypes, $complete, $approved, $mediaRoot, $snapshot,
+            $source['blog'], $notices, $metadataOnly, $bodyFields, $placements,
+        );
+    }
+
+    /**
+     * @param  SourceRow  $row
+     * @param  list<string>  $reviewedUrls
+     * @return array{string, null}|array{null, string}
+     */
+    private static function body(array $row, array $reviewedUrls): array
+    {
+        if (isset($row['body_finding'])) {
+            return [null, $row['body_finding']];
+        }
+        $raw = $row['body'] ?? null;
+        if ($raw === null || preg_match('//u', $raw) !== 1 || hash('sha256', $raw) !== $row['content_sha256']) {
+            return [null, 'body-source-bytes-unverified'];
+        }
+
+        if (self::containsEmbeddedMedia($raw, $reviewedUrls !== [])) {
+            return [null, 'body-inline-media-needs-rehosting'];
+        }
+
+        $richText = new RichTextType;
+        $normalized = $richText->sanitize(self::plainTextParagraphs($raw));
+        if ($reviewedUrls !== []) {
+            $normalized = $richText->sanitize(InlineMediaPlacement::preview($normalized, $reviewedUrls));
+        } elseif (preg_match('~<img(?:\s|>)~', $normalized) === 1) {
+            return [null, 'body-inline-media-needs-rehosting'];
+        }
+        if (trim($raw) !== '' && trim($normalized) === '') {
+            return [null, 'body-has-no-convertible-content'];
+        }
+        if ($richText->sanitize($normalized) !== $normalized) {
+            return [null, 'body-normalization-is-unstable'];
+        }
+
+        return [$normalized, null];
+    }
+
+    private static function containsEmbeddedMedia(string $raw, bool $reviewedImages): bool
+    {
+        // Leave recognized references in source custody until a rehost plan covers them.
+        if (preg_match($reviewedImages
+            ? '~<img\b(?:[^>"\x27]|"[^"]*"|\x27[^\x27]*\x27)*?\s(?:srcset|style)\s*=~i'
+            : '~<img\b|<!--\s*wp:image\b~i', $raw) !== 0) {
+            return true;
+        }
+        $remaining = $reviewedImages ? preg_replace('~<img\b(?:[^>"\x27]|"[^"]*"|\x27[^\x27]*\x27)*>~i', '', $raw) : $raw;
+        if ($remaining === null) {
+            return true;
+        }
+
+        return preg_match(<<<'REGEX'
+            ~
+              <(?:picture|audio|video|source|iframe|object|embed|svg)\b
+            | \[(?:gallery|audio|video|embed|caption|playlist)\b
+            | <!--\s*wp:(?:gallery|embed|cover|file|media-text|audio|video|core-embed/[^\s]+)\b
+            | <[^>]+\bstyle\s*=\s*["'][^>]*?\burl\s*\(
+            | <[^>]+\b(?:href|src)\s*=\s*["']?[^"'>\s]*?/?wp-content/uploads/
+            ~ix
+            REGEX, $remaining) !== 0;
+    }
+
+    private static function plainTextParagraphs(string $body): string
+    {
+        if (trim($body) === '' || preg_match('/<[\/a-z!]/i', $body) === 1 || strpbrk($body, "\r\n") === false) {
+            return $body;
+        }
+
+        $text = str_replace(["\r\n", "\r"], "\n", trim($body));
+        $paragraphs = preg_split('/\n(?:[ \t]*\n)+/', $text) ?: [$text];
+
+        return implode('', array_map(static fn (string $paragraph): string => '<p>'
+            .str_replace("\n", '<br>', htmlspecialchars($paragraph, ENT_QUOTES | ENT_HTML5, 'UTF-8', double_encode: false))
+            .'</p>', $paragraphs));
     }
 
     /**

@@ -39,6 +39,8 @@ use RuntimeException;
  *
  * @phpstan-import-type DraftAction from ImportPlan
  * @phpstan-import-type Finding from ImportPlan
+ * @phpstan-import-type LinkTargets from ImportPlan
+ * @phpstan-import-type Placement from InlineMediaPlacement
  */
 final readonly class ImportJournal
 {
@@ -47,7 +49,7 @@ final readonly class ImportJournal
     /**
      * @param  list<array<string, mixed>>  $drafts
      * @param  list<ImportMediaAsset>  $media
-     * @param  array{blockers: list<Finding>, notices: list<Finding>}|null  $sourceDiagnostics
+     * @param  array{blockers: list<Finding>, notices: list<Finding>, row_blockers?: array<int, list<array{code: string, field?: string}>>}|null  $sourceDiagnostics
      */
     public function preview(
         string $sourceKey, string $adapter, string $snapshot, array $drafts, bool $sourceComplete,
@@ -67,6 +69,15 @@ final readonly class ImportJournal
         foreach ($drafts as $index => $draft) {
             $position = $index + 1;
 
+            $rowBlockers = $sourceDiagnostics['row_blockers'][$position] ?? [];
+            if ($rowBlockers !== []) {
+                foreach ($rowBlockers as $blocker) {
+                    $findings[] = ['position' => $position, ...$blocker];
+                }
+
+                continue;
+            }
+
             try {
                 $action = ImportPlan::draft((object) ($draft + ['expected_revision_id' => null]));
             } catch (InvalidArgumentException) {
@@ -78,17 +89,19 @@ final readonly class ImportJournal
             $identity = $action['source_type'].':'.hash('sha256', $action['source_id']);
             $slug = $action['entry_type_id'].':'.$action['slug'];
             $type = $availableTypes->get($action['entry_type_id']);
-            $conflict = match (true) {
-                isset($identities[$identity]) => 'repeated-source-identity',
-                isset($slugs[$slug]) => 'repeated-destination-slug',
-                $type === null => 'unavailable-entry-type',
+            $conflicts = match (true) {
+                isset($identities[$identity]) => [['code' => 'repeated-source-identity']],
+                isset($slugs[$slug]) => [['code' => 'repeated-destination-slug']],
+                $type === null => [['code' => 'unavailable-entry-type']],
                 default => $this->previewTarget($source, $siteId, $type, $action),
             };
 
             $identities[$identity] = true;
             $slugs[$slug] = true;
-            if ($conflict !== null) {
-                $findings[] = ['position' => $position, 'code' => $conflict];
+            if ($conflicts !== []) {
+                foreach ($conflicts as $conflict) {
+                    $findings[] = ['position' => $position, ...$conflict];
+                }
 
                 continue;
             }
@@ -133,8 +146,11 @@ final readonly class ImportJournal
         );
     }
 
-    /** @param DraftAction $action */
-    private function previewTarget(?ImportSource $source, int $siteId, EntryType $type, array &$action): ?string
+    /**
+     * @param  DraftAction  $action
+     * @return list<array{code: string, field?: string}>
+     */
+    private function previewTarget(?ImportSource $source, int $siteId, EntryType $type, array &$action): array
     {
         $mapping = $source === null ? null : $this->mappingQuery($siteId, (int) $source->getKey(), $action['source_type'], $action['source_id'])->first();
         $entry = $mapping === null ? null : Entry::query()->where('site_id', $siteId)->find($mapping->entry_id);
@@ -142,12 +158,12 @@ final readonly class ImportJournal
 
         if ($mapping !== null) {
             if (! $this->usableDraft($entry, $action['entry_type_id'])) {
-                return 'mapped-draft-unavailable';
+                return [['code' => 'mapped-draft-unavailable']];
             }
 
             $expectedRevision = $this->revisionId($entry, lock: false);
             if ($expectedRevision !== $mapping->entry_revision_id || self::entryState($entry) !== $mapping->entry_state_hash) {
-                return 'mapped-draft-changed';
+                return [['code' => 'mapped-draft-changed']];
             }
         }
 
@@ -158,18 +174,25 @@ final readonly class ImportJournal
         }
 
         if ($collision->exists()) {
-            return 'destination-slug-in-use';
+            return [['code' => 'destination-slug-in-use']];
         }
 
         try {
             DraftFieldValues::attributes($type, $entry, ['title' => $action['title'], 'slug' => $action['slug']], $action['values'] ?? []);
-        } catch (ValidationException) {
-            return 'invalid-field-values';
+        } catch (ValidationException $failure) {
+            $invalid = [];
+            foreach (array_keys($failure->errors()) as $attribute) {
+                if (preg_match('/^values\.([a-z0-9][a-z0-9_-]{0,95})(?:\.|$)/D', $attribute, $parts) === 1) {
+                    $invalid[$parts[1]] = ['code' => 'invalid-field-values', 'field' => $parts[1]];
+                }
+            }
+
+            return $invalid === [] ? [['code' => 'invalid-field-values']] : array_values($invalid);
         }
 
         $action['expected_revision_id'] = $expectedRevision;
 
-        return null;
+        return [];
     }
 
     /**
@@ -285,6 +308,14 @@ final readonly class ImportJournal
             throw new DomainException('The destination schema changed. Review a new import preview.');
         }
 
+        foreach ($plan->records as $action) {
+            DraftFieldValues::verifyReviewedRichText(
+                $availableTypes->get($action['entry_type_id']),
+                $action['reviewed_rich_text'] ?? [],
+                $action['values'] ?? [],
+            );
+        }
+
         $source = ImportSource::query()->where('site_id', $plan->siteId)->where('source_key', $plan->sourceKey)->first();
         if ($this->relationFindings($plan->records, $source, $plan->siteId, $availableTypes, $plan->media) !== []) {
             throw new DomainException('The approved draft relationships are no longer available.');
@@ -310,7 +341,11 @@ final readonly class ImportJournal
                 $action['source_type'],
                 $action['source_id'],
                 $availableTypes->get($action['entry_type_id']),
-                ['title' => $action['title'], 'slug' => $action['slug'], 'values' => $action['values'] ?? []],
+                [
+                    'title' => $action['title'], 'slug' => $action['slug'],
+                    'values' => $action['values'] ?? [], 'links' => $action['links'] ?? [],
+                    'inline_media' => $action['inline_media'] ?? [],
+                ],
                 $action['expected_revision_id'],
                 $index + 1,
                 $schema,
@@ -326,6 +361,35 @@ final readonly class ImportJournal
         $this->transitionExecution($plan->siteId, $execution->id, 'completed');
 
         return $entries;
+    }
+
+    /**
+     * @param  array{values?: array<string, mixed>, links?: LinkTargets, inline_media?: list<Placement>}  $action
+     * @return array<string, mixed>
+     */
+    private function resolveInlineMedia(int $siteId, int $sourceId, array $action): array
+    {
+        $values = $action['values'] ?? [];
+        foreach ($action['inline_media'] ?? [] as $placement) {
+            $field = $placement['field'];
+            $links = $action['links'][$placement['relation']];
+            $ids = [];
+            foreach ($placement['positions'] as $index) {
+                $target = $links[$index];
+                $entry = $this->mappedEntry($siteId, $sourceId, $target['source_type'], $target['source_id']);
+                if ($entry === null || ! $entry->mediaFile()->exists()) {
+                    throw new DomainException('The approved inline media is unavailable on this Site.');
+                }
+                $ids[] = (int) $entry->getKey();
+            }
+            $html = $values[$field] ?? null;
+            if (! is_string($html)) {
+                throw new DomainException('The approved inline media body is unavailable.');
+            }
+            $values[$field] = InlineMediaPlacement::apply($html, $ids);
+        }
+
+        return $values;
     }
 
     /**
@@ -569,7 +633,7 @@ final readonly class ImportJournal
     /**
      * Apply one approved draft action. The plan supplies the expected target revision for updates.
      *
-     * @param  array{title: string, slug: string, values?: array<string, mixed>}  $content
+     * @param  array{title: string, slug: string, values?: array<string, mixed>, links?: LinkTargets, inline_media?: list<Placement>}  $content
      */
     private function writeDraft(
         int $executionId,
@@ -591,7 +655,7 @@ final readonly class ImportJournal
         $attributes = [
             'title' => $content['title'],
             'slug' => $content['slug'],
-            ...array_intersect_key($content, ['values' => true]),
+            ...array_intersect_key($content, ['values' => true, 'links' => true, 'inline_media' => true]),
         ];
 
         return TransactionRecovery::run(DB::connection(), function () use (
@@ -649,7 +713,7 @@ final readonly class ImportJournal
 
             $entry->fill(DraftFieldValues::attributes(
                 $schema->currentType($type), $creating ? null : $entry, ['title' => $attributes['title'], 'slug' => $attributes['slug']],
-                $attributes['values'] ?? [],
+                $this->resolveInlineMedia($siteId, $execution->import_source_id, $attributes),
             ));
 
             if (! $entry->save()) {

@@ -14,16 +14,20 @@ use Illuminate\Filesystem\Filesystem;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Once;
 use Kitsune\Core\Console\ImportDraftsCommand;
 use Kitsune\Core\Http\Middleware\ResolveSiteFromRequest;
 use Kitsune\Core\Http\Middleware\SetSiteLocale;
 use Kitsune\Core\Imports\ImportJournal;
+use Kitsune\Core\Imports\ImportMediaAsset;
 use Kitsune\Core\Imports\ImportPlan;
 use Kitsune\Core\Imports\ImportRedirectPlan;
 use Kitsune\Core\Imports\ImportSchema;
 use Kitsune\Core\Imports\StructuredDraftInput;
 use Kitsune\Core\Imports\WordPressSourceInput;
+use Kitsune\Core\Media\MediaDelivery;
+use Kitsune\Core\Media\MediaDisks;
 use Kitsune\Core\Models\AuditLog;
 use Kitsune\Core\Models\Entry;
 use Kitsune\Core\Models\EntryType;
@@ -67,6 +71,19 @@ function journalFixtureDraft(EntryType $type, string $slug = 'first', string $so
 {
     return ['source_type' => $sourceType, 'source_id' => $sourceId, 'entry_type_id' => $type->id, 'title' => ucfirst($slug), 'slug' => $slug];
 }
+
+it('requires an approved placement for references in imported values', function (): void {
+    $draft = journalFixtureDraft($this->type) + ['expected_revision_id' => null];
+    $reference = '<p><img DATA-KITSUNE-MEDIA="12" alt="Existing media"></p>';
+
+    foreach ([$reference, [(object) ['value' => $reference]]] as $value) {
+        expect(fn () => ImportPlan::draft((object) ($draft + ['values' => (object) ['body' => $value]])))
+            ->toThrow(InvalidArgumentException::class, 'Inline media references need an approved placement.');
+    }
+
+    expect(ImportPlan::draft((object) ($draft + ['values' => (object) ['body' => 'The data-kitsune-media attribute.']])))
+        ->toHaveKey('values');
+});
 
 it('includes adapter diagnostics in the approved bytes and refuses source blockers', function (): void {
     $draft = journalFixtureDraft($this->type);
@@ -433,16 +450,61 @@ it('holds malformed CSV rows and preserves JSON IDs only when their source suppl
         true
     );
 
-    expect($plan->findings)->toBe([['position' => 2, 'code' => 'invalid-record']])
+    $badDocument = $input->preview('json', 'catalogue', '{"incomplete":', $types, true);
+    $badHeader = $input->preview('csv', 'catalogue', "source_type,source_id,entry_type,title,title\n", $types, true);
+    $badEncoding = $input->preview('json', 'catalogue', "\xFF", $types, true);
+
+    expect($plan->findings)->toBe([['position' => 2, 'code' => 'structured-invalid-csv-row']])
         ->and($plan->records[0]['source_id'])->toBe('good')
-        ->and($truncatedPlan->findings)->toBe([['position' => 1, 'code' => 'invalid-record']])
-        ->and($jsonPlan->findings)->toBe([['position' => 1, 'code' => 'invalid-record']])
-        ->and(fn () => $input->preview('json', 'catalogue', '{"incomplete":', $types, true))
-        ->toThrow(InvalidArgumentException::class, 'invalid JSON')
+        ->and($truncatedPlan->findings)->toBe([['position' => 1, 'code' => 'structured-invalid-csv-row']])
+        ->and($jsonPlan->findings)->toBe([['position' => 1, 'code' => 'structured-invalid-field-type', 'field' => 'source_id']])
+        ->and($badDocument->findings)->toBe([['position' => 0, 'code' => 'structured-invalid-json-document']])
+        ->and($badHeader->findings)->toBe([['position' => 0, 'code' => 'structured-invalid-csv-header']])
+        ->and($badEncoding->findings)->toBe([['position' => 0, 'code' => 'structured-invalid-utf8']])
+        ->and(ImportPlan::restore($badEncoding->report())->digest())->toBe($badEncoding->digest())
         ->and(fn () => $this->journal->apply($plan->report(), $plan->digest()))
         ->toThrow(DomainException::class, 'incomplete report')
         ->and(ImportSource::count())->toBe(0)
         ->and(Entry::count())->toBe(0);
+});
+
+it('reports source and destination failures at their original structured row positions', function (): void {
+    $rows = <<<'JSON'
+        [
+            {"source_type":"article","source_id":"accepted","entry_type":"catalogue","title":"Retained","slug":"first"},
+            false,
+            {"source_type":"article","source_id":"duplicate","entry_type":"catalogue","title":"Conflict","slug":"first"},
+            {"source_type":"article","source_id":"bad","entry_type":"unmapped","title":[],"private_key":"private value","values":null,"links":[]}
+        ]
+        JSON;
+    $input = app(StructuredDraftInput::class);
+    $types = ['catalogue' => $this->type->id];
+    $plan = $input->preview('json', 'catalogue', $rows, $types, true);
+
+    expect($plan->complete)->toBeFalse()
+        ->and(array_column($plan->records, 'source_id'))->toBe(['accepted'])
+        ->and($plan->findings)->toBe([
+            ['position' => 2, 'code' => 'structured-invalid-json-row'],
+            ['position' => 3, 'code' => 'repeated-destination-slug'],
+            ['position' => 4, 'code' => 'structured-invalid-field-type', 'field' => 'title'],
+            ['position' => 4, 'code' => 'structured-missing-field', 'field' => 'slug'],
+            ['position' => 4, 'code' => 'structured-unsupported-field'],
+            ['position' => 4, 'code' => 'structured-unmapped-entry-type', 'field' => 'entry_type'],
+            ['position' => 4, 'code' => 'structured-invalid-object', 'field' => 'values'],
+            ['position' => 4, 'code' => 'structured-invalid-object', 'field' => 'links'],
+        ])
+        ->and($plan->report())->not->toContain('private_key', 'private value')
+        ->and(ImportSource::count())->toBe(0);
+
+    $csv = "\xEF\xBB\xBFsource_type,source_id,entry_type,title,slug,values_json,links_json\r\n"
+        ."article,first,catalogue,First,first,,\r\n\r\narticle,second,catalogue,Second,second,not-json,[]\r\n";
+    $csvPlan = $input->preview('csv', 'catalogue', $csv, $types, true);
+
+    expect($csvPlan->findings)->toBe([
+        ['position' => 2, 'code' => 'structured-invalid-csv-row'],
+        ['position' => 3, 'code' => 'structured-invalid-object', 'field' => 'values_json'],
+        ['position' => 3, 'code' => 'structured-invalid-object', 'field' => 'links_json'],
+    ])->and(json_decode($csvPlan->report(), true)['snapshot_sha256'])->toBe(hash('sha256', $csv));
 });
 
 it('recovers a partly applied plan from its durable action receipts', function (): void {
@@ -558,8 +620,20 @@ it('uses the registered operator command for an exact preview, apply and status'
     $this->context->setSite($this->sibling);
 
     try {
+        $previewOptions = ['--source' => 'catalogue', '--format' => 'json', '--type' => ['stock=catalogue'], '--complete' => true];
+        file_put_contents($path, '{"incomplete":');
+        [$exit, $heldBytes] = $run('preview', $previewOptions);
+        $held = ImportPlan::restore($heldBytes);
+        expect($exit)->toBe(1)
+            ->and($held->siteId)->toBe($this->home->id)
+            ->and($held->findings)->toBe([['position' => 0, 'code' => 'structured-invalid-json-document']])
+            ->and($this->context->siteId())->toBe($this->sibling->id);
+        file_put_contents($path, $heldBytes);
+        expect($run('digest')[0])->toBe(1)
+            ->and($run('apply', ['--approval' => $held->digest()])[0])->toBe(1);
+
         file_put_contents($path, '[{"entry_type":"stock","source_type":"article","source_id":"code","title":"Draft","slug":"draft"}]');
-        [$exit, $bytes] = $run('preview', ['--source' => 'catalogue', '--format' => 'json', '--type' => ['stock=catalogue'], '--complete' => true]);
+        [$exit, $bytes] = $run('preview', $previewOptions);
         expect($exit)->toBe(0)
             ->and($this->context->siteId())->toBe($this->sibling->id)
             ->and(Entry::count())->toBe(0);
@@ -634,21 +708,23 @@ it('approves a local WordPress projection through the command and refuses its so
     };
     $projection = [
         'format' => 1, 'blocked' => false, 'records' => [[
-            'source' => ['type' => 'post', 'id' => '17'],
+            'source' => ['type' => 'post', 'id' => '17'], 'parent_source_id' => '1',
             'title' => 'Fixture article', 'slug' => 'fixture-article', 'values' => (object) [], 'media_references' => [],
         ]], 'media' => [], 'findings' => [],
     ];
     $options = ['--source' => 'fixture-wordpress', '--format' => 'wordpress-wxr', '--type' => ['post=catalogue'], '--complete' => true];
     try {
         $blockedInput = array_replace($projection, [
-            'blocked' => true, 'findings' => [['source_id' => '17', 'code' => 'ambiguous-acf-value']],
+            'blocked' => true, 'findings' => [['source_id' => '17', 'code' => 'ambiguous-acf-value', 'field' => 'summary']],
         ]);
         file_put_contents($path, json_encode($blockedInput, JSON_THROW_ON_ERROR));
         [$exit, $bytes] = $run('preview', $options);
         $blocked = ImportPlan::restore($bytes);
         expect($exit)->toBe(1)
-            ->and($blocked->findings)->toBe([['position' => 1, 'code' => 'wordpress-finding-ambiguous-acf-value', 'source_id' => '17']])
-            ->and($blocked->sourceNotices)->toHaveCount(4);
+            ->and($blocked->findings)->toBe([[
+                'position' => 1, 'code' => 'wordpress-finding-ambiguous-acf-value', 'source_id' => '17', 'field' => 'summary',
+            ]])
+            ->and($blocked->sourceNotices)->toHaveCount(5);
         file_put_contents($path, $bytes);
         expect($run('digest')[0])->toBe(1)->and(Entry::count())->toBe(0);
 
@@ -658,7 +734,8 @@ it('approves a local WordPress projection through the command and refuses its so
         file_put_contents($path, json_encode($projection, JSON_THROW_ON_ERROR));
         [$exit, $bytes] = $run('preview', $options);
         $wxr = ImportPlan::restore($bytes);
-        expect($exit)->toBe(0)->and($wxr->sourceNotices)->toHaveCount(4);
+        expect($exit)->toBe(0)->and($wxr->sourceNotices)->toHaveCount(5)
+            ->toContain(['position' => 1, 'code' => 'wordpress-parent-link-not-imported', 'source_id' => '17']);
         file_put_contents($path, $bytes);
         expect($run('apply', ['--approval' => $wxr->digest()])[0])->toBe(0);
         $destinationId = Entry::query()->sole()->id;
@@ -666,7 +743,8 @@ it('approves a local WordPress projection through the command and refuses its so
         file_put_contents($path, json_encode($projection, JSON_THROW_ON_ERROR));
         [$exit, $bytes] = $run('preview', array_replace($options, ['--format' => 'wordpress-direct']));
         $direct = ImportPlan::restore($bytes);
-        expect($exit)->toBe(0)->and($direct->sourceNotices)->toHaveCount(1)
+        expect($exit)->toBe(0)->and($direct->sourceNotices)->toHaveCount(2)
+            ->toContain(['position' => 1, 'code' => 'wordpress-parent-link-not-imported', 'source_id' => '17'])
             ->and($direct->digest())->not->toBe($wxr->digest());
         file_put_contents($path, $bytes);
         expect($run('apply', ['--approval' => $direct->digest()])[0])->toBe(0)
@@ -737,6 +815,50 @@ it('streams a local WXR export through the operator command for the confirmed bl
             ->and($plan->records[0]['source_id'])->toBe('17')
             ->and($plan->sourceAddress)->toBe($blog)
             ->and($bytes)->not->toContain('Original body')
+            ->and(Entry::count())->toBe(0);
+
+        file_put_contents($xml, str_replace('<wp:post_parent>0', '<wp:post_parent>1', $fixture));
+        [$exit, $bytes] = $run($blog);
+        $child = ImportPlan::restore($bytes);
+        expect($exit)->toBe(0)
+            ->and($child->sourceNotices)->toContain(['position' => 1, 'code' => 'wordpress-parent-link-not-imported', 'source_id' => '17'])
+            ->and($child->digest())->not->toBe($plan->digest())
+            ->and(Entry::count())->toBe(0);
+
+        $taggedItem = <<<'XML'
+            <item><title>Taxonomy article</title><wp:post_id>18</wp:post_id><wp:post_type>post</wp:post_type>
+              <wp:status>publish</wp:status><wp:post_parent>0</wp:post_parent><wp:post_name>taxonomy-article</wp:post_name>
+              <wp:post_date_gmt>2025-01-01 12:00:00</wp:post_date_gmt><content:encoded>Second body</content:encoded>
+              <category domain="category" nicename="operations">Operations desk</category>
+              <category domain="post_tag" nicename="route-review">Route review</category>
+            </item>
+            XML;
+        $withTaxonomy = str_replace('</channel>', $taggedItem.'</channel>', $fixture);
+        file_put_contents($xml, $withTaxonomy);
+        [$exit, $bytes] = $run($blog);
+        $taxonomy = ImportPlan::restore($bytes);
+        expect($exit)->toBe(0)
+            ->and($taxonomy->sourceNotices)->toHaveCount(5)
+            ->toContain(['position' => 2, 'code' => 'wordpress-taxonomy-links-not-imported', 'source_id' => '18'])
+            ->and($taxonomy->records[0])->toBe($plan->records[0])
+            ->and($bytes)->not->toContain('Route review', 'route-review', 'Operations desk', 'post_tag');
+
+        file_put_contents($xml, str_replace('route-review', 'writing', $withTaxonomy));
+        [$exit, $bytes] = $run($blog);
+        $changed = ImportPlan::restore($bytes);
+        file_put_contents($xml, $bytes);
+        $output = new BufferedOutput;
+        $applied = $kernel->call('kitsune:import-drafts', [
+            'action' => 'apply', 'path' => $xml, '--org' => 'home', '--site' => 'home',
+            '--approval' => $taxonomy->digest(),
+        ], $output);
+        expect($exit)->toBe(0)
+            ->and($changed->records)->toBe($taxonomy->records)
+            ->and($changed->sourceNotices)->toBe($taxonomy->sourceNotices)
+            ->and($changed->digest())->not->toBe($taxonomy->digest())
+            ->and($bytes)->not->toContain('writing')
+            ->and($applied)->toBe(1)
+            ->and($output->fetch())->toContain('The import report differs from the approved report.')
             ->and(Entry::count())->toBe(0);
 
         file_put_contents($xml, str_replace('Original body', 'Changed body', $fixture));
@@ -833,9 +955,9 @@ it('validates custom fields through the same contract as the Site API in both fo
     ]), $types, true);
     $missing = $input->preview('json', 'catalogue', $json($row), $types, true);
     $invalid = $input->preview('json', 'catalogue', $json($row + ['values' => null]), $types, true);
-    expect($incorrect->findings)->toBe([['position' => 1, 'code' => 'invalid-field-values']])
-        ->and($missing->findings)->toBe([['position' => 1, 'code' => 'invalid-field-values']])
-        ->and($invalid->findings)->toBe([['position' => 1, 'code' => 'invalid-record']])
+    expect($incorrect->findings)->toBe([['position' => 1, 'code' => 'invalid-field-values', 'field' => 'permalink']])
+        ->and($missing->findings)->toBe([['position' => 1, 'code' => 'invalid-field-values', 'field' => 'summary']])
+        ->and($invalid->findings)->toBe([['position' => 1, 'code' => 'structured-invalid-object', 'field' => 'values']])
         ->and(Entry::count())->toBe(0)
         ->and(ImportSource::count())->toBe(0);
 
@@ -1109,5 +1231,213 @@ it('plans former addresses from committed import identities and holds unroutable
         $this->get('https://example.test/news/catalogue/story')->assertOk();
     } finally {
         (new Filesystem)->deleteDirectory($theme);
+    }
+});
+
+it('plans the selected WordPress rich text field and writes only reviewed draft content', function (): void {
+    if (! class_exists(XMLReader::class)) {
+        $this->markTestSkipped('This import format requires PHP XMLReader.');
+    }
+
+    $storage = FieldStorage::create([
+        'handle' => 'source_body', 'type' => 'rich_text', 'settings' => [],
+        'pii_class' => 'none', 'cardinality' => 1,
+    ]);
+    Field::create([
+        'entry_type_id' => $this->type->id, 'field_storage_id' => $storage->id,
+        'label' => 'Body', 'is_required' => false,
+    ]);
+    $mediaType = EntryType::create([
+        'handle' => 'source_asset', 'name' => 'Asset', 'plural_name' => 'Assets', 'is_media' => true,
+    ]);
+    $relation = FieldStorage::create([
+        'handle' => 'illustration', 'type' => 'relation',
+        'settings' => ['targetTypes' => ['source_asset']], 'pii_class' => 'none', 'cardinality' => 1,
+    ]);
+    Field::create([
+        'entry_type_id' => $this->type->id, 'field_storage_id' => $relation->id, 'label' => 'Illustration',
+    ]);
+    $kernel = app(Kernel::class);
+    $kernel->registerCommand(app(ImportDraftsCommand::class));
+    $temporary = sys_get_temp_dir().'/kitsune-wordpress-body-'.bin2hex(random_bytes(8));
+    mkdir($temporary, 0700);
+    $export = $temporary.'/export.xml';
+    $acf = $temporary.'/acf.json';
+    $report = $temporary.'/plan.json';
+    file_put_contents($acf, '{"blocked":false,"groups":[]}');
+    $fixture = <<<'XML'
+        <rss version="2.0" xmlns:wp="https://wordpress.org/export/1.2/" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+          <channel>
+            <wp:wxr_version>1.2</wp:wxr_version>
+            <wp:base_blog_url>https://fixture.example.test/blog</wp:base_blog_url>
+            <item><title>Article</title><wp:post_id>17</wp:post_id><wp:post_type>post</wp:post_type>
+              <wp:status>publish</wp:status><wp:post_parent>0</wp:post_parent><wp:post_name>article</wp:post_name>
+              <wp:post_password>PASSWORD</wp:post_password><wp:post_date_gmt>2025-01-01 12:00:00</wp:post_date_gmt>
+              <content:encoded><![CDATA[BODY]]></content:encoded>
+              POSTMETA
+            </item>
+            ATTACHMENT
+          </channel>
+        </rss>
+        XML;
+    $preview = static function (string $body, string $password = '', array $override = [], string $postMeta = '', string $attachment = '') use ($kernel, $fixture, $export, $acf): array {
+        file_put_contents($export, strtr($fixture, [
+            'BODY' => $body, 'PASSWORD' => $password, 'POSTMETA' => $postMeta, 'ATTACHMENT' => $attachment,
+        ]));
+        $output = new BufferedOutput;
+        $exit = $kernel->call('kitsune:import-drafts', [
+            'action' => 'preview', 'path' => $export, '--org' => 'home', '--site' => 'home',
+            '--source' => 'wordpress-body-fixture', '--format' => 'wxr', '--wordpress-blog' => 'https://fixture.example.test/blog',
+            '--acf-schema' => $acf, '--type' => ['post=catalogue'], '--wordpress-body' => ['post=source_body'],
+            '--complete' => true, ...$override,
+        ], $output);
+
+        return [$exit, $output->fetch()];
+    };
+
+    try {
+        $fullBody = '<!-- wp:paragraph --><p>Copy <strong>with emphasis</strong>.</p><!-- /wp:paragraph -->';
+        $normalized = '<p>Copy <strong>with emphasis</strong>.</p>';
+        [$status, $bytes] = $preview($fullBody);
+        $plan = ImportPlan::restore($bytes);
+        expect($status)->toBe(0)->and(Entry::count())->toBe(0)
+            ->and($plan->records[0]['values'])->toBe(['source_body' => $normalized])
+            ->and(array_column($plan->sourceNotices, 'code'))->toContain('wordpress-body-markup-normalized')
+            ->not->toContain('wordpress-body-conversion-not-performed')
+            ->and($bytes)->not->toContain('wp:paragraph');
+
+        [$classicStatus, $classicReport] = $preview("First & second.\n\nNext paragraph.\nNew line.");
+        expect($classicStatus)->toBe(0)
+            ->and(ImportPlan::restore($classicReport)->records[0]['values']['source_body'])
+            ->toBe('<p>First &amp; second.</p><p>Next paragraph.<br>New line.</p>');
+        [$literalStatus] = $preview('<p>Docs show &lt;img&gt; as text.</p>');
+        expect($literalStatus)->toBe(0);
+
+        foreach ([
+            '<p>Copy</p><img src="https://fixture.example.test/uploads/photo.jpg">',
+            '<!-- wp:embed --><p>https://fixture.example.test/uploads/photo.jpg</p><!-- /wp:embed -->',
+            '<div style="background-image:url(https://fixture.example.test/uploads/photo.jpg)">Cover</div>',
+            '<p><a href="https://fixture.example.test/wp-content/uploads/photo.jpg">A download</a></p>',
+        ] as $mediaBody) {
+            [$mediaStatus, $mediaBytes] = $preview($mediaBody);
+            expect($mediaStatus)->toBe(1)
+                ->and(ImportPlan::restore($mediaBytes)->findings)->toContain([
+                    'position' => 1, 'code' => 'wordpress-finding-body-inline-media-needs-rehosting',
+                    'source_id' => '17', 'field' => 'source_body',
+                ])->and($mediaBytes)->not->toContain('photo.jpg');
+        }
+
+        [$protectedStatus, $protectedBytes] = $preview($fullBody, 'fixture-password');
+        expect($protectedStatus)->toBe(1)
+            ->and(array_column(ImportPlan::restore($protectedBytes)->findings, 'code'))->toContain('wordpress-finding-body-is-password-protected')
+            ->and($protectedBytes)->not->toContain('fixture-password', 'with emphasis')
+            ->and($preview($fullBody, override: ['--wordpress-body' => ['post=unavailable']])[0])->toBe(1);
+
+        $command = [
+            'action' => 'apply', 'path' => $report, '--org' => 'home', '--site' => 'home', '--approval' => $plan->digest(),
+        ];
+        $drifted = ImportPlan::restore(str_replace($normalized, $fullBody, $bytes));
+        file_put_contents($report, $drifted->report());
+        expect($kernel->call('kitsune:import-drafts', array_replace($command, ['--approval' => $drifted->digest()])))->toBe(1)
+            ->and(Entry::count())->toBe(0)
+            ->and(ImportSource::count())->toBe(0);
+
+        file_put_contents($report, $bytes);
+        expect($kernel->call('kitsune:import-drafts', $command))->toBe(0);
+        $entry = Entry::query()->sole();
+        expect($entry->status)->toBe('draft')->and($entry->published_at)->toBeNull()
+            ->and($entry->values['source_body'])->toContain('<strong>with emphasis</strong>')
+            ->and($kernel->call('kitsune:import-drafts', $command))->toBe(0)
+            ->and(Entry::query()->sole()->id)->toBe($entry->id);
+
+        $image = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXWQAAAAASUVORK5CYII=', true);
+        file_put_contents($temporary.'/photo.png', $image);
+        $checksum = hash('sha256', $image);
+        $manifest = $temporary.'/media.json';
+        file_put_contents($manifest, json_encode([[
+            'source_type' => 'attachment', 'source_id' => '40', 'path' => 'photo.png', 'original_name' => 'photo.png',
+            'size' => strlen($image), 'sha256' => $checksum, 'entry_type_id' => $mediaType->id,
+        ]], JSON_THROW_ON_ERROR));
+        file_put_contents($acf, json_encode(['blocked' => false, 'groups' => [[
+            'post_types' => ['post'],
+            'fields' => [['name' => 'illustration', 'source_key' => 'field_cover', 'required' => false, 'proposed_kind' => 'media-reference']],
+        ]]], JSON_THROW_ON_ERROR));
+
+        $postMeta = <<<'XML'
+            <wp:postmeta><wp:meta_key>illustration</wp:meta_key><wp:meta_value>40</wp:meta_value></wp:postmeta>
+            <wp:postmeta><wp:meta_key>_illustration</wp:meta_key><wp:meta_value>field_cover</wp:meta_value></wp:postmeta>
+            XML;
+        $attachment = <<<'XML'
+            <item><title>Photo</title><wp:post_id>40</wp:post_id><wp:post_type>attachment</wp:post_type>
+              <wp:status>inherit</wp:status><wp:post_parent>17</wp:post_parent><wp:post_name>photo</wp:post_name>
+              <wp:post_date_gmt>2025-01-01 12:00:00</wp:post_date_gmt><content:encoded></content:encoded>
+              <wp:postmeta><wp:meta_key>_wp_attached_file</wp:meta_key><wp:meta_value>photo.png</wp:meta_value></wp:postmeta>
+            </item>
+            XML;
+        $disk = Storage::fake(MediaDisks::PRIVATE);
+        [$withMediaStatus, $withMediaBytes] = $preview('<p>Updated copy and a separately approved image.</p>', override: [
+            '--media-manifest' => $manifest, '--media-root' => $temporary,
+        ], postMeta: $postMeta, attachment: $attachment);
+        $withMedia = ImportPlan::restore($withMediaBytes);
+        expect($withMedia->findings)->toBe([])
+            ->and($withMediaStatus)->toBe(0)->and($withMedia->records[0]['links']['illustration'])->toBe([
+                ['source_type' => 'attachment', 'source_id' => '40'],
+            ])->and($disk->allFiles())->toBe([]);
+        file_put_contents($report, $withMediaBytes);
+        $applyMedia = array_replace($command, ['--approval' => $withMedia->digest()]);
+        expect($kernel->call('kitsune:import-drafts', array_replace($applyMedia, [
+            'action' => 'stage-media', '--media-root' => $temporary,
+        ])))->toBe(0)->and($kernel->call('kitsune:import-drafts', $applyMedia))->toBe(0);
+        $related = Entry::where('entry_type_id', $mediaType->id)->sole();
+        $file = MediaDelivery::fileFor($related);
+        expect($file?->visibility)->toBe('private')
+            ->and($file?->checksum)->toBe($checksum)
+            ->and($related->site_id)->toBe($this->home->id)
+            ->and($entry->fresh()->relationState())->toBe([$relation->id => [$related->id]])
+            ->and($entry->fresh()->values['source_body'])->toContain('Updated copy');
+
+        file_put_contents($acf, '{"blocked":false,"groups":[]}');
+        $url = 'https://fixture.example.test/uploads/photo.png';
+        $inlineBody = '<p>Before.</p><!-- wp:image --><figure><img src="'.$url.'" alt="First"><figcaption>Caption</figcaption></figure>'
+            .'<!-- /wp:image --><p>Between.</p><img src="'.$url.'" alt="Second">';
+        $descriptor = ImportMediaAsset::fromDescriptor(json_decode(file_get_contents($manifest), flags: JSON_THROW_ON_ERROR)[0]);
+        $reference = ['url' => $url, 'attachment_id' => '40', 'descriptor_sha256' => $descriptor->descriptorHash()];
+        $inventory = $temporary.'/inline.json';
+        $reviewed = [
+            'source_type' => 'post', 'source_id' => '17', 'body_sha256' => hash('sha256', $inlineBody),
+            'relation' => 'illustration', 'images' => [$reference, $reference],
+        ];
+        $inlineOptions = ['--media-manifest' => $manifest, '--media-root' => $temporary, '--wordpress-inline-media' => $inventory];
+        file_put_contents($inventory, json_encode([array_replace($reviewed, ['images' => [$reference]])], JSON_THROW_ON_ERROR));
+        [$heldStatus, $heldBytes] = $preview($inlineBody, override: $inlineOptions, attachment: $attachment);
+        expect($heldStatus)->toBe(1)
+            ->and(array_column(ImportPlan::restore($heldBytes)->findings, 'code'))
+            ->toContain('wordpress-finding-inline-image-inventory-mismatch');
+        file_put_contents($inventory, json_encode([$reviewed], JSON_THROW_ON_ERROR));
+        [$inlineStatus, $inlineReport] = $preview($inlineBody, override: $inlineOptions, attachment: $attachment);
+        $inlinePlan = ImportPlan::restore($inlineReport);
+        expect($inlinePlan->findings)->toBe([])
+            ->and($inlineStatus)->toBe(0)
+            ->and($inlinePlan->records[0]['inline_media'])->toBe([
+                ['field' => 'source_body', 'relation' => 'illustration', 'positions' => [0, 0]],
+            ])->and($inlinePlan->records[0]['values']['source_body'])
+            ->toContain('data-kitsune-media="1"', 'data-kitsune-media="2"', '<p>Caption</p>')
+            ->not->toContain($url);
+        file_put_contents($report, $inlineReport);
+        $applyInline = array_replace($command, ['--approval' => $inlinePlan->digest()]);
+        expect($kernel->call('kitsune:import-drafts', array_replace($applyInline, [
+            'action' => 'stage-media', '--media-root' => $temporary,
+        ])))->toBe(0)->and($kernel->call('kitsune:import-drafts', $applyInline))->toBe(0);
+        $updated = $entry->fresh();
+        expect($updated->relationState())->toBe([$relation->id => [$related->id]])
+            ->and($updated->status)->toBe('draft')
+            ->and(substr_count($updated->values['source_body'], 'data-kitsune-media="'.$related->id.'"'))->toBe(2)
+            ->and($updated->values['source_body'])->toContain('>Caption</p>')
+            ->and($updated->values['source_body'])->not->toContain($url)
+            ->and($kernel->call('kitsune:import-drafts', $applyInline))->toBe(0)
+            ->and(Entry::where('entry_type_id', $mediaType->id)->count())->toBe(1);
+
+    } finally {
+        (new Filesystem)->deleteDirectory($temporary);
     }
 });

@@ -34,10 +34,14 @@ final readonly class WordPressDraftInput
     /**
      * @param  array<string, int>  $destinationTypes
      * @param  list<ImportMediaAsset>  $media
+     * @param  list<Finding>  $bodyNotices
+     * @param  array<string, string>  $bodyFields
+     * @param  array<array-key, array{relation: string, attachments: list<string>, positions: list<int>}>  $placements
      */
     public function preview(
         string $mode, string $sourceKey, string $projection, array $destinationTypes, bool $complete,
         array $media, ?string $mediaRoot, ?string $snapshot = null, ?string $confirmedBlog = null,
+        array $bodyNotices = [], bool $metadataOnly = true, array $bodyFields = [], array $placements = [],
     ): ImportPlan {
         if (! in_array($mode, ['direct', 'wxr'], true)) {
             throw new InvalidArgumentException('Use a direct or WXR WordPress projection.');
@@ -60,6 +64,7 @@ final readonly class WordPressDraftInput
         $drafts = [];
         $positions = [];
         $unavailableLinks = [];
+        $hierarchyNotices = [];
         foreach (self::items($report->records ?? null) as $row) {
             if (! $row instanceof stdClass || ! ($row->source ?? null) instanceof stdClass
                 || ! self::knownKeys($row, ['source', 'parent_source_id', 'slug', 'title', 'source_status',
@@ -73,6 +78,11 @@ final readonly class WordPressDraftInput
                 throw new InvalidArgumentException('The WordPress projection repeats a source post ID.');
             }
             $positions[$id] = count($drafts) + 1;
+            if (! in_array($row->parent_source_id ?? null, [null, '0', 0], true)) {
+                $hierarchyNotices[] = [
+                    'position' => $positions[$id], 'code' => 'wordpress-parent-link-not-imported', 'source_id' => $id,
+                ];
+            }
 
             $values = self::properties($row->values ?? null);
             $links = [];
@@ -90,6 +100,19 @@ final readonly class WordPressDraftInput
                 }
                 $links[$field] = [(object) ['source_type' => 'attachment', 'source_id' => $attachment]];
             }
+            $bodyField = $bodyFields[$row->source->type] ?? null;
+            $placement = $placements[$id] ?? null;
+            if ($placement !== null && $bodyField !== null) {
+                foreach ($placement['attachments'] as $attachment) {
+                    if (! isset($attachments[$attachment])) {
+                        $unavailableLinks[$id] = true;
+                    }
+                }
+                $links[$placement['relation']] = array_map(
+                    static fn (string $attachment): stdClass => (object) ['source_type' => 'attachment', 'source_id' => $attachment],
+                    $placement['attachments'],
+                );
+            }
             $drafts[] = [
                 'source_type' => $row->source->type,
                 'source_id' => $id,
@@ -98,6 +121,10 @@ final readonly class WordPressDraftInput
                 'slug' => $row->slug ?? null,
                 'values' => (object) $values,
                 'links' => (object) $links,
+                ...($bodyField === null || ! isset($values[$bodyField]) ? [] : ['reviewed_rich_text' => [$bodyField]]),
+                ...($placement === null || $bodyField === null ? [] : ['inline_media' => [(object) [
+                    'field' => $bodyField, 'relation' => $placement['relation'], 'positions' => $placement['positions'],
+                ]]]),
             ];
         }
 
@@ -111,7 +138,7 @@ final readonly class WordPressDraftInput
         if ($report->blocked && $blockers === []) {
             $blockers[] = ['position' => 0, 'code' => 'wordpress-source-blocked'];
         }
-        $notices = ['wordpress-body-conversion-not-performed' => ['position' => 0, 'code' => 'wordpress-body-conversion-not-performed']];
+        $notices = $metadataOnly ? ['wordpress-body-conversion-not-performed' => ['position' => 0, 'code' => 'wordpress-body-conversion-not-performed']] : [];
         $limits = self::items($report->limits ?? []);
         array_push($limits, ...($mode === 'wxr' ? self::WXR_LIMITS : []));
         foreach ($limits as $code) {
@@ -125,7 +152,7 @@ final readonly class WordPressDraftInput
         return $this->journal->preview(
             $sourceKey, 'wordpress:'.$mode.':v1', $snapshot ?? hash('sha256', $projection), $drafts, $complete,
             $media, $mediaRoot,
-            ['blockers' => $blockers, 'notices' => array_values($notices)], $confirmedBlog,
+            ['blockers' => $blockers, 'notices' => [...array_values($notices), ...$bodyNotices, ...$hierarchyNotices]], $confirmedBlog,
         );
     }
 
@@ -139,7 +166,8 @@ final readonly class WordPressDraftInput
         foreach (self::items($value) as $finding) {
             if (! $finding instanceof stdClass || ! is_string($finding->code ?? null)
                 || ! self::knownKeys($finding, ['code', 'source_id', 'field'])
-                || (isset($finding->source_id) && ! self::validId($finding->source_id))) {
+                || (isset($finding->source_id) && ! self::validId($finding->source_id))
+                || (property_exists($finding, 'field') && ! is_string($finding->field))) {
                 throw new InvalidArgumentException('The WordPress projection contains an invalid finding.');
             }
             $id = $finding->source_id ?? null;
@@ -147,6 +175,7 @@ final readonly class WordPressDraftInput
                 'position' => $id === null ? 0 : ($positions[$id] ?? 0),
                 'code' => 'wordpress-finding-'.$finding->code,
                 ...($id === null ? [] : ['source_id' => $id]),
+                ...(isset($finding->field) ? ['field' => $finding->field] : []),
             ];
         }
 
