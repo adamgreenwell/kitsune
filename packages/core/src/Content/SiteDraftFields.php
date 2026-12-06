@@ -22,12 +22,13 @@ use Kitsune\Core\Models\EntryType;
 /**
  * Describe and validate the inline fields of a draft inside an established Site.
  *
- * @internal Candidate for the v1.2 extension audit.
+ * Reviews draft field definitions and validates inline values in a Site.
  *
  * @phpstan-type FieldDescription array{type: string, cardinality: int, required: bool, inline: bool}
  */
 final readonly class SiteDraftFields
 {
+    /** @internal Resolved by the application container. */
     public function __construct(private SiteDraftAccess $access) {}
 
     /**

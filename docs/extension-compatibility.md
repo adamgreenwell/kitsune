@@ -57,7 +57,7 @@ An inventory is a JSON object with a stable `release` such as `1.2.0` and an
 | `kind` | `class`, `interface`, `trait`, `enum`, `enum_case`, `method`, `protected_method`, `property`, or `behavior`. |
 | `status` | `stable` or `deprecated`. A deprecated export also has `since`, `replacement`, and `migration_guide`. |
 | `probe` | The name of a PHP script in the relevant probe directory, without `.php`. |
-| `probe_sha256` | The SHA-256 of the complete probe script. Keep its consumer source and fixture input in that script. |
+| `probe_sha256` | The SHA-256 of the complete probe script. Include its consumer source and fixture input in the script or pin the bytes of the separately installed consumer there. |
 
 A `property` entry uses a name such as `Kitsune\Example\View::$title`
 and describes a publicly readable instance property. The retained consumer
@@ -70,12 +70,157 @@ process for runtime inspection and for each distinct probe.
 
 A same-major candidate retains every published export and includes the same
 probe bytes in its own probe directory. The checker verifies both copies.
-It checks the candidate’s PHP declarations, runs retained consumers from the
-published probe directory, and runs probes for new exports from the candidate
+It checks that the candidate exposes each selected PHP declaration, runs retained
+consumers from the published probe directory, and runs probes for new exports from the candidate
 directory. At the freeze, qualify the first inventory against its own probes. For a
 new major, use the prior published inventory for comparison, qualify the new
 inventory, and document the removed capabilities in the upgrade guide.
 
-The candidate checker and synthetic regression fixtures prepare this workflow. The
-v1.2 freeze still needs to select the inventory, retain the real consumers, and make
-the check a release admission step. [Versioning and upgrades](versioning-and-upgrades.md)
+The candidate checker, rehearsal probes, and regression fixtures prepare this
+workflow. The v1.2 freeze selects the supported inventory, publishes its retained
+consumers, and makes the check a release admission step. [Versioning and upgrades](versioning-and-upgrades.md)
+
+## Run the combined rehearsal
+
+Use a disposable installation of the candidate packages and add the
+[Composer module fixture](#rehearse-an-installed-module-lifecycle).
+From a trusted Kitsune development checkout, run the retained pre-freeze checks together.
+
+```sh
+php bin/rehearse-extension-compatibility.php /path/to/candidate/vendor/autoload.php
+```
+
+The command uses the proposed inventory at
+`tools/extension-compatibility/candidate-v1.2.json`. Its entries pin the
+reviewed consumer bytes, so a changed probe fails the rehearsal until its
+digest is deliberately updated during review. The `stable` status describes
+the proposed v1.2 contract. The promise starts with the stable release that
+publishes the selected inventory and probes.
+
+The proposal lists 62 exports across seven probes. It covers scoped model
+validation, module boot and lifecycle, Blueprint registration and additive
+upgrades, scoped draft authoring, batched Site address changes, and both Blade
+theme contracts. For PHP consumers, use the classes and members listed in the
+inventory. Resolve Blueprint registration and the draft services through the
+application container. Theme templates receive their view from the runtime.
+
+The report includes the declaration and behavior counts with `mode` set to
+`pre-freeze`. After the freeze, same-major release admission uses the
+verified published baseline described above.
+
+## Rehearse the candidate Blade contract
+
+The independent contract 1 probe installs its own trusted theme in a disposable
+Laravel host. It uses SQLite in memory and exercises the candidate's real
+renderer through public HTTP requests. It checks three Sites across two Orgs,
+including an Arabic path-prefixed Site, with repeated requests in one process.
+The fixture exercises scalar and list fields, escaped text, rich text, menu and
+relation order, canonical paths, and the private, no-store response policy.
+Only published related entries appear in the rendered links.
+
+Run the same probe against any trusted candidate autoloader.
+
+```sh
+php tools/extension-compatibility/probes/blade-contract-one.php /path/to/candidate/vendor/autoload.php
+```
+
+The probe prints `compatible` on success and can be run by the checker with a
+candidate behavior inventory. The v1.2 freeze still selects the published probe
+and supported behavior identifiers.
+
+## Rehearse unversioned Blade templates
+
+The independent unversioned probe compiles the host's templates, then renders its
+home, dedicated entry, and fallback entry views over public HTTP routes. It checks
+the documented Blade variables, canonical links, menu children, authored relation
+order, and the exclusion of unpublished entries. It alternates between two Orgs
+and a sibling Site that has already selected contract 1.
+
+```sh
+php tools/extension-compatibility/probes/blade-unversioned.php /path/to/candidate/vendor/autoload.php
+```
+
+## Rehearse scoped draft authoring
+
+The independent draft probe registers a learning blueprint through a Laravel
+service provider and applies it alongside the CMS and DAM blueprints using the
+Kitsune console command. Its disposable host uses SQLite in memory and grants
+a staff user authoring permissions for the learning blueprint. It checks field
+inspection and validation with named arguments, draft creation and partial edits,
+validation errors, default and selected snapshots, ordered relations, stale
+fingerprint and revision refusals, and the
+same draft slug in a sibling Site. A DAM contributor stores a Site asset and the
+lesson author links it using the asset viewer role. The relation must survive a
+partial lesson edit and blueprint reapplication.
+
+```sh
+php tools/extension-compatibility/probes/site-drafts.php /path/to/candidate/vendor/autoload.php
+```
+
+The v1.2 freeze selects which authoring behaviors the release inventory covers.
+
+## Rehearse additive blueprint upgrades
+
+The upgrade probe registers each version through a service provider in a fresh
+PHP process. It uses the documented apply command with one disposable SQLite
+database. The second version adds a field to the existing type. Applying that
+version again or attempting to change a previously declared field leaves the
+database byte-for-byte unchanged.
+
+```sh
+php tools/extension-compatibility/probes/blueprint-upgrade.php /path/to/candidate/vendor/autoload.php
+```
+
+## Rehearse an installed module lifecycle
+
+Use a disposable copy of the candidate installation and install the retained
+`studio/lesson-outline` fixture with Composer. The retained probe verifies the
+installed package version, manifest, provider, and migration bytes. Keep the
+candidate's existing package versions and references when adding the fixture.
+
+```sh
+kitsune_checkout=/path/to/trusted/kitsune-checkout
+candidate=/path/to/disposable-candidate
+cd "$candidate"
+composer config repositories.lesson-outline --json \
+  "{\"type\":\"path\",\"url\":\"$kitsune_checkout/tools/extension-compatibility/fixtures/lesson-outline\",\"options\":{\"symlink\":false}}"
+COMPOSER_DISABLE_NETWORK=1 composer require studio/lesson-outline:1.0.0 \
+  --minimal-changes --no-scripts --no-interaction
+php "$kitsune_checkout/tools/extension-compatibility/probes/module-lifecycle.php" \
+  "$candidate/vendor/autoload.php"
+```
+
+The probe runs each lifecycle command in a fresh PHP process with a disposable
+SQLite database. It checks migration and install ordering, provider registration
+and boot after enablement, retained data after disablement, and an uninstall hook
+that refuses to remove data. After explicit removal of that synthetic data, it
+checks that uninstall removes the fixture schema.
+The fixture uses installation-wide test markers. The plugin SDK supplies separate
+examples of Site and Org scope. [Plugin integration guide](plugin-integrations.md)
+
+## Rehearse a batch of Site address changes
+
+The independent address probe prepares two Site moves and one new Site in a
+disposable SQLite host. An observer cancels the first attempt after an earlier
+write. The probe checks rollback, confirms that caller-owned transactions and
+mixed Orgs or connections are refused, then retries the same prepared models.
+It checks saved copies, after-commit callbacks, and public resolution of the new
+addresses, including a path-prefixed Site. [ADR-021](decision-log.md#adr-021--sites-a-third-structural-level-and-filaments-tenant-is-the-site)
+
+```sh
+php tools/extension-compatibility/probes/site-address-batch.php /path/to/candidate/vendor/autoload.php
+```
+
+## Rehearse scoped models and validation
+
+The independent model probe uses all four scope declarations on host-owned
+records in a disposable SQLite installation. It creates a lesson with the same
+slug in two Sites of one Org and a Site of another Org. It checks the visibility
+of Site-owned lessons, an Org-owned library, collaborators with memberships in
+one or both Orgs, and the global list of formats. The probe also checks a
+normalized duplicate, an edit that keeps its own slug, and a lesson selection
+that becomes invalid after switching Sites.
+
+```sh
+php tools/extension-compatibility/probes/model-scope.php /path/to/candidate/vendor/autoload.php
+```

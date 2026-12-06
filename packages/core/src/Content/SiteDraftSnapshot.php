@@ -22,9 +22,10 @@ use Kitsune\Core\Models\FieldStorage;
 use Kitsune\Core\Models\Site;
 use Kitsune\Core\Relations\EntryRelationResolver;
 
-/** @internal Candidate for comparing the live draft and its ordered links with an approved plan. */
+/** Reads the current draft revision and its ordered links in one Site. */
 final readonly class SiteDraftSnapshot
 {
+    /** @internal Resolved by the application container. */
     public function __construct(private SiteDraftAccess $access, private EntryRelationResolver $relations) {}
 
     /**
