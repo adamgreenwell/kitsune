@@ -44,6 +44,7 @@ use Kitsune\Core\Models\SiteEntryRedirect;
 use Kitsune\Core\Tenancy\Context;
 use Kitsune\Core\Themes\PublicThemePage;
 use Kitsune\Core\Themes\ThemeRegistry;
+use Pdo\Mysql;
 use Symfony\Component\Console\Output\BufferedOutput;
 
 beforeEach(function (): void {
@@ -1272,6 +1273,13 @@ it('previews offline WordPress taxonomy from a read-only source snapshot', funct
             'ID' => 20, 'post_type' => 'post', 'post_status' => 'publish', 'post_parent' => 0,
             'post_name' => 'article', 'post_title' => 'Article', 'post_date_gmt' => '2025-01-01 12:00:00', 'post_content' => 'Original',
         ]);
+        $source->table($prefix.'postmeta')->insert([
+            ['meta_id' => 13, 'post_id' => 20, 'meta_key' => '_plugin_cache', 'meta_value' => 'First value'],
+            ['meta_id' => 14, 'post_id' => 20, 'meta_key' => '_plugin_cache', 'meta_value' => 'Second value'],
+            ['meta_id' => 15, 'post_id' => 20, 'meta_key' => 'subtitle', 'meta_value' => 'Résumé'],
+            ['meta_id' => 16, 'post_id' => 20, 'meta_key' => '_subtitle', 'meta_value' => 'field_subtitle'],
+            ['meta_id' => 17, 'post_id' => 99, 'meta_key' => 'subtitle', 'meta_value' => 'Missing post'],
+        ]);
         $source->table($prefix.'terms')->insert([
             ['term_id' => 20, 'name' => 'Club', 'slug' => 'club'],
             ['term_id' => 21, 'name' => 'News', 'slug' => 'news'],
@@ -1350,10 +1358,21 @@ it('previews offline WordPress taxonomy from a read-only source snapshot', funct
                 return parent::query($query, $fetchMode, ...$fetchModeArgs);
             }
         };
-        $locked = app(WordPressDatabaseExport::class)->read($checkpoint, $prefix, $blog, taxonomies: true);
+        $reader = app(WordPressDatabaseExport::class);
+        $locked = $reader->read($checkpoint, $prefix, $blog, taxonomies: true);
+        $projected = $reader->read($checkpoint, $prefix, $blog, taxonomies: true, metadataKeys: [
+            'post' => ['subtitle' => true, '_subtitle' => true],
+        ]);
         expect($checkpoint->lockError)->toBe(1205)
             ->and($checkpoint->inTransaction())->toBeFalse()
-            ->and($locked['rows'][0]['memberships'])->toHaveCount(2);
+            ->and($checkpoint->getAttribute(Mysql::ATTR_USE_BUFFERED_QUERY))->toBeTrue()
+            ->and($locked['rows'][0]['memberships'])->toHaveCount(2)
+            ->and($locked['rows'][0]['meta']['_plugin_cache'])->toBe(['First value', 'Second value'])
+            ->and($projected['rows'][0]['meta'])->toBe(['subtitle' => ['Résumé'], '_subtitle' => ['field_subtitle']])
+            ->and($projected['sha256'])->toBe($locked['sha256'])
+            ->and($locked['sha256'])->toBe(hash('sha256', json_encode(
+                [$prefix, $blog, $locked['rows'], $locked['terms']], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE,
+            )));
         $writer->exec("ALTER TABLE `{$prefix}terms` ENGINE=MyISAM");
         $writer->exec("ALTER TABLE `{$prefix}terms` ENGINE=InnoDB");
 
