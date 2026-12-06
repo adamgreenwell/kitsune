@@ -2,9 +2,9 @@
 
 The normal Filament asset publisher writes this replacement at
 `js/filament/forms/components/file-upload.js` with a digest suffix on the asset
-URL. Filament 5.12.3 and 5.12.4 ship identical stock component bytes. The
-replacement applies only to those stock bytes from the installed Forms
-package. Node and npm are used to rebuild the checked-in asset.
+URL. Filament 5.12.3 and 5.12.4 share one replacement; 5.12.5 has a separate
+build. The replacement applies only when the installed Forms package's stock
+digest matches a qualified version. Node and npm rebuild the checked-in assets.
 
 1. Check out [FilePond 4.32.12](https://github.com/pqina/filepond/tree/315f6f67f6efd72ce67ee8ab2bc937deea71a265).
    Apply `filepond-build-lock.patch`, then apply `filepond-listeners.patch`

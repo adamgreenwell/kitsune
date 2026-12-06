@@ -1,7 +1,8 @@
 # Filament Rich Editor
 
-Kitsune replaces the stock Rich Editor from Filament 5.12.3 and 5.12.4
-when the installed component path and stock digest match. The Filament asset
+Kitsune replaces qualified stock Rich Editor components from Filament 5.12.3
+through 5.12.5 when the installed path and stock digest match. Versions 5.12.3
+and 5.12.4 share one replacement; 5.12.5 has a separate build. The Filament asset
 publisher uses the existing path and adds the new SHA-256 prefix to its URL.
 
 1. Start with [Filament v5.12.3](https://github.com/filamentphp/filament/tree/v5.12.3)

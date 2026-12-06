@@ -6,8 +6,9 @@ position observer and window listeners when a dropdown closes or Alpine
 destroys the element. It removes the Escape listener with the same capture
 option used to register it.
 
-Filament 5.12.3 and 5.12.4 have identical stock Support script bytes. Kitsune
-matches that installed script before substituting the packaged asset. The
+Filament 5.12.3 and 5.12.4 have identical stock Support script bytes and share
+one replacement; 5.12.5 has a separate build. Kitsune matches the installed
+script's digest before substituting the packaged asset. The
 normal Filament publisher writes it at `js/filament/support/support.js` with
 a digest suffix on the script URL.
 

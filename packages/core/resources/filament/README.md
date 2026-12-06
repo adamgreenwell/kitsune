@@ -1,7 +1,8 @@
 # Filament Markdown editor
 
-The generated component replaces the matching stock Markdown asset from
-Filament. Versions 5.12.3 and 5.12.4 have the same stock asset bytes. The normal
+The generated component replaces matching stock Markdown assets from Filament
+5.12.3 through 5.12.5. Versions 5.12.3 and 5.12.4 share one replacement;
+5.12.5 has a separate build. The normal
 Filament publisher copies the replacement into the same public path. The URL
 includes the new file's SHA-256 prefix, so publishing it also changes the
 browser cache key. Host-provided assets and upstream builds with different
