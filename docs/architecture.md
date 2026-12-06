@@ -12,7 +12,7 @@
 |---|---|---|
 | **PHP** | **`^8.4`** minimum; CI tests **8.4 and 8.5**; the alpha targets **8.5** on Ubuntu 26.04 | 8.4 security-supported to **Dec 2028**; 8.5 to **Dec 2029**. 8.3 is *already* security-only (active support ended Dec 2025), so it's a poor floor for a greenfield project. Revisit the floor at v1.0 |
 | **Laravel** | 13.x | Bugfixes to Q3 2027, security to 2028-03-17 |
-| **Filament** | **`^5.12`** | Verified upstream recovery for editable-table requests ([ADR-008](decision-log.md#adr-008--build-on-full-filament-v5-panels)) |
+| **Filament** | **5.12.3 through 5.12.5** | Bound to the reviewed editor, upload and Support assets ([ADR-008](decision-log.md#adr-008--build-on-full-filament-v5-panels)) |
 | **Database** | PostgreSQL primary; MySQL 8.0+ / MariaDB 10.6+; **SQLite for small single-site installs** | Postgres/MySQL use STORED generated columns. **SQLite cannot `ALTER TABLE ADD COLUMN` a STORED generated column, but can add a VIRTUAL one, and VIRTUAL columns can be indexed** (as expression indexes) — so index-on-demand works there too, via the driver abstraction. Serves pillar three: no database server required |
 | **License** | plain MPL-2.0 (never Exhibit B) | |
 
@@ -589,7 +589,7 @@ Honest list. None of these blocks starting; all of them should be settled before
 
 | Item | Risk | Why |
 |---|---|---|
-| Storage benchmark at 10k / 100k / 1M entries | High | Find the ceiling now, not in year two |
+| Storage benchmark at 10k / 100k / 1M entries | **Measured** | The [report](schema-scale-benchmark.md) and [portable runner](schema-scale-reproduction.md) cover the tested database and application profiles. InnoDB deep-page reads and realistic production concurrency remain open. |
 | Blueprint rollback semantics | **Settled** | ADR-039: removal is refused while any entry or revision holds data. There is no rollback — `is_locked` never clears, so the reachable states are applied, and gone with the data destroyed. Built: `kitsune:blueprint reverse`. |
 | Revision storage growth | Medium | Full-JSON snapshots per revision get expensive; consider diffs |
 | Relation targets under translation | Medium | ADR-017 selects group targets with explicit row pins for translated relations. Existing `entry_relations.target_entry_id` values stay pinned. Implement group storage and resolver coverage before exposing them in the public schema. |

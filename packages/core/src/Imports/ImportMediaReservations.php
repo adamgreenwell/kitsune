@@ -51,11 +51,11 @@ final readonly class ImportMediaReservations
         return $reservations;
     }
 
-    public function finalize(int $executionId, ImportPlan $plan): void
+    public function finalize(int $executionId, ImportPlan $plan, ImportSchema $schema): void
     {
         foreach ($plan->media as $asset) {
-            $this->prepareManaged($executionId, $plan, $asset);
-            TransactionRecovery::run(DB::connection(), function () use ($executionId, $plan, $asset): void {
+            $this->prepareManaged($executionId, $plan, $asset, $schema);
+            TransactionRecovery::run(DB::connection(), function () use ($executionId, $plan, $asset, $schema): void {
                 $execution = $this->lockExecution($executionId, $plan, ['completed']);
                 if ($execution->state === 'completed') {
                     return;
@@ -75,7 +75,7 @@ final readonly class ImportMediaReservations
 
                 $hash = $reservation->managed_sha256 ?? throw new DomainException('The prepared media checksum is unavailable.');
                 $this->verifyManagedVersion($reservation);
-                MediaLibrary::adoptReservedPrivate($asset->originalName, $this->availableMediaType($plan, $asset),
+                MediaLibrary::adoptReservedPrivate($asset->originalName, $this->availableMediaType($plan, $asset, $schema),
                     $reservation->managed_path, $hash, function (Entry $entry) use ($execution, $reservation, $asset): void {
                         $this->recordMapping($execution, $reservation, $entry, $asset);
                     });
@@ -83,7 +83,7 @@ final readonly class ImportMediaReservations
         }
     }
 
-    private function prepareManaged(int $executionId, ImportPlan $plan, ImportMediaAsset $asset): void
+    private function prepareManaged(int $executionId, ImportPlan $plan, ImportMediaAsset $asset, ImportSchema $schema): void
     {
         $reservation = TransactionRecovery::run(DB::connection(), function () use ($executionId, $plan, $asset): ?ImportMediaReservation {
             if ($this->lockExecution($executionId, $plan, ['completed'])->state === 'completed') {
@@ -106,9 +106,9 @@ final readonly class ImportMediaReservations
         $temporary = MediaBytes::toTemporary($reservation->disk, $path, $reservation->content_sha256);
         try {
             $this->verifyStagedVersion($reservation, $path);
-            MediaLibrary::prepareReservedPrivate($temporary, $asset->originalName, $this->availableMediaType($plan, $asset),
-                function (string $prepared, string $hash) use ($executionId, $plan, $asset): void {
-                    $this->installPrepared($plan, $executionId, $asset, $prepared, $hash);
+            MediaLibrary::prepareReservedPrivate($temporary, $asset->originalName, $this->availableMediaType($plan, $asset, $schema),
+                function (string $prepared, string $hash) use ($executionId, $plan, $asset, $schema): void {
+                    $this->installPrepared($plan, $executionId, $asset, $prepared, $hash, $schema);
                 });
         } finally {
             @unlink($temporary);
@@ -125,7 +125,7 @@ final readonly class ImportMediaReservations
         return $reservation;
     }
 
-    private function availableMediaType(ImportPlan $plan, ImportMediaAsset $asset): EntryType
+    private function availableMediaType(ImportPlan $plan, ImportMediaAsset $asset, ImportSchema $schema): EntryType
     {
         $type = EntryType::query()->where(fn ($query) => $query->whereNull('org_id')->orWhere('org_id', $plan->orgId))
             ->where('is_media', true)->find($asset->entryTypeId);
@@ -133,7 +133,7 @@ final readonly class ImportMediaReservations
             throw new DomainException('The approved media type is unavailable for this Site.');
         }
 
-        return $type;
+        return $schema->currentType($type);
     }
 
     private function preparedObjectExists(ImportMediaReservation $reservation): bool
@@ -159,7 +159,7 @@ final readonly class ImportMediaReservations
         }
     }
 
-    private function installPrepared(ImportPlan $plan, int $executionId, ImportMediaAsset $asset, string $prepared, string $hash): void
+    private function installPrepared(ImportPlan $plan, int $executionId, ImportMediaAsset $asset, string $prepared, string $hash, ImportSchema $schema): void
     {
         $commitChecksum = TransactionRecovery::run(DB::connection(), function () use ($plan, $executionId, $asset, $hash): bool {
             if ($this->lockExecution($executionId, $plan, ['completed'])->state === 'completed') {
@@ -190,7 +190,7 @@ final readonly class ImportMediaReservations
             return;
         }
 
-        TransactionRecovery::run(DB::connection(), function () use ($plan, $executionId, $asset, $prepared, $hash): void {
+        TransactionRecovery::run(DB::connection(), function () use ($plan, $executionId, $asset, $prepared, $hash, $schema): void {
             if ($this->lockExecution($executionId, $plan, ['completed'])->state === 'completed') {
                 return;
             }
@@ -203,6 +203,7 @@ final readonly class ImportMediaReservations
                 throw new DomainException('Another attempt prepared the managed media. Retry the approved report.');
             }
 
+            $this->availableMediaType($plan, $asset, $schema);
             $version = MediaBytes::createVerified($reservation->disk, $reservation->managed_path, $prepared, $hash);
             if ($version !== null) {
                 $reservation->managed_object_version = $version;

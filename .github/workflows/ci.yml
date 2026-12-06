@@ -4,12 +4,18 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Full commit SHA to qualify
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 # Whole-job timing for the latest 25 green PR workflows, from Nov 25–26, 2026 (#113).
@@ -39,6 +45,7 @@ jobs:
           REPO: ${{ github.repository }}
           NUMBER: ${{ github.event.pull_request.number }}
           EVENT: ${{ github.event_name }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
         run: bash .github/scripts/ci-scope.sh
 
   lint:

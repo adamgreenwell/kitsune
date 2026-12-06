@@ -5,8 +5,9 @@ empty database and keeps the same configuration and data across container replac
 
 ## Verify and build the image
 
-Obtain the exact application archive, manifest and detached signature through the
-[release verification workflow](../../../docs/release-artifacts.md). Obtain the trusted public key and
+Use the generated `install_run` command described in the
+[release verification workflow](../../../docs/release-artifacts.md#generate-a-concrete-distribution-record)
+to download the application archive, manifest and detached signature together. Obtain the trusted public key and
 fingerprint through the release's independent trust channel. Build with the reviewed profile from the
 matching release source.
 

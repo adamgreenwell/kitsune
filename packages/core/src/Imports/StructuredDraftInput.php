@@ -156,9 +156,38 @@ final readonly class StructuredDraftInput
 
     private static function wellFormedCsvRecord(string $record): bool
     {
-        // fgetcsv accepts unclosed quotes and bytes after a closing quote. Treat those rows as incomplete input.
-        $cell = '(?:"(?:[^"]++|"")*+"|[^,"\r\n]*+)';
+        // fgetcsv accepts unclosed quotes and bytes after a closing quote.
+        // Check the record boundaries independently of PHP's regex limits.
+        $end = strlen($record);
+        if (str_ends_with($record, "\n")) {
+            $end -= str_ends_with($record, "\r\n") ? 2 : 1;
+        }
 
-        return preg_match('~\A'.$cell.'(?:,'.$cell.')*+(?:\r?\n)?\z~D', $record) === 1;
+        $offset = 0;
+        while ($offset < $end) {
+            if ($record[$offset] === '"') {
+                $quote = strpos($record, '"', $offset + 1);
+                while ($quote !== false && $quote + 1 < $end && $record[$quote + 1] === '"') {
+                    $quote = strpos($record, '"', $quote + 2);
+                }
+                if ($quote === false || $quote >= $end) {
+                    return false;
+                }
+
+                $offset = $quote + 1;
+            } else {
+                $offset += strcspn($record, ",\"\r\n", $offset, $end - $offset);
+            }
+
+            if ($offset === $end) {
+                return true;
+            }
+            if ($record[$offset] !== ',') {
+                return false;
+            }
+            $offset++;
+        }
+
+        return true;
     }
 }
