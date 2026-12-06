@@ -33,10 +33,19 @@ try {
     }
 
     $autoload = requireLifecycleProbeAutoload($argv[1] ?? '');
-    assertLifecycleProbePackage();
+    if (($argv[2] ?? null) === '--verify-package') {
+        assertLifecycleProbePackage();
+        exit(0);
+    }
+
     $root = (realpath(sys_get_temp_dir()) ?: sys_get_temp_dir()).'/kitsune-module-probe-'.bin2hex(random_bytes(12));
     $files = new Filesystem;
     $files->makeDirectory($root, 0700);
+    if (InstalledVersions::isInstalled(LIFECYCLE_PROBE_PACKAGE)) {
+        assertLifecycleProbePackage();
+    } else {
+        $autoload = prepareLifecycleProbePackage($autoload, $root, $files);
+    }
     foreach (['app', 'bootstrap/cache', 'storage/framework/views', 'storage/logs'] as $directory) {
         $files->ensureDirectoryExists($root.'/'.$directory);
     }
@@ -72,7 +81,109 @@ function assertLifecycleProbePackage(): void
         'Install the retained studio/lesson-outline 1.0.0 fixture through Composer in the candidate.');
     $installation = InstalledVersions::getInstallPath($package);
     requireLifecycleProbeCondition($installation !== null, 'The installed fixture has no package path.');
+    assertLifecycleProbeFixture($installation);
+}
 
+function prepareLifecycleProbePackage(string $autoload, string $root, Filesystem $files): string
+{
+    $vendor = dirname($autoload);
+    $candidate = dirname($vendor);
+    $application = $root.'/composer-candidate';
+    $fixture = $root.'/lesson-outline';
+    requireLifecycleProbeCondition(is_file($candidate.'/composer.json') && is_file($candidate.'/composer.lock'),
+        'Expected a Composer-locked candidate for fixture installation.');
+    requireLifecycleProbeCondition($files->copyDirectory(__DIR__.'/../fixtures/lesson-outline', $fixture),
+        'Could not stage the retained lifecycle fixture.');
+    assertLifecycleProbeFixture($fixture);
+
+    $manifest = json_decode($files->get($candidate.'/composer.json'), true, flags: JSON_THROW_ON_ERROR);
+    $originalLock = $files->get($candidate.'/composer.lock');
+    $packages = json_decode($originalLock, true, flags: JSON_THROW_ON_ERROR)['packages'];
+    requireLifecycleProbeCondition($files->copyDirectory($vendor, $application.'/vendor'),
+        'Could not stage the candidate vendor directory.');
+
+    // Only the fixture may resolve from a repository. Composer retains the other
+    // packages from the lock and can use their already installed vendor copies.
+    $manifest['repositories'] = [
+        ['type' => 'path', 'url' => '../lesson-outline', 'options' => ['symlink' => false]],
+        ['packagist.org' => false],
+    ];
+    $manifest['require'][LIFECYCLE_PROBE_PACKAGE] = '1.0.0';
+    $manifest['config']['vendor-dir'] = 'vendor';
+    $manifest['config']['bin-dir'] = 'vendor/bin';
+    $files->put($application.'/composer.json', json_encode($manifest, JSON_THROW_ON_ERROR));
+    $files->put($application.'/composer.lock', $originalLock);
+
+    $install = new Process([
+        'composer', '--no-plugins', 'update', LIFECYCLE_PROBE_PACKAGE,
+        '--minimal-changes', '--no-dev', '--no-scripts', '--no-audit', '--no-interaction', '--prefer-dist',
+    ], $application, [
+        'COMPOSER' => false,
+        'COMPOSER_AUTH' => false,
+        'COMPOSER_VENDOR_DIR' => false,
+        'COMPOSER_CACHE_DIR' => $root.'/composer-cache',
+        'COMPOSER_HOME' => $root.'/composer-home',
+        'COMPOSER_DISABLE_NETWORK' => '1',
+        'COMPOSER_ALLOW_SUPERUSER' => '1',
+        'COMPOSER_IGNORE_PLATFORM_REQ' => false,
+        'COMPOSER_IGNORE_PLATFORM_REQS' => false,
+    ], timeout: 20);
+    $install->mustRun();
+
+    $staged = json_decode($files->get($application.'/composer.lock'), true, flags: JSON_THROW_ON_ERROR)['packages'];
+    assertLifecycleProbePackagesUnchanged('lock', $packages, $staged);
+    $installed = json_decode($files->get($vendor.'/composer/installed.json'), true, flags: JSON_THROW_ON_ERROR)['packages'];
+    $stagedInstalled = json_decode($files->get($application.'/vendor/composer/installed.json'), true, flags: JSON_THROW_ON_ERROR)['packages'];
+    assertLifecycleProbePackagesUnchanged('installed records', $installed, $stagedInstalled);
+    requireLifecycleProbeCondition(lifecycleProbeVendorDigests($vendor) === lifecycleProbeVendorDigests($application.'/vendor'),
+        'Installing the retained fixture changed candidate vendor files.');
+
+    // A fresh PHP process reads the staged Composer metadata and verifies the installed bytes.
+    $prepared = $application.'/vendor/autoload.php';
+    (new Process([PHP_BINARY, __FILE__, $prepared, '--verify-package'], timeout: 5))->mustRun();
+
+    return $prepared;
+}
+
+/**
+ * @param  list<array<string, mixed>>  $original
+ * @param  list<array<string, mixed>>  $staged
+ */
+function assertLifecycleProbePackagesUnchanged(string $source, array $original, array $staged): void
+{
+    $existing = array_values(array_filter($staged, static fn (array $package): bool => $package['name'] !== LIFECYCLE_PROBE_PACKAGE));
+    // Composer versions before 2.11 discard this registry display timestamp.
+    $withoutPublishedTime = static function (array $package): array {
+        unset($package['published-time']);
+
+        return $package;
+    };
+    requireLifecycleProbeCondition(array_map($withoutPublishedTime, $existing) === array_map($withoutPublishedTime, $original)
+        && count($staged) === count($original) + 1,
+        'Installing the retained fixture changed candidate dependency '.$source.'.');
+}
+
+/** @return array<string, string> */
+function lifecycleProbeVendorDigests(string $vendor): array
+{
+    $digests = [];
+    $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($vendor, FilesystemIterator::SKIP_DOTS));
+    foreach ($files as $file) {
+        $path = substr($file->getPathname(), strlen($vendor) + 1);
+        if ($path === 'autoload.php' || str_starts_with($path, 'composer/') || str_starts_with($path, LIFECYCLE_PROBE_PACKAGE.'/')) {
+            continue;
+        }
+        $digest = $file->isFile() && ! $file->isLink() ? hash_file('sha256', $file->getPathname()) : false;
+        requireLifecycleProbeCondition($digest !== false, 'Expected a regular candidate vendor file at '.$path.'.');
+        $digests[$path] = $digest;
+    }
+    ksort($digests);
+
+    return $digests;
+}
+
+function assertLifecycleProbeFixture(string $installation): void
+{
     // Bind the retained probe to the bytes of the independently installed consumer.
     $digests = [
         'composer.json' => '567b89cdef636e76bf4fbf1068e25f9d730bc16b854ce6ca1d03a32ed1b6523e',

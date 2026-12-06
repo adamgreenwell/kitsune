@@ -173,24 +173,22 @@ php tools/extension-compatibility/probes/blueprint-upgrade.php /path/to/candidat
 
 ## Rehearse an installed module lifecycle
 
-Use a disposable copy of the candidate installation and install the retained
-`studio/lesson-outline` fixture with Composer. The retained probe verifies the
-installed package version, manifest, provider, and migration bytes. Keep the
-candidate's existing package versions and references when adding the fixture.
+Run the probe against an unpacked native candidate. If
+`studio/lesson-outline` is absent, the probe copies the
+candidate's Composer files and vendor directory into a temporary workspace and
+installs the retained fixture there using Composer. It resolves the
+fixture locally with scripts, plugins, and network access disabled. It then
+compares the existing package records and vendor files before running the
+lifecycle commands. The trusted probe directory must retain its sibling
+`fixtures/lesson-outline` directory for this mode.
 
 ```sh
-kitsune_checkout=/path/to/trusted/kitsune-checkout
-candidate=/path/to/disposable-candidate
-cd "$candidate"
-composer config repositories.lesson-outline --json \
-  "{\"type\":\"path\",\"url\":\"$kitsune_checkout/tools/extension-compatibility/fixtures/lesson-outline\",\"options\":{\"symlink\":false}}"
-COMPOSER_DISABLE_NETWORK=1 composer require studio/lesson-outline:1.0.0 \
-  --minimal-changes --no-scripts --no-interaction
-php "$kitsune_checkout/tools/extension-compatibility/probes/module-lifecycle.php" \
-  "$candidate/vendor/autoload.php"
+php tools/extension-compatibility/probes/module-lifecycle.php /path/to/candidate/vendor/autoload.php
 ```
 
-The probe runs each lifecycle command in a fresh PHP process with a disposable
+The probe also accepts a candidate with the retained fixture already installed.
+In both modes it verifies the package version, manifest, provider, and migration
+bytes. It runs each lifecycle command in a fresh PHP process with a disposable
 SQLite database. It checks migration and install ordering, provider registration
 and boot after enablement, retained data after disablement, and an uninstall hook
 that refuses to remove data. After explicit removal of that synthetic data, it

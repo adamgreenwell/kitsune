@@ -41,49 +41,49 @@
       "kind": "behavior",
       "status": "stable",
       "probe": "module-lifecycle",
-      "probe_sha256": "a2a05810132645f336c50e37068980e82c43b6b5e0e6e8a5a2bcbbc3955064cd"
+      "probe_sha256": "1ddd7f2b1187998cfd4a7980e0093fa705cfa61ed137b46d360b2eb8df8e8ed2"
     },
     {
       "name": "Kitsune\\Core\\Modules\\ModuleServiceProvider",
       "kind": "class",
       "status": "stable",
       "probe": "module-lifecycle",
-      "probe_sha256": "a2a05810132645f336c50e37068980e82c43b6b5e0e6e8a5a2bcbbc3955064cd"
+      "probe_sha256": "1ddd7f2b1187998cfd4a7980e0093fa705cfa61ed137b46d360b2eb8df8e8ed2"
     },
     {
       "name": "Kitsune\\Core\\Modules\\ModuleServiceProvider::registerModule",
       "kind": "protected_method",
       "status": "stable",
       "probe": "module-lifecycle",
-      "probe_sha256": "a2a05810132645f336c50e37068980e82c43b6b5e0e6e8a5a2bcbbc3955064cd"
+      "probe_sha256": "1ddd7f2b1187998cfd4a7980e0093fa705cfa61ed137b46d360b2eb8df8e8ed2"
     },
     {
       "name": "Kitsune\\Core\\Modules\\ModuleServiceProvider::bootModule",
       "kind": "protected_method",
       "status": "stable",
       "probe": "module-lifecycle",
-      "probe_sha256": "a2a05810132645f336c50e37068980e82c43b6b5e0e6e8a5a2bcbbc3955064cd"
+      "probe_sha256": "1ddd7f2b1187998cfd4a7980e0093fa705cfa61ed137b46d360b2eb8df8e8ed2"
     },
     {
       "name": "Kitsune\\Core\\Modules\\ModuleServiceProvider::migrationPath",
       "kind": "method",
       "status": "stable",
       "probe": "module-lifecycle",
-      "probe_sha256": "a2a05810132645f336c50e37068980e82c43b6b5e0e6e8a5a2bcbbc3955064cd"
+      "probe_sha256": "1ddd7f2b1187998cfd4a7980e0093fa705cfa61ed137b46d360b2eb8df8e8ed2"
     },
     {
       "name": "Kitsune\\Core\\Modules\\ModuleServiceProvider::install",
       "kind": "method",
       "status": "stable",
       "probe": "module-lifecycle",
-      "probe_sha256": "a2a05810132645f336c50e37068980e82c43b6b5e0e6e8a5a2bcbbc3955064cd"
+      "probe_sha256": "1ddd7f2b1187998cfd4a7980e0093fa705cfa61ed137b46d360b2eb8df8e8ed2"
     },
     {
       "name": "Kitsune\\Core\\Modules\\ModuleServiceProvider::uninstall",
       "kind": "method",
       "status": "stable",
       "probe": "module-lifecycle",
-      "probe_sha256": "a2a05810132645f336c50e37068980e82c43b6b5e0e6e8a5a2bcbbc3955064cd"
+      "probe_sha256": "1ddd7f2b1187998cfd4a7980e0093fa705cfa61ed137b46d360b2eb8df8e8ed2"
     },
     {
       "name": "models.scope-validation",
