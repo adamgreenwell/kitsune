@@ -97,6 +97,16 @@ trap cleanup EXIT
 
 echo "==> building a disposable install in $work"
 
+copy_floor_source() (
+  shopt -s dotglob nullglob
+  mkdir "$2"
+  for entry in "$1"/*; do
+    if [[ "${entry##*/}" != vendor ]]; then
+      cp -R "$entry" "$2/"
+    fi
+  done
+)
+
 # ⚠️ A COPY, NEVER THE WORKING TREE. Installing into `skeleton/` would leave a vendor directory and an edited
 # composer.json behind in the repository, and `skeleton/vendor` is what the bare-clone rule says never has to
 # exist for the suite to pass.
@@ -104,13 +114,12 @@ echo "==> building a disposable install in $work"
 # repository Composer looked for person somewhere else — so the install failed, or installed a person that is not this
 # commit's. The same glob `deploy/release.sh` step 6 uses, for the same reason.
 mkdir -p "$work/packages"
-cp -R "$repo/skeleton" "$app"
+copy_floor_source "$repo/skeleton" "$app"
 for pkg in "$repo"/packages/*/; do
   name=$(basename "$pkg")
-  cp -R "$pkg" "$work/packages/$name"
-  rm -rf "$work/packages/$name/vendor"
+  copy_floor_source "${pkg%/}" "$work/packages/$name"
 done
-rm -rf "$app/vendor" "$app/.env" "$app/database/database.sqlite"
+rm -rf "$app/.env" "$app/database/database.sqlite"
 # And any lock the checkout holds — `skeleton/composer.lock` is ignored, so running Composer in the skeleton leaves
 # one, and `cp -R` carried it in. A run without --lock then installed that graph while its header said it had
 # resolved one fresh, and --save-lock kept it as new (Codex, #126). The only lock an install may start from is
