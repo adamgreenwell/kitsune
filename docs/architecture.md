@@ -12,7 +12,7 @@
 |---|---|---|
 | **PHP** | **`^8.4`** minimum; CI tests **8.4 and 8.5**; the alpha targets **8.5** on Ubuntu 26.04 | 8.4 security-supported to **Dec 2028**; 8.5 to **Dec 2029**. 8.3 is *already* security-only (active support ended Dec 2025), so it's a poor floor for a greenfield project. Revisit the floor at v1.0 |
 | **Laravel** | 13.x | Bugfixes to Q3 2027, security to 2028-03-17 |
-| **Filament** | **`^5.12`** | Verified upstream recovery for editable-table requests ([ADR-008](decision-log.md#adr-008--build-on-full-filament-v5-panels)) |
+| **Filament** | **5.12.3 or 5.12.4** | Temporary bound for the reviewed editor, upload and Support assets ([ADR-008](decision-log.md#adr-008--build-on-full-filament-v5-panels)) |
 | **Database** | PostgreSQL primary; MySQL 8.0+ / MariaDB 10.6+; **SQLite for small single-site installs** | Postgres/MySQL use STORED generated columns. **SQLite cannot `ALTER TABLE ADD COLUMN` a STORED generated column, but can add a VIRTUAL one, and VIRTUAL columns can be indexed** (as expression indexes) — so index-on-demand works there too, via the driver abstraction. Serves pillar three: no database server required |
 | **License** | plain MPL-2.0 (never Exhibit B) | |
 
@@ -110,7 +110,7 @@ Three of these are not optional. Skip any one and it breaks.
 4. **⚠️ `protected static bool $shouldRegisterNavigation = false;` on the Resource — and navigation supplied explicitly via `Panel::navigation(Closure)`. This is a correctness requirement, not a performance one.** Filament auto-registers one navigation item per Resource and calls `getUrl()` on it while rendering the sidebar. With `{type}` in the URI and no `{type}` in the *current* request, that throws `UrlGenerationException` and **500s every page that is not already under `/c/{type}` — the dashboard included.** Measured:
 
    ```
-   GET /admin/golfdom  →  500  UrlGenerationException
+   GET /admin/{site}  →  500  UrlGenerationException
    Missing required parameter for [Route: filament.admin.resources.c.index]
    [URI: admin/{tenant}/c/{type}] [Missing parameter: type]
    ```
@@ -158,7 +158,7 @@ sites                          -- anything with its own base URL
                                -- because /admin/{site} has no org segment
   locale          string       -- this site's language; entries have no locale column
   url_strategy    enum         -- path | subdomain | domain
-  base_url        string       -- 'https://golfdom.com', 'https://example.com/fr'
+  base_url        string       -- 'https://publisher.example', 'https://example.com/fr'
   theme           string
   is_primary      bool
   settings        json
@@ -233,7 +233,7 @@ offered to readers who hold one entitlement there (`media_files.reader_entitleme
 in and downloads it from `{prefix}/account/downloads/{id}`, and everyone else gets one 404 after the same work, whatever
 the reason (ADR-041 decisions 1–4).
 
-**Site carries locale.** `golfdom.com` (en) and `golfdom.fr` (fr) are two sites in one group. One mechanism covers all three URL strategies — a path prefix is just a `base_url` of `https://example.com/fr`.
+**Site carries locale.** `publisher.example` (en) and `publisher-fr.example` (fr) are two sites in one group. One mechanism covers all three URL strategies — a path prefix is just a `base_url` of `https://example.com/fr`.
 
 **Settings resolve org → site group → site** (ADR-022) — sparse overrides, shallow-merged on top-level keys. A level stores a key only if it overrides it; absent means inherit. Every resolved value shows its origin in the admin.
 

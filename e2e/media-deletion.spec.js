@@ -17,7 +17,7 @@ const { menuItem } = require('./menu');
  * back in `finally`, because the directory is shared with the seeded logo other specs fetch.
  */
 
-const SITE = 'golfdom';
+const SITE = 'publisher';
 
 test.describe.configure({ mode: 'serial' });
 

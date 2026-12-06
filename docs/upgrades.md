@@ -15,9 +15,10 @@ the target release notes and migration requirements, and rehearse the exact chan
 Record the actual PHP, database and dependency versions. Check separately whether the host skeleton needs edits:
 it is copied at installation, not rewritten by a core Composer update.
 
-Kitsune now requires Filament `^5.12`. If your application constrains Filament below 5.12, update the
-constraint and resolve a new application lockfile with the target Core before upgrading. Publish the
-assets from the resolved Filament version as part of the upgrade.
+Kitsune temporarily requires Filament 5.12.3 or 5.12.4 while the replacement assets are qualified on
+5.12.5. If your application constrains Filament outside this range, adjust the constraint before
+upgrading. If your lockfile contains 5.12.5, resolve it again with the target Core and its Filament
+dependencies. Publish the resolved assets with `php artisan filament:assets`.
 
 ## Inspect a self-host installation
 
@@ -137,7 +138,9 @@ Add the certificate mount to the published container for HTTPS. Published readba
 `/up` and `/admin/login` on the inspected loopback port using the persisted hostname and TLS
 verification where applicable. Keep any external proxy closed until the checks pass. From
 `opening_traffic` onward, finish with the signed target and `confirm-traffic`. Writes may already
-exist in the upgraded database.
+exist in the upgraded database. If the confirmation reply is lost, repeat `confirm-traffic` with
+the same signed approval and running target. It rechecks the published installation and returns
+the recorded completion.
 
 For recovery before `opening_traffic`, stop all containers using the upgrade volume and create
 a fresh, unattached volume. Recovery verifies the copy before writing the selected origin image's receipt. A versioned origin image can restore an earlier source-only receipt as its matching versioned receipt.

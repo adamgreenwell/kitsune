@@ -30,15 +30,15 @@ use Kitsune\Core\Tests\Fixtures\ReaderFixture;
  * headers, and exactly one hash check each. A stranger learns nothing about which addresses have accounts here.
  */
 
-const SIGN_IN = '/golfdom/account/sign-in';
+const SIGN_IN = '/publisher/account/sign-in';
 
 const SIGN_IN_FAILED = 'That email address and password don\'t match an account here. Check both and try again.';
 
 beforeEach(function (): void {
     $this->world = ReaderFixture::world();
-    ReaderFixture::mode($this->world['golfdom'], 'sign-in');
-    $this->reader = ReaderFixture::reader($this->world['golfdom'], 'subscriber@kitsune.test');
-    $this->passwordless = ReaderFixture::reader($this->world['golfdom'], 'nopassword@kitsune.test', null);
+    ReaderFixture::mode($this->world['publisher'], 'sign-in');
+    $this->reader = ReaderFixture::reader($this->world['publisher'], 'subscriber@kitsune.test');
+    $this->passwordless = ReaderFixture::reader($this->world['publisher'], 'nopassword@kitsune.test', null);
 });
 
 /** The reader signed in on the reader guard in this session, by key — or null. */
@@ -69,10 +69,10 @@ function signInVisible(TestResponse $response): array
 it('signs a reader in and sends them to their account page', function (): void {
     $response = $this->readerPost(SIGN_IN, ['email' => 'subscriber@kitsune.test', 'password' => ReaderFixture::PASSWORD]);
 
-    $response->assertStatus(303)->assertHeader('Location', '/golfdom/account');
+    $response->assertStatus(303)->assertHeader('Location', '/publisher/account');
     expect(signInSignedIn())->toBe((string) $this->reader->getKey());
 
-    $this->readerGet('/golfdom/account')->assertOk()->assertSeeText('Signed in as subscriber@kitsune.test.');
+    $this->readerGet('/publisher/account')->assertOk()->assertSeeText('Signed in as subscriber@kitsune.test.');
 });
 
 it('finds the reader whatever the case or padding of the typed address', function (string $typed): void {
@@ -182,7 +182,7 @@ it('rehashes a password whose cost is out of date, and keeps the reader signed i
     expect(Hash::info($stored)['options']['cost'])->toBe(5)
         ->and(Hash::check(ReaderFixture::PASSWORD, $stored))->toBeTrue();
 
-    $this->readerGet('/golfdom/account')->assertOk();
+    $this->readerGet('/publisher/account')->assertOk();
 });
 
 it('re-renders a refusal in place: the address from this request, never the session, and never the password', function (): void {
@@ -207,35 +207,35 @@ it('returns a reader to the page they were sent from, and only to one of this si
 
     expect(app('session.store')->has(RequireReader::INTENDED))->toBeFalse();
 })->with([
-    'a later page of its own' => ['/golfdom/account/some-later-page', '/golfdom/account/some-later-page'],
-    'another site of the org' => ['/golfdom-fr/account', '/golfdom/account'],
-    'another org' => ['/rival/account', '/golfdom/account'],
-    'another host' => ['//evil.test/golfdom/account', '/golfdom/account'],
-    'a URL' => ['https://evil.test/golfdom/account', '/golfdom/account'],
-    'not as the site spells it' => ['/GOLFDOM/account', '/golfdom/account'],
-    'a query' => ['/golfdom/account?next=https://evil.test', '/golfdom/account'],
-    'nothing' => [null, '/golfdom/account'],
+    'a later page of its own' => ['/publisher/account/some-later-page', '/publisher/account/some-later-page'],
+    'another site of the org' => ['/publisher-fr/account', '/publisher/account'],
+    'another org' => ['/rival/account', '/publisher/account'],
+    'another host' => ['//evil.test/publisher/account', '/publisher/account'],
+    'a URL' => ['https://evil.test/publisher/account', '/publisher/account'],
+    'not as the site spells it' => ['/PUBLISHER/account', '/publisher/account'],
+    'a query' => ['/publisher/account?next=https://evil.test', '/publisher/account'],
+    'nothing' => [null, '/publisher/account'],
 ]);
 
 it('keeps the page a guest asked for, when it is one of this site\'s reader pages', function (): void {
-    $this->readerGet('/golfdom/account')->assertStatus(303)->assertHeader('Location', SIGN_IN);
+    $this->readerGet('/publisher/account')->assertStatus(303)->assertHeader('Location', SIGN_IN);
 
-    expect(app('session.store')->get(RequireReader::INTENDED))->toBe('/golfdom/account');
+    expect(app('session.store')->get(RequireReader::INTENDED))->toBe('/publisher/account');
 
     // An incoming prefix alias is kept canonically; the stored-return fence above still refuses noncanonical paths.
     app('session.store')->forget(RequireReader::INTENDED);
-    $this->readerGet('/GOLFDOM/account')->assertStatus(303)->assertHeader('Location', SIGN_IN);
+    $this->readerGet('/PUBLISHER/account')->assertStatus(303)->assertHeader('Location', SIGN_IN);
 
-    expect(app('session.store')->get(RequireReader::INTENDED))->toBe('/golfdom/account');
+    expect(app('session.store')->get(RequireReader::INTENDED))->toBe('/publisher/account');
 });
 
 it('sends a signed-in reader from the sign-in page to their account', function (): void {
     ReaderFixture::signIn($this->reader);
 
-    $this->readerGet(SIGN_IN)->assertStatus(303)->assertHeader('Location', '/golfdom/account');
+    $this->readerGet(SIGN_IN)->assertStatus(303)->assertHeader('Location', '/publisher/account');
     $this->readerPost(SIGN_IN, ['email' => 'subscriber@kitsune.test', 'password' => ReaderFixture::PASSWORD])
         ->assertStatus(303)
-        ->assertHeader('Location', '/golfdom/account');
+        ->assertHeader('Location', '/publisher/account');
 });
 
 it('refuses a POST whose body does not carry the session\'s token, and signs nobody in', function (array $body): void {
@@ -331,7 +331,7 @@ it('refuses an address after ten failures in fifteen minutes, from any connectio
 ]);
 
 it('says "a minute" when a minute is what is left', function (): void {
-    $key = ReaderThrottle::accountKey($this->world['golfdom']->getKey(), 'subscriber@kitsune.test');
+    $key = ReaderThrottle::accountKey($this->world['publisher']->getKey(), 'subscriber@kitsune.test');
 
     for ($i = 0; $i < ReaderThrottle::ACCOUNT_LIMIT; $i++) {
         RateLimiter::hit($key, 50);
@@ -343,7 +343,7 @@ it('says "a minute" when a minute is what is left', function (): void {
 });
 
 it('counts an attempt before its hash is checked, so attempts that arrive together cannot all pass the count', function (): void {
-    $account = ReaderThrottle::accountKey($this->world['golfdom']->getKey(), 'subscriber@kitsune.test');
+    $account = ReaderThrottle::accountKey($this->world['publisher']->getKey(), 'subscriber@kitsune.test');
     $seen = [];
     $hasher = new class(app()) extends HashManager
     {
@@ -390,17 +390,17 @@ it('answers a hash another driver made with the generic refusal, at the cost of 
 })->skip(! defined('PASSWORD_ARGON2ID'), 'PHP without Argon2');
 
 it('counts an address in one org only, and clears it on success', function (): void {
-    $golfdom = ReaderThrottle::accountKey($this->world['golfdom']->getKey(), 'subscriber@kitsune.test');
+    $publisher = ReaderThrottle::accountKey($this->world['publisher']->getKey(), 'subscriber@kitsune.test');
     $rival = ReaderThrottle::accountKey($this->world['rival']->getKey(), 'subscriber@kitsune.test');
 
     $this->readerPost(SIGN_IN, ['email' => 'subscriber@kitsune.test', 'password' => 'not-the-password-at-all'])->assertStatus(422);
 
-    expect(RateLimiter::attempts($golfdom))->toBe(1)
+    expect(RateLimiter::attempts($publisher))->toBe(1)
         ->and(RateLimiter::attempts($rival))->toBe(0);
 
     $this->readerPost(SIGN_IN, ['email' => 'subscriber@kitsune.test', 'password' => ReaderFixture::PASSWORD])->assertStatus(303);
 
-    expect(RateLimiter::attempts($golfdom))->toBe(0);
+    expect(RateLimiter::attempts($publisher))->toBe(0);
 });
 
 it('keeps no address and no connection in a cache key', function (): void {
@@ -412,5 +412,5 @@ it('keeps no address and no connection in a cache key', function (): void {
     expect($keys)->not->toBeEmpty()
         ->and(implode("\n", $keys))->not->toContain('subscriber')
         ->and(implode("\n", $keys))->not->toContain('203.0.113.77')
-        ->and(implode("\n", $keys))->not->toContain((string) $this->world['golfdom']->getKey().'|');
+        ->and(implode("\n", $keys))->not->toContain((string) $this->world['publisher']->getKey().'|');
 });

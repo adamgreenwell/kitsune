@@ -16,7 +16,7 @@ const AxeBuilder = require('@axe-core/playwright').default;
  * tests failing, because the save they depended on had stopped working at all.
  */
 
-const SITE = 'golfdom';
+const SITE = 'publisher';
 
 const tinker = (code) => execFileSync('php', ['artisan', 'tinker', '--execute', code], {
     cwd: path.join(__dirname, '..', 'skeleton'),
@@ -207,7 +207,7 @@ test.describe('a relation field round-trips through entry_relations', () => {
 
     test.describe('read-only relation view', () => {
         const fixtureSite = `
-            $site = \\Kitsune\\Core\\Models\\Site::withoutScopeBecause('The exact disposable relation view Site', fn ($query) => $query->where('slug', 'golfdom')->sole());
+            $site = \\Kitsune\\Core\\Models\\Site::withoutScopeBecause('The exact disposable relation view Site', fn ($query) => $query->where('slug', 'publisher')->sole());
             app(\\Kitsune\\Core\\Tenancy\\Context::class)->setSite($site);
         `;
         /** @type {{ source: number, zebra: number, albatross: number } | null} */
@@ -261,7 +261,7 @@ test.describe('a relation field round-trips through entry_relations', () => {
     test('can follow a translation group or pin its current entry', async ({ page }) => {
         const title = `Translation group sample ${Date.now()}`;
         const { source, target } = JSON.parse(tinker(`
-            $site = \\Kitsune\\Core\\Models\\Site::withoutGlobalScopes()->where('slug', 'golfdom')->firstOrFail();
+            $site = \\Kitsune\\Core\\Models\\Site::withoutGlobalScopes()->where('slug', 'publisher')->firstOrFail();
             app(\\Kitsune\\Core\\Tenancy\\Context::class)->setSite($site);
             $seed = \\Kitsune\\Core\\Models\\Entry::findOrFail(1);
             $source = \\Kitsune\\Core\\Models\\Entry::create(['entry_type_id' => $seed->entry_type_id, 'title' => 'Mixed relations source']);
@@ -291,7 +291,7 @@ test.describe('a relation field round-trips through entry_relations', () => {
         ]);
 
         tinker(`
-            $site = \\Kitsune\\Core\\Models\\Site::withoutGlobalScopes()->where('slug', 'golfdom')->firstOrFail();
+            $site = \\Kitsune\\Core\\Models\\Site::withoutGlobalScopes()->where('slug', 'publisher')->firstOrFail();
             app(\\Kitsune\\Core\\Tenancy\\Context::class)->setSite($site);
             \\Kitsune\\Core\\Models\\Entry::findOrFail(${target})->delete();
         `);

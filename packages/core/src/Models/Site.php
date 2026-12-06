@@ -29,7 +29,7 @@ use RuntimeException;
 
 /**
  * Anything with its own base URL. Carries the locale (ADR-021), so
- * golfdom.com and golfdom.fr are two sites in one group rather than a site
+ * publisher.example and publisher-fr.example are two sites in one group rather than a site
  * with a locale axis bolted on.
  *
  * Org-scoped, not site-scoped: a Site cannot be scoped to itself, and the
@@ -1362,7 +1362,7 @@ class Site extends Model implements RefusesCascadingDeletes, RequiresModelSave
      *
      * /admin/{site} carries no org segment, so the segment identifying a site
      * must be unique across the installation. handle is unique only within an
-     * org, which means two customers may both use "golfdom" — and for a user
+     * org, which means two customers may both use "publisher" — and for a user
      * who belongs to both orgs, that URL would be genuinely ambiguous rather
      * than merely awkward, silently opening the wrong customer's site.
      */
@@ -1500,7 +1500,7 @@ class Site extends Model implements RefusesCascadingDeletes, RequiresModelSave
 
                 // Handles are unique per org, not globally — UNIQUE (org_id,
                 // handle) — so two customers may both own a site called
-                // "golfdom". Without narrowing to the signed-in user's sites,
+                // "publisher". Without narrowing to the signed-in user's sites,
                 // this returns whichever row the engine happens to order
                 // first, canAccessTenant() then rejects that wrong candidate,
                 // and a legitimate user cannot reach their own admin. Which

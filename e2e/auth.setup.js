@@ -32,7 +32,7 @@ setup('authenticate', async ({ page }, testInfo) => {
 
 /*
  * ⚠️ AND THE OTHER ORG'S OWNER, as the positive control for every cross-org refusal. A spec asserting that
- * Golfdom cannot see the rival's file passes just as well when the file was never seeded, or when a broken
+ * Publisher cannot see the rival's file passes just as well when the file was never seeded, or when a broken
  * list shows nobody anything; the rival being shown it, in their own site, is what makes the refusal mean
  * something. Signed in here rather than in a spec for the reason this file exists at all.
  */

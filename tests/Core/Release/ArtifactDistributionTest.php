@@ -32,13 +32,13 @@ afterEach(function (): void {
     File::deleteDirectory($this->dir);
 });
 
-function distributionSignFixture(string $directory, OpenSSLAsymmetricKey $key, string $role = 'bootstrap'): void
+function distributionSignFixture(string $directory, OpenSSLAsymmetricKey $key, string $role = 'bootstrap', string $artifactRole = 'provenance'): void
 {
     $script = File::get($directory.'/bootstrap.sh');
     $manifest = "kitsune-release-manifest-v1\nversion\tv1.0.0-test.213\nchannel\ttest\n"
         ."source\t".str_repeat('a', 40)."\ntree\t".str_repeat('b', 40)."\nsignature\trsa-pkcs1-sha256\n"
         ."artifact\tbootstrap.sh\t".$role."\tany\t".strlen($script)."\t".hash('sha256', $script)."\n"
-        ."artifact\tfixture.tar\tprovenance\tany\t7\t".hash('sha256', 'fixture')."\n"
+        ."artifact\tfixture.tar\t".$artifactRole."\tany\t7\t".hash('sha256', 'fixture')."\n"
         ."package\tkitsune/core\tdev-".str_repeat('a', 40)."\t".str_repeat('a', 40)."\t".str_repeat('c', 64)."\tsplit\n";
     openssl_sign($manifest, $signature, $key, OPENSSL_ALGO_SHA256);
     File::put($directory.'/release.manifest', $manifest);
@@ -74,7 +74,13 @@ it('generates concrete pinned distribution commands only from authenticated actu
         ->and($result['packages'])->toHaveCount(1)
         ->and($result['download'])->toContain('--disable', '--max-redirs 0', '--max-filesize', '== 200', 'ln --')
         ->and($result['inspect'])->toContain('less --')
-        ->and($result['run'])->toContain($this->pin, ' fetch ', '--artifact=fixture.tar')
+        ->and($result['run'])->toContain(
+            $this->pin,
+            ' fetch ',
+            '--manifest-sha256='.$result['manifest_sha256'],
+            '--signature-sha256='.$result['signature_sha256'],
+            '--artifact=fixture.tar',
+        )
         ->and($result['one_liner'])->not->toContain("\n", '| bash', '| sh', '--insecure', '--location')
         ->and($result['run'])->not->toContain('bash ./fixture.tar', 'tar -');
 });
@@ -154,6 +160,13 @@ function distributionCurlAdapter(): string
     if ($name === 'bootstrap.sh' && $case === 'corrupt') { $bytes[0] = '!'; }
     if ($name === 'bootstrap.sh' && $case === 'corrupt-tail') { $bytes[strlen($bytes) - 1] = "\v"; }
     if ($name === 'bootstrap.sh' && $case === 'oversize') { $bytes .= '!'; }
+    if ($name === 'fixture.tar' && $case === 'corrupt-payload') { $bytes[0] = '!'; }
+    if ($name === 'bootstrap.sh' && $case === 'bootstrap collision') {
+        if (! mkdir('kitsune-bootstrap-'.hash('sha256', $bytes).'.sh', 0700)) { exit(95); }
+    }
+    if ($name === 'fixture.tar' && $case === 'payload collision') {
+        if (! mkdir('fixture.tar', 0700)) { exit(95); }
+    }
     file_put_contents($path, $bytes);
     echo '200';
     PHP;
@@ -194,3 +207,80 @@ it('rechecks the inspected local bootstrap before run and preserves an existing 
         ->and(File::get($path))->toBe($before)
         ->and(File::get($this->dir.'/requests'))->toBe("bootstrap.sh\n");
 });
+
+it('refuses a directory that appears at the selected filename during download', function (string $input, string $requests): void {
+    $result = json_decode(distributionCommand($this->dir, $this->pin)->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+    $filename = $input === 'bootstrap' ? $result['bootstrap']['local_name'] : 'fixture.tar';
+    $recipe = $input === 'bootstrap' ? $result['download'] : $result['one_liner'];
+    $directory = $this->dir.'/operator/'.$filename;
+
+    $process = distributionRunRecipe($this->dir, $recipe, $input.' collision');
+
+    expect($process->isSuccessful())->toBeFalse()
+        ->and($process->getOutput())->toBe('')
+        ->and(is_dir($directory))->toBeTrue()
+        ->and(scandir($directory))->toBe(['.', '..'])
+        ->and(File::get($this->dir.'/requests'))->toBe($requests)
+        ->and(glob($this->dir.'/operator/.kitsune-*'))->toBe([]);
+})->with([
+    'bootstrap' => ['bootstrap', "bootstrap.sh\n"],
+    'payload' => ['payload', "bootstrap.sh\nrelease.manifest\nrelease.manifest.sig\nfixture.tar\n"],
+]);
+
+it('keeps the verified archive and release records together for installation', function (string $variant): void {
+    distributionSignFixture($this->dir, $this->key, artifactRole: 'native');
+    $result = json_decode(distributionCommand($this->dir, $this->pin)->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+    $recipe = $variant === 'primary' ? $result['download']."\n".$result['install_run'] : $result['install_one_liner'];
+    $process = distributionRunRecipe($this->dir, $recipe);
+    expect($process->isSuccessful())->toBeTrue($process->getErrorOutput());
+
+    $receipt = json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+    $operator = $this->dir.'/operator';
+    $release = $operator.'/'.$receipt['release_directory'];
+    expect($receipt['release_directory'])->toMatch('/^kitsune-release\.[a-zA-Z0-9]+$/D')
+        ->and($receipt['artifact_name'])->toBe('fixture.tar')
+        ->and(File::get($release.'/fixture.tar'))->toBe('fixture')
+        ->and(File::get($release.'/release.manifest'))->toBe(File::get($this->dir.'/release.manifest'))
+        ->and(File::get($release.'/release.manifest.sig'))->toBe(File::get($this->dir.'/release.sig'))
+        ->and(fileperms($release) & 0777)->toBe(0700)
+        ->and(File::get($this->dir.'/requests'))->toBe("bootstrap.sh\nrelease.manifest\nrelease.manifest.sig\nfixture.tar\n")
+        ->and(glob($operator.'/.kitsune-*'))->toBe([]);
+
+    $verify = new Process([
+        '/bin/bash', $operator.'/'.$result['bootstrap']['local_name'], 'verify',
+        '--manifest='.$release.'/release.manifest', '--signature='.$release.'/release.manifest.sig',
+        '--key='.$operator.'/release-public.pem', '--fingerprint='.$this->pin,
+        '--version=v1.0.0-test.213', '--channel=test', '--directory='.$release, '--artifact=fixture.tar',
+    ], $operator, ['PATH' => $this->dir.'/tools:'.getenv('PATH')]);
+    $verify->run();
+    expect($verify->isSuccessful())->toBeTrue($verify->getErrorOutput());
+})->with(['primary', 'companion']);
+
+it('leaves no installation inputs when the fetched archive fails verification', function (): void {
+    distributionSignFixture($this->dir, $this->key, artifactRole: 'native');
+    $result = json_decode(distributionCommand($this->dir, $this->pin)->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+    $process = distributionRunRecipe($this->dir, $result['install_one_liner'], 'corrupt-payload');
+    expect($process->isSuccessful())->toBeFalse()
+        ->and($process->getOutput())->toBe('')
+        ->and(File::get($this->dir.'/requests'))->toBe("bootstrap.sh\nrelease.manifest\nrelease.manifest.sig\nfixture.tar\n")
+        ->and(glob($this->dir.'/operator/kitsune-release.*'))->toBe([])
+        ->and(glob($this->dir.'/operator/.kitsune-*'))->toBe([]);
+});
+
+it('refuses to request the archive when release metadata does not match its expected checksum', function (string $control, string $requests): void {
+    distributionSignFixture($this->dir, $this->key, artifactRole: 'native');
+    $result = json_decode(distributionCommand($this->dir, $this->pin)->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+    $argument = '--'.$control.'-sha256=';
+    $recipe = str_replace($argument.$result[$control.'_sha256'], $argument.str_repeat('0', 64), $result['install_one_liner']);
+    $process = distributionRunRecipe($this->dir, $recipe);
+
+    expect($process->isSuccessful())->toBeFalse()
+        ->and($process->getErrorOutput())->toContain($control.' checksum mismatch')
+        ->and($process->getOutput())->toBe('')
+        ->and(File::get($this->dir.'/requests'))->toBe($requests)
+        ->and(glob($this->dir.'/operator/kitsune-release.*'))->toBe([])
+        ->and(glob($this->dir.'/operator/.kitsune-*'))->toBe([]);
+})->with([
+    'manifest' => ['manifest', "bootstrap.sh\nrelease.manifest\n"],
+    'signature' => ['signature', "bootstrap.sh\nrelease.manifest\nrelease.manifest.sig\n"],
+]);

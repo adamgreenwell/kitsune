@@ -49,11 +49,11 @@ use Livewire\Component;
  */
 
 beforeEach(function (): void {
-    $this->org = Org::create(['name' => 'Golfdom Media', 'slug' => 'golfdom-media']);
+    $this->org = Org::create(['name' => 'Publisher Media', 'slug' => 'publisher-media']);
     app(Context::class)->setOrg($this->org);
 
     $this->site = Site::create([
-        'org_id' => $this->org->id, 'handle' => 'golfdom-us', 'slug' => 'golfdom-us', 'name' => 'Golfdom US',
+        'org_id' => $this->org->id, 'handle' => 'publisher-us', 'slug' => 'publisher-us', 'name' => 'Publisher US',
         'settings' => ['timezone' => 'America/New_York'],
     ]);
     app(Context::class)->setSite($this->site);

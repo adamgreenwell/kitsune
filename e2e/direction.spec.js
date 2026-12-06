@@ -15,7 +15,7 @@ const { test, expect } = require('@playwright/test');
  * directional character in the value. That is the thing under test.
  */
 
-const SITE = 'golfdom';
+const SITE = 'publisher';
 
 /** Seeded by DatabaseSeeder specifically so there is bidirectional content in one org. */
 const ARABIC_TITLE = 'صيانة الملاعب في الأسبوع السابع';
@@ -76,8 +76,8 @@ test.describe('the public route reaches what the model stores', () => {
     test('the admin dashboard is not shadowed by the public route', async ({ page }) => {
         /*
          * ⚠️ THE DASHBOARD SPECIFICALLY, and the first version of this test used
-         * `/admin/golfdom/c/article` and proved nothing — it passed against the shadowing route too.
-         * The URL that broke is `/admin/golfdom`: two segments, matched by a two-segment public
+         * `/admin/publisher/c/article` and proved nothing — it passed against the shadowing route too.
+         * The URL that broke is `/admin/publisher`: two segments, matched by a two-segment public
          * pattern, and the panel's dashboard route is the one that loses. A deeper resource URL was
          * still reached, which is why picking it made the test vacuous.
          *
