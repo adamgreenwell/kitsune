@@ -83,7 +83,7 @@ it('serializes selected-unit refunds and stale manual revokes on independent sel
         $b->wait();
         foreach (['A' => $a, 'B' => $b] as $role => $process) {
             expect($process->isSuccessful())->toBeTrue($process->getOutput().$process->getErrorOutput());
-            expect(financialBarrier($directory.'/'.$role.'-result.json'))->toBe(['driver' => $driver,
+            expect(financialBarrier($directory.'/'.$role.'-result.json', [$process]))->toBe(['driver' => $driver,
                 'refused' => $scenario === 'refund' && $role === 'B', 'providerCalls' => 0, 'level' => 0, 'pdoTransaction' => false]);
         }
         // Replaying the exact successful request/fresh failure cannot duplicate money or undo a later manual revoke.
