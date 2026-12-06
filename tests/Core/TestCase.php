@@ -44,7 +44,7 @@ abstract class TestCase extends Orchestra
         __DIR__.'/../../skeleton/database/migrations/0001_01_01_000021_add_reader_erasure_anchor.php',
     ];
 
-    /** The fixture migrations the database was last built with in this process. */
+    /** The fixture migration set the database was last built with in this process. */
     private static ?string $migratedFixtures = null;
 
     /** @var array<string, list<string>> The tables each fixture set builds, listed once per process. */
@@ -116,7 +116,8 @@ abstract class TestCase extends Orchestra
         $connection = DB::connection();
         $grammar = $connection->getQueryGrammar();
 
-        $tables = self::$tablesByFixtures[static::fixtureMigrations()] ??= array_values(array_diff(
+        $fixtureSet = self::fixtureSet();
+        $tables = self::$tablesByFixtures[$fixtureSet] ??= array_values(array_diff(
             Schema::getTableListing(Schema::getCurrentSchemaListing(), false),
             ['migrations'],
         ));
@@ -191,9 +192,12 @@ abstract class TestCase extends Orchestra
          * names foreign keys without the prefix, those engines keep constraint names unique per database, and every
          * core foreign key collided with the other host's (SQLSTATE 1826).
          */
-        if (self::$migratedFixtures !== static::fixtureMigrations()) {
+        $fixturePaths = [static::fixtureMigrations(), ...static::additionalFixtureMigrations()];
+        $fixtureSet = self::fixtureSet();
+
+        if (self::$migratedFixtures !== $fixtureSet) {
             RefreshDatabaseState::$migrated = false;
-            self::$migratedFixtures = static::fixtureMigrations();
+            self::$migratedFixtures = $fixtureSet;
         }
 
         /*
@@ -209,7 +213,7 @@ abstract class TestCase extends Orchestra
          */
         load_migration_paths(laravel_or_fail($this->app), [
             __DIR__.'/../../packages/core/database/migrations',
-            static::fixtureMigrations(),
+            ...$fixturePaths,
             /*
              * The skeleton's own `readers` table, the real file: a migrator path may name one file. Every host here
              * gets it, since nothing reads it until a test declares the skeleton's reader guard (`ReaderTestCase`).
@@ -228,6 +232,17 @@ abstract class TestCase extends Orchestra
     protected static function fixtureMigrations(): string
     {
         return __DIR__.'/migrations';
+    }
+
+    /** @return list<string> Optional host migrations, applied before RefreshDatabase opens the test transaction. */
+    protected static function additionalFixtureMigrations(): array
+    {
+        return [];
+    }
+
+    private static function fixtureSet(): string
+    {
+        return implode("\0", [static::fixtureMigrations(), ...static::additionalFixtureMigrations()]);
     }
 
     /**

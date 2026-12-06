@@ -24,7 +24,6 @@ use Kitsune\Core\Auth\RegistersOrgAwareProvider;
 use Kitsune\Core\Http\Api\SiteAccessToken;
 use Kitsune\Core\Http\Api\SiteApiRoutes;
 use Kitsune\Core\Http\Api\SiteTokens;
-use Kitsune\Core\Http\Api\SiteTokenSchema;
 use Kitsune\Core\Http\Middleware\ResolveSiteFromRequest;
 use Kitsune\Core\Media\MediaDisks;
 use Kitsune\Core\Media\MediaFormats;
@@ -60,19 +59,18 @@ class SiteTokenGuardStaff extends TestUser implements HasTenants
     }
 }
 
-beforeEach(function (): void {
-    // The runtime suite creates the opt-in migration within the fixture transaction. Non-transactional
-    // DDL engines are qualified separately, so their default application schema stays unchanged here.
-    if (DB::connection()->getDriverName() !== 'sqlite') {
-        $this->markTestSkipped('Runs an opt-in migration inside the SQLite fixture transaction.');
-    }
+#[OrgScopedThroughPivot(table: 'org_user', foreignKey: 'user_id')]
+class SiteTokenAlternateConnectionStaff extends SiteTokenGuardStaff
+{
+    protected $connection = 'api-fixture-staff-other';
+}
 
+beforeEach(function (): void {
     config([
         'kitsune.api.staff_provider' => 'api-fixture-staff',
         'auth.providers.api-fixture-staff' => ['driver' => 'eloquent', 'model' => SiteTokenGuardStaff::class],
     ]);
     RegistersOrgAwareProvider::on(app(), 'api-fixture-staff');
-    SiteTokenSchema::create(SiteTokenGuardStaff::class);
     SiteTokens::register();
     SiteApiRoutes::register();
 
@@ -227,6 +225,94 @@ it('refuses issuance without a persisted Site membership even when host admissio
     expect(fn () => SiteTokens::issue($this->actor, 'test client', ['entry.article.view'], now()->addHour()))
         ->toThrow(InvalidArgumentException::class, 'selected Site and Org')
         ->and(SiteAccessToken::query()->count())->toBe(0);
+});
+
+it('cascades Site and Org membership removal and keeps restored memberships revoked', function (): void {
+    $credential = SiteTokens::issue($this->actor, 'site membership', ['entry.article.view'], now()->addHour());
+    ($this->read)($credential)->assertOk();
+
+    DB::table('site_user')->where('site_id', $this->site->id)->where('user_id', $this->actor->id)->delete();
+    expect(DB::table('site_api_tokens')->count())->toBe(0);
+    ($this->read)($credential)->assertUnauthorized();
+    DB::table('site_user')->insert(['site_id' => $this->site->id, 'user_id' => $this->actor->id]);
+    ($this->read)($credential)->assertUnauthorized();
+
+    app(Context::class)->setSite($this->site);
+    $credential = SiteTokens::issue($this->actor, 'org membership', ['entry.article.view'], now()->addHour());
+    ($this->read)($credential)->assertOk();
+
+    DB::table('org_user')->where('org_id', $this->org->id)->where('user_id', $this->actor->id)->delete();
+    expect(DB::table('site_api_tokens')->count())->toBe(0);
+    ($this->read)($credential)->assertUnauthorized();
+    app(Context::class)->setSite($this->site);
+    $this->actor->implicitAdmission = true;
+    expect(fn () => SiteTokens::issue($this->actor, 'removed Org', ['entry.article.view'], now()->addHour()))
+        ->toThrow(InvalidArgumentException::class, 'selected Site and Org');
+    DB::table('org_user')->insert(['org_id' => $this->org->id, 'user_id' => $this->actor->id]);
+    ($this->read)($credential)->assertUnauthorized();
+});
+
+it('rejects a grant from another Org at issuance and on the API route', function (): void {
+    DB::table('role_user')->where('role_id', $this->role->id)->where('user_id', $this->actor->id)->delete();
+    Permissions::forget();
+    expect(fn () => SiteTokens::issue($this->actor, 'wrong Org', ['entry.article.view'], now()->addHour()))
+        ->toThrow(InvalidArgumentException::class, 'Every requested token ability');
+
+    app(Context::class)->setSite($this->foreign);
+    EntryType::create(['handle' => 'article', 'name' => 'Article', 'plural_name' => 'Articles']);
+    $role = Role::create(['handle' => 'api-editor', 'name' => 'API editor']);
+    $role->grant('entry.article.view');
+    DB::table('role_user')->insert(['role_id' => $role->id, 'user_id' => $this->actor->id]);
+    Permissions::forget();
+    $credential = SiteTokens::issue($this->actor, 'other Org', ['entry.article.view'], now()->addHour());
+
+    ($this->read)($credential, 'foreign')->assertOk()->assertExactJson(['site' => 'foreign']);
+    ($this->read)($credential, 'api')->assertUnauthorized();
+    app(Context::class)->setSite($this->site);
+    expect(fn () => SiteTokens::issue($this->actor, 'wrong Org', ['entry.article.view'], now()->addHour()))
+        ->toThrow(InvalidArgumentException::class, 'Every requested token ability');
+});
+
+it('does not borrow default-connection roles for a staff provider on another connection', function (): void {
+    $credential = SiteTokens::issue($this->actor, 'default staff', ['entry.article.view'], now()->addHour());
+    ($this->read)($credential)->assertOk();
+
+    config(['database.connections.api-fixture-staff-other' => config('database.connections.'.DB::getDefaultConnection())]);
+    $other = DB::connection('api-fixture-staff-other');
+    // Share the PDO so the second connection sees uncommitted fixtures; its distinct name still identifies
+    // a different staff source to the role resolver on every engine.
+    $other->setPdo(DB::connection()->getPdo());
+    $other->setReadPdo(DB::connection()->getPdo());
+    try {
+        config(['auth.providers.api-fixture-staff.model' => SiteTokenAlternateConnectionStaff::class]);
+        SiteTokens::register();
+        $actor = SiteTokenAlternateConnectionStaff::query()->findOrFail($this->actor->id);
+
+        expect(Permissions::isCurrentOrgMember($actor))->toBeTrue()
+            ->and(Permissions::assignmentsAreAbout($actor::class))->toBeFalse()
+            ->and(fn () => SiteTokens::issue($actor, 'wrong staff connection', ['entry.article.view'], now()->addHour()))
+            ->toThrow(InvalidArgumentException::class, 'Every requested token ability')
+            ->and(DB::table('site_api_tokens')->count())->toBe(1);
+
+        // A stored token for this provider passes authentication, then fails at the permission check.
+        $secret = str_repeat('a', 64);
+        $id = $other->table('site_api_tokens')->insertGetId([
+            'site_id' => $this->site->id,
+            'org_id' => $this->org->id,
+            'actor_id' => $actor->id,
+            'actor_model' => SiteTokenAlternateConnectionStaff::class,
+            'name' => 'alternate staff',
+            'token' => hash('sha256', $secret),
+            'abilities' => json_encode(['entry.article.view'], JSON_THROW_ON_ERROR),
+            'expires_at' => now()->addHour(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        ($this->read)("{$id}|{$secret}")->assertForbidden();
+        ($this->read)($credential)->assertUnauthorized();
+    } finally {
+        DB::purge('api-fixture-staff-other');
+    }
 });
 
 it('restores the prior context after a command succeeds or refuses', function (): void {
@@ -516,6 +602,7 @@ it('refuses writes outside the token Site, unavailable types and missing action 
     $send('PATCH', $credential, '/api/v1/entries/article/'.$sibling->id, ['title' => 'Wrong record'])->assertNotFound();
     $send('POST', $credential, '/api/v1/entries/article', ['title' => 'Wrong host'], 'sibling')->assertUnauthorized();
     $send('POST', $credential, '/api/v1/entries/article', ['title' => 'Wrong organisation'], 'foreign')->assertUnauthorized();
+    expect(DB::table('entries')->count())->toBe(2);
     app(Context::class)->setSite($this->site);
     expect(Entry::query()->findOrFail($entry->id)->title)->toBe('Current Site');
 });
