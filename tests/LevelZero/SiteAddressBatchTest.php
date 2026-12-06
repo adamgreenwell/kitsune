@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
+use Kitsune\Core\Models\AuditLog;
 use Kitsune\Core\Models\Org;
 use Kitsune\Core\Models\Site;
 use Kitsune\Core\Tenancy\Context;
@@ -83,6 +84,58 @@ it('rolls back a cancelled batch and lets the same prepared models be retried', 
     expect($moved->fresh()->canonical_host)->toBe('after.test')
         ->and($created->fresh()->canonical_host)->toBe('created.test')
         ->and($committed)->toBe(['first', 'second']);
+});
+
+it('rolls back address moves and earlier audit rows when an in-transaction audit refuses', function (): void {
+    $first = addressBatchSite('first', 'https://first.test');
+    $second = addressBatchSite('second', 'second.test');
+    $first->save();
+    $second->save();
+    $first->base_url = 'https://moved-first.test';
+    // A bare address changes its public claim when only its strategy changes.
+    $second->url_strategy = 'domain';
+
+    $refuseSecond = true;
+    $transactionLevels = [];
+    Site::saved(function (Site $site) use (&$transactionLevels): void {
+        if (! $site->wasChanged(['base_url', 'url_strategy'])) {
+            return;
+        }
+
+        $transactionLevels[] = $site->getConnection()->transactionLevel();
+        AuditLog::create([
+            'org_id' => $site->org_id,
+            'site_id' => $site->id,
+            'actor_type' => 'host.operator',
+            'actor_id' => 'approved-operator',
+            'action' => 'site.address.batch_changed',
+            'target_type' => $site->getMorphClass(),
+            'target_id' => (string) $site->getKey(),
+        ]);
+    });
+    AuditLog::creating(function (AuditLog $audit) use (&$refuseSecond, $second): void {
+        if ($refuseSecond && $audit->action === 'site.address.batch_changed'
+            && $audit->target_id === (string) $second->getKey()) {
+            throw new RuntimeException('The host audit refused the second move.');
+        }
+    });
+
+    expect(fn () => Site::saveAllInHostOrder([$first, $second]))
+        ->toThrow(RuntimeException::class, 'host audit refused')
+        ->and($first->fresh()->canonical_host)->toBe('first.test')
+        ->and($second->fresh()->canonical_host)->toBe('')
+        ->and($second->fresh()->path_prefix)->toBe('/second.test')
+        ->and(AuditLog::query()->where('action', 'site.address.batch_changed')->count())->toBe(0)
+        ->and($transactionLevels)->toBe([1, 1]);
+
+    $refuseSecond = false;
+    Site::saveAllInHostOrder([$first, $second]);
+    expect($first->fresh()->canonical_host)->toBe('moved-first.test')
+        ->and($second->fresh()->canonical_host)->toBe('second.test')
+        ->and($second->fresh()->path_prefix)->toBe('')
+        ->and(AuditLog::query()->where('action', 'site.address.batch_changed')->orderBy('id')->pluck('target_id')->all())
+        ->toBe([(string) $first->getKey(), (string) $second->getKey()])
+        ->and($transactionLevels)->toBe([1, 1, 1, 1]);
 });
 
 it('refuses outer transactions opened through Laravel or directly through PDO', function (): void {

@@ -233,6 +233,16 @@ try {
         actor: $actor,
         expected: $blueprint->entryTypes()[1]->fields,
     );
+    Auth::guard('web')->setUser($librarian);
+    requireDraftProbeRefusal(
+        static fn () => $fields->describe($site->id, 'studio_lesson', $actor),
+        'Draft access requires the active staff actor.',
+    );
+    requireDraftProbeRefusal(
+        static fn () => $fields->validate($site->id, 'studio_lesson', $actor, $reviewed['fingerprint'], ['summary' => 'Wrong actor']),
+        'Draft access requires the active staff actor.',
+    );
+    Auth::guard('web')->setUser($actor);
     $summary = $reviewed['fields']['summary'];
     $readings = $reviewed['fields']['readings'];
     requireDraftProbeCondition($reviewed['matches'] === true

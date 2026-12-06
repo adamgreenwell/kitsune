@@ -20,14 +20,14 @@
       "kind": "behavior",
       "status": "stable",
       "probe": "site-drafts",
-      "probe_sha256": "2325a99ebe61b275d0dcfb3be97ca820afc01f73f2c3da09d35098265a7bb3c1"
+      "probe_sha256": "8219830c6aabcc331dbdd41bd1c245abfd7ec9184da5a28b52317ed1ae8647d6"
     },
     {
       "name": "content.scoped-drafts",
       "kind": "behavior",
       "status": "stable",
       "probe": "site-drafts",
-      "probe_sha256": "2325a99ebe61b275d0dcfb3be97ca820afc01f73f2c3da09d35098265a7bb3c1"
+      "probe_sha256": "8219830c6aabcc331dbdd41bd1c245abfd7ec9184da5a28b52317ed1ae8647d6"
     },
     {
       "name": "site.address-batch",
@@ -265,14 +265,14 @@
       "kind": "interface",
       "status": "stable",
       "probe": "site-drafts",
-      "probe_sha256": "2325a99ebe61b275d0dcfb3be97ca820afc01f73f2c3da09d35098265a7bb3c1"
+      "probe_sha256": "8219830c6aabcc331dbdd41bd1c245abfd7ec9184da5a28b52317ed1ae8647d6"
     },
     {
       "name": "Kitsune\\Core\\Blueprints\\BlueprintDefinition::handle",
       "kind": "method",
       "status": "stable",
       "probe": "site-drafts",
-      "probe_sha256": "2325a99ebe61b275d0dcfb3be97ca820afc01f73f2c3da09d35098265a7bb3c1"
+      "probe_sha256": "8219830c6aabcc331dbdd41bd1c245abfd7ec9184da5a28b52317ed1ae8647d6"
     },
     {
       "name": "Kitsune\\Core\\Blueprints\\BlueprintDefinition::version",
@@ -286,147 +286,147 @@
       "kind": "method",
       "status": "stable",
       "probe": "site-drafts",
-      "probe_sha256": "2325a99ebe61b275d0dcfb3be97ca820afc01f73f2c3da09d35098265a7bb3c1"
+      "probe_sha256": "8219830c6aabcc331dbdd41bd1c245abfd7ec9184da5a28b52317ed1ae8647d6"
     },
     {
       "name": "Kitsune\\Core\\Blueprints\\BlueprintDefinition::roles",
       "kind": "method",
       "status": "stable",
       "probe": "site-drafts",
-      "probe_sha256": "2325a99ebe61b275d0dcfb3be97ca820afc01f73f2c3da09d35098265a7bb3c1"
+      "probe_sha256": "8219830c6aabcc331dbdd41bd1c245abfd7ec9184da5a28b52317ed1ae8647d6"
     },
     {
       "name": "Kitsune\\Core\\Blueprints\\BlueprintRegistrar",
       "kind": "class",
       "status": "stable",
       "probe": "site-drafts",
-      "probe_sha256": "2325a99ebe61b275d0dcfb3be97ca820afc01f73f2c3da09d35098265a7bb3c1"
+      "probe_sha256": "8219830c6aabcc331dbdd41bd1c245abfd7ec9184da5a28b52317ed1ae8647d6"
     },
     {
       "name": "Kitsune\\Core\\Blueprints\\BlueprintRegistrar::register",
       "kind": "method",
       "status": "stable",
       "probe": "site-drafts",
-      "probe_sha256": "2325a99ebe61b275d0dcfb3be97ca820afc01f73f2c3da09d35098265a7bb3c1"
+      "probe_sha256": "8219830c6aabcc331dbdd41bd1c245abfd7ec9184da5a28b52317ed1ae8647d6"
     },
     {
       "name": "Kitsune\\Core\\Blueprints\\Declarations\\EntryTypeDeclaration",
       "kind": "class",
       "status": "stable",
       "probe": "site-drafts",
-      "probe_sha256": "2325a99ebe61b275d0dcfb3be97ca820afc01f73f2c3da09d35098265a7bb3c1"
+      "probe_sha256": "8219830c6aabcc331dbdd41bd1c245abfd7ec9184da5a28b52317ed1ae8647d6"
     },
     {
       "name": "Kitsune\\Core\\Blueprints\\Declarations\\EntryTypeDeclaration::__construct",
       "kind": "method",
       "status": "stable",
       "probe": "site-drafts",
-      "probe_sha256": "2325a99ebe61b275d0dcfb3be97ca820afc01f73f2c3da09d35098265a7bb3c1"
+      "probe_sha256": "8219830c6aabcc331dbdd41bd1c245abfd7ec9184da5a28b52317ed1ae8647d6"
     },
     {
       "name": "Kitsune\\Core\\Blueprints\\Declarations\\EntryTypeDeclaration::$fields",
       "kind": "property",
       "status": "stable",
       "probe": "site-drafts",
-      "probe_sha256": "2325a99ebe61b275d0dcfb3be97ca820afc01f73f2c3da09d35098265a7bb3c1"
+      "probe_sha256": "8219830c6aabcc331dbdd41bd1c245abfd7ec9184da5a28b52317ed1ae8647d6"
     },
     {
       "name": "Kitsune\\Core\\Blueprints\\Declarations\\FieldDeclaration",
       "kind": "class",
       "status": "stable",
       "probe": "site-drafts",
-      "probe_sha256": "2325a99ebe61b275d0dcfb3be97ca820afc01f73f2c3da09d35098265a7bb3c1"
+      "probe_sha256": "8219830c6aabcc331dbdd41bd1c245abfd7ec9184da5a28b52317ed1ae8647d6"
     },
     {
       "name": "Kitsune\\Core\\Blueprints\\Declarations\\FieldDeclaration::__construct",
       "kind": "method",
       "status": "stable",
       "probe": "site-drafts",
-      "probe_sha256": "2325a99ebe61b275d0dcfb3be97ca820afc01f73f2c3da09d35098265a7bb3c1"
+      "probe_sha256": "8219830c6aabcc331dbdd41bd1c245abfd7ec9184da5a28b52317ed1ae8647d6"
     },
     {
       "name": "Kitsune\\Core\\Blueprints\\Declarations\\RoleDeclaration",
       "kind": "class",
       "status": "stable",
       "probe": "site-drafts",
-      "probe_sha256": "2325a99ebe61b275d0dcfb3be97ca820afc01f73f2c3da09d35098265a7bb3c1"
+      "probe_sha256": "8219830c6aabcc331dbdd41bd1c245abfd7ec9184da5a28b52317ed1ae8647d6"
     },
     {
       "name": "Kitsune\\Core\\Blueprints\\Declarations\\RoleDeclaration::__construct",
       "kind": "method",
       "status": "stable",
       "probe": "site-drafts",
-      "probe_sha256": "2325a99ebe61b275d0dcfb3be97ca820afc01f73f2c3da09d35098265a7bb3c1"
+      "probe_sha256": "8219830c6aabcc331dbdd41bd1c245abfd7ec9184da5a28b52317ed1ae8647d6"
     },
     {
       "name": "Kitsune\\Core\\Content\\SiteDraftFields",
       "kind": "class",
       "status": "stable",
       "probe": "site-drafts",
-      "probe_sha256": "2325a99ebe61b275d0dcfb3be97ca820afc01f73f2c3da09d35098265a7bb3c1"
+      "probe_sha256": "8219830c6aabcc331dbdd41bd1c245abfd7ec9184da5a28b52317ed1ae8647d6"
     },
     {
       "name": "Kitsune\\Core\\Content\\SiteDraftFields::describe",
       "kind": "method",
       "status": "stable",
       "probe": "site-drafts",
-      "probe_sha256": "2325a99ebe61b275d0dcfb3be97ca820afc01f73f2c3da09d35098265a7bb3c1"
+      "probe_sha256": "8219830c6aabcc331dbdd41bd1c245abfd7ec9184da5a28b52317ed1ae8647d6"
     },
     {
       "name": "Kitsune\\Core\\Content\\SiteDraftFields::validate",
       "kind": "method",
       "status": "stable",
       "probe": "site-drafts",
-      "probe_sha256": "2325a99ebe61b275d0dcfb3be97ca820afc01f73f2c3da09d35098265a7bb3c1"
+      "probe_sha256": "8219830c6aabcc331dbdd41bd1c245abfd7ec9184da5a28b52317ed1ae8647d6"
     },
     {
       "name": "Kitsune\\Core\\Content\\SiteDraftWriter",
       "kind": "class",
       "status": "stable",
       "probe": "site-drafts",
-      "probe_sha256": "2325a99ebe61b275d0dcfb3be97ca820afc01f73f2c3da09d35098265a7bb3c1"
+      "probe_sha256": "8219830c6aabcc331dbdd41bd1c245abfd7ec9184da5a28b52317ed1ae8647d6"
     },
     {
       "name": "Kitsune\\Core\\Content\\SiteDraftWriter::save",
       "kind": "method",
       "status": "stable",
       "probe": "site-drafts",
-      "probe_sha256": "2325a99ebe61b275d0dcfb3be97ca820afc01f73f2c3da09d35098265a7bb3c1"
+      "probe_sha256": "8219830c6aabcc331dbdd41bd1c245abfd7ec9184da5a28b52317ed1ae8647d6"
     },
     {
       "name": "Kitsune\\Core\\Content\\SiteDraftSnapshot",
       "kind": "class",
       "status": "stable",
       "probe": "site-drafts",
-      "probe_sha256": "2325a99ebe61b275d0dcfb3be97ca820afc01f73f2c3da09d35098265a7bb3c1"
+      "probe_sha256": "8219830c6aabcc331dbdd41bd1c245abfd7ec9184da5a28b52317ed1ae8647d6"
     },
     {
       "name": "Kitsune\\Core\\Content\\SiteDraftSnapshot::read",
       "kind": "method",
       "status": "stable",
       "probe": "site-drafts",
-      "probe_sha256": "2325a99ebe61b275d0dcfb3be97ca820afc01f73f2c3da09d35098265a7bb3c1"
+      "probe_sha256": "8219830c6aabcc331dbdd41bd1c245abfd7ec9184da5a28b52317ed1ae8647d6"
     },
     {
       "name": "Kitsune\\Core\\Blueprints\\OnCollision",
       "kind": "enum",
       "status": "stable",
       "probe": "site-drafts",
-      "probe_sha256": "2325a99ebe61b275d0dcfb3be97ca820afc01f73f2c3da09d35098265a7bb3c1"
+      "probe_sha256": "8219830c6aabcc331dbdd41bd1c245abfd7ec9184da5a28b52317ed1ae8647d6"
     },
     {
       "name": "Kitsune\\Core\\Blueprints\\OnCollision::Fail",
       "kind": "enum_case",
       "status": "stable",
       "probe": "site-drafts",
-      "probe_sha256": "2325a99ebe61b275d0dcfb3be97ca820afc01f73f2c3da09d35098265a7bb3c1"
+      "probe_sha256": "8219830c6aabcc331dbdd41bd1c245abfd7ec9184da5a28b52317ed1ae8647d6"
     },
     {
       "name": "Kitsune\\Core\\Blueprints\\OnCollision::Skip",
       "kind": "enum_case",
       "status": "stable",
       "probe": "site-drafts",
-      "probe_sha256": "2325a99ebe61b275d0dcfb3be97ca820afc01f73f2c3da09d35098265a7bb3c1"
+      "probe_sha256": "8219830c6aabcc331dbdd41bd1c245abfd7ec9184da5a28b52317ed1ae8647d6"
     },
     {
       "name": "blueprint.additive-upgrade",

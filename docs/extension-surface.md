@@ -17,6 +17,10 @@ described in this guide. [Extension compatibility and deprecation](extension-com
 | Batch Site address changes | `Site::saveAllInHostOrder()` from #71. Qualify its outer transaction requirement, a single Org and connection, returned saved models, and rollback and retry behavior. | Hostname locks, origin queries, and observer checks. This batch covers Site rows and their address claims. The draft entry writer covers an Entry and its verified relations in the selected Site. Plugin tables retain their own persistence boundary. [Batch draft](https://github.com/adamgreenwell/kitsune/pull/479) |
 | Plugin author tools | The SDK test base and scope fixture, the explicit source validator workflow, and the optional Boost guidelines. Qualify the authoritative example as an installed package. | Static-analysis heuristics, review workflow plumbing, and trust-admission decisions. [Plugin integration guide](plugin-integrations.md) |
 
+For draft authoring, pass the current authenticated staff actor to `SiteDraftFields::describe()` and `validate()`, `SiteDraftWriter::save()`, and `SiteDraftSnapshot::read()`. Each call refuses a different or missing active actor, then checks the current Site, Org and relevant entry grants. A web route must derive the actor from authentication, never from a request-supplied user ID. An operator import without a staff session uses the separately approved import journal.
+
+`Site::saveAllInHostOrder()` is a model-level lock and transaction primitive, not an address-management permission or audit gate. A host-facing workflow must authenticate an Org owner, or enforce an explicit address-management policy for the current Org and every Site. It must confirm any move or withdrawal of a live address and record each effective change inside the batch's transaction, aborting if the audit cannot be written. The batch refuses a caller-owned outer transaction; a host that cannot provide these controls must not expose it as a route. The single-Site `kitsune:site` operator command has its own confirmation and audit path.
+
 ### Candidate Blade contract
 
 A theme uses a handle of up to 48 characters. Its manifest declares

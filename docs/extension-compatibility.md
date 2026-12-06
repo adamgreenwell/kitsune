@@ -158,6 +158,9 @@ php tools/extension-compatibility/probes/site-drafts.php /path/to/candidate/vend
 ```
 
 The v1.2 freeze selects which authoring behaviors the release inventory covers.
+The proposed services bind the supplied actor to the active authenticated staff
+user for field inspection, validation, draft writes, and snapshots. A host route
+must use that current actor and must not accept an actor ID from the request.
 
 ## Rehearse additive blueprint upgrades
 
@@ -204,6 +207,17 @@ write. The probe checks rollback, confirms that caller-owned transactions and
 mixed Orgs or connections are refused, then retries the same prepared models.
 It checks saved copies, after-commit callbacks, and public resolution of the new
 addresses, including a path-prefixed Site. [ADR-021](decision-log.md#adr-021--sites-a-third-structural-level-and-filaments-tenant-is-the-site)
+
+This probe qualifies concurrency and rollback, not permission or audit admission.
+Before exposing a batch through a host route, require current Org-owner authority
+or an explicit address-management policy for every Site, confirm a live address
+move or withdrawal, and audit each real change within the batch transaction.
+The method refuses an outer transaction and does not perform those host checks.
+Register a host `Site::saved` observer before the batch. For each effective
+`base_url` or `url_strategy` change, write the audit row on the Site connection
+and throw if the audit cannot be recorded. The batch owns and commits its
+transaction before it returns, so an audit attempted afterward cannot roll
+back its Site changes.
 
 ```sh
 php tools/extension-compatibility/probes/site-address-batch.php /path/to/candidate/vendor/autoload.php
