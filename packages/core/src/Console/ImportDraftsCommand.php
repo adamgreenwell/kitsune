@@ -28,6 +28,7 @@ use Kitsune\Core\Imports\StructuredDraftInput;
 use Kitsune\Core\Imports\WordPressBodyRead;
 use Kitsune\Core\Imports\WordPressDatabaseExport;
 use Kitsune\Core\Imports\WordPressDraftInput;
+use Kitsune\Core\Imports\WordPressRowExclusions;
 use Kitsune\Core\Imports\WordPressSourceInput;
 use Kitsune\Core\Imports\WordPressTaxonomyMap;
 use Kitsune\Core\Imports\WordPressWxrExport;
@@ -62,6 +63,7 @@ final class ImportDraftsCommand extends Command
         {--wordpress-body=* : Map a raw WordPress post type as source-type=rich-text-field}
         {--wordpress-inline-media= : Reviewed local inventory of inline images}
         {--wordpress-taxonomy= : Reviewed local WordPress taxonomy map}
+        {--wordpress-exclusions= : Reviewed local list of exact offline database rows to omit}
         {--type=* : Map a source type as source-name=destination-handle}
         {--complete : Confirm that the supplied rows cover the intended draft import}
         {--media-manifest= : Local JSON list of media descriptors for preview}
@@ -119,6 +121,10 @@ final class ImportDraftsCommand extends Command
             if ($taxonomyPath !== null && $action !== 'preview') {
                 throw new InvalidArgumentException('Select the WordPress taxonomy map when previewing the source.');
             }
+            $exclusionsPath = $this->option('wordpress-exclusions');
+            if ($exclusionsPath !== null && ($action !== 'preview' || $this->option('format') !== 'wordpress-database')) {
+                throw new InvalidArgumentException('WordPress row exclusions are only available when previewing an offline WordPress database.');
+            }
             if ($action !== 'preview' && ($this->option('wordpress-body') !== [] || $this->option('wordpress-inline-media') !== null)) {
                 throw new InvalidArgumentException('Select WordPress body fields when previewing the source.');
             }
@@ -131,6 +137,9 @@ final class ImportDraftsCommand extends Command
                 }
                 $taxonomy = $taxonomyPath === null ? null : WordPressTaxonomyMap::read($this->readLocalFile($taxonomyPath));
                 $source = $this->requiredOption('source');
+                $exclusions = $exclusionsPath === null ? null : WordPressRowExclusions::read(
+                    $this->readLocalFile($exclusionsPath), $source, $this->requiredOption('wordpress-blog'), $this->requiredOption('wordpress-prefix'),
+                );
                 $destination = $this->destinationTypes($site);
                 $bodyFields = $this->wordpressBodyFields($format, $site, $destination);
                 $bodyRead = $bodyFields === [] ? null : new WordPressBodyRead(array_map(strval(...), array_keys($bodyFields)));
@@ -145,7 +154,7 @@ final class ImportDraftsCommand extends Command
                     [$snapshot, $acfSchema] = $this->wordpressSourceAndSchema($format, $site, $bodyRead, $taxonomy !== null);
                     $plan = $sourceInput->preview(
                         $format === 'wxr' ? 'wxr' : 'direct', $snapshot, $source, $acfSchema,
-                        $destination, $complete, $media, $mediaRoot, $bodyFields, $inline, $taxonomy,
+                        $destination, $complete, $media, $mediaRoot, $bodyFields, $inline, $taxonomy, exclusions: $exclusions,
                     );
                 } else {
                     $plan = match ($format) {

@@ -26,6 +26,7 @@ use Kitsune\Core\Imports\ImportRedirectPlan;
 use Kitsune\Core\Imports\ImportSchema;
 use Kitsune\Core\Imports\StructuredDraftInput;
 use Kitsune\Core\Imports\WordPressDatabaseExport;
+use Kitsune\Core\Imports\WordPressRowExclusions;
 use Kitsune\Core\Imports\WordPressSourceInput;
 use Kitsune\Core\Media\MediaDelivery;
 use Kitsune\Core\Media\MediaDisks;
@@ -968,6 +969,92 @@ it('requires a separate offline source connection for WordPress database preview
         ->and(ImportSource::query()->count())->toBe(0);
 });
 
+it('omits only exact reviewed WordPress rows and binds the inventory to approval', function (): void {
+    $blog = 'https://fixture.example.test';
+    $key = 'fixture-wordpress';
+    $common = [
+        'parent' => '0', 'utc' => '2025-01-01 12:00:00', 'meta' => [],
+        'content_sha256' => hash('sha256', 'Fixture content'),
+    ];
+    $rows = [
+        $common + ['id' => '1', 'type' => 'post', 'status' => 'publish', 'title' => 'Published', 'slug' => 'published'],
+        $common + ['id' => '2', 'type' => 'revision', 'status' => 'inherit', 'title' => 'Revision', 'slug' => 'revision'],
+        $common + ['id' => '3', 'type' => 'post', 'status' => 'pending', 'title' => 'Pending', 'slug' => 'pending'],
+    ];
+    $inventoryRow = static fn (array $row): array => [
+        'source_id' => $row['id'], 'post_type' => $row['type'], 'post_status' => $row['status'], 'content_sha256' => $row['content_sha256'],
+    ];
+    $inventory = static fn (array $entries): string => json_encode([
+        'format' => 1, 'source_key' => $key, 'source_blog' => $blog, 'table_prefix' => 'wp_', 'rows' => array_map($inventoryRow, $entries),
+    ], JSON_THROW_ON_ERROR);
+    $input = app(WordPressSourceInput::class);
+    $destination = ['post' => $this->type->id];
+    $preview = static function (array $sourceRows, ?WordPressRowExclusions $exclusions = null, string $prefix = 'wp_') use ($input, $key, $blog, $destination): ImportPlan {
+        $snapshot = hash('sha256', json_encode($sourceRows, JSON_THROW_ON_ERROR));
+
+        return $input->preview(
+            'direct', ['sha256' => $snapshot, 'blog' => $blog, 'table_prefix' => $prefix, 'rows' => $sourceRows], $key,
+            '{"blocked":false,"groups":[]}', $destination, true, [], null, exclusions: $exclusions,
+        );
+    };
+
+    $default = $preview($rows);
+    expect($default->complete)->toBeFalse()
+        ->and(array_column($default->findings, 'source_id'))->toBe(['2', '3']);
+
+    $bytes = $inventory([$rows[1], $rows[2]]);
+    $exclusions = WordPressRowExclusions::read($bytes, $key, $blog, 'wp_');
+    $approved = $preview($rows, $exclusions);
+    expect($approved->complete)->toBeTrue()
+        ->and(array_column($approved->records, 'source_id'))->toBe(['1'])
+        ->and($approved->sourceNotices)->toContain(
+            ['position' => 0, 'code' => 'wordpress-reviewed-operational-row-omitted', 'source_id' => '2'],
+            ['position' => 0, 'code' => 'wordpress-reviewed-source-row-omitted', 'source_id' => '3'],
+        )
+        ->and($preview($rows, WordPressRowExclusions::read($bytes."\n", $key, $blog, 'wp_'))->digest())->not->toBe($approved->digest());
+
+    $changed = array_replace($rows, [1 => array_replace($rows[1], ['content_sha256' => hash('sha256', 'Changed content')])]);
+    $changedStatus = array_replace($rows, [2 => array_replace($rows[2], ['status' => 'private'])]);
+    $attachment = $common + ['id' => '4', 'type' => 'attachment', 'status' => 'inherit', 'title' => 'Photo', 'slug' => 'photo'];
+    $allExclusions = WordPressRowExclusions::read($inventory([...$rows, $attachment]), $key, $blog, 'wp_');
+    foreach ([
+        [$preview($changed, $exclusions), ['2']],
+        [$preview($changedStatus, $exclusions), ['3']],
+        [$preview([$rows[0], $rows[2]], $exclusions), ['2']],
+        [$preview([...$rows, $attachment], $allExclusions), ['1', '4']],
+    ] as [$held, $expectedUnused]) {
+        $unused = array_filter($held->findings, static fn (array $finding): bool => $finding['code'] === 'wordpress-finding-unmatched-row-exclusion');
+        expect($held->complete)->toBeFalse()
+            ->and(array_column($unused, 'source_id'))->toBe($expectedUnused);
+    }
+
+    expect(fn () => WordPressRowExclusions::read($bytes, $key, $blog, 'wrong_'))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => WordPressRowExclusions::read($bytes, 'other-source', $blog, 'wp_'))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => WordPressRowExclusions::read($bytes, $key, $blog.'/other', 'wp_'))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => $preview($rows, $exclusions, 'wrong_'))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => WordPressRowExclusions::read($inventory([$rows[1], $rows[1]]), $key, $blog, 'wp_'))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => WordPressRowExclusions::read(str_replace('"format":1', '"format":1,"format":1', $bytes), $key, $blog, 'wp_'))
+        ->toThrow(InvalidArgumentException::class)
+        ->and(Entry::count())->toBe(0);
+
+    $this->journal->apply($approved->report(), $approved->digest());
+    expect(Entry::query()->sole()->title)->toBe('Published');
+});
+
+it('only accepts WordPress row exclusions for an offline database preview', function (): void {
+    $kernel = app(Kernel::class);
+    $kernel->registerCommand(app(ImportDraftsCommand::class));
+    foreach ([['preview', 'wxr'], ['preview', 'wordpress-direct'], ['apply', 'wordpress-database']] as [$action, $format]) {
+        $output = new BufferedOutput;
+        $exit = $kernel->call('kitsune:import-drafts', [
+            'action' => $action, 'path' => 'unused.json', '--org' => 'home', '--site' => 'home',
+            '--format' => $format, '--wordpress-exclusions' => 'unused-exclusions.json',
+        ], $output);
+        expect($exit)->toBe(1)->and($output->fetch())->toMatch('/only available when previewing an offline\s+WordPress database/');
+    }
+    expect(Entry::count())->toBe(0);
+});
+
 it('streams a local WXR export through the operator command for the confirmed blog', function (): void {
     if (! class_exists(XMLReader::class)) {
         $this->markTestSkipped('This import format requires PHP XMLReader.');
@@ -1428,6 +1515,30 @@ it('previews offline WordPress taxonomy from a read-only source snapshot', funct
         expect($status)->toBe(1)->and($bytes)->toMatch('/missing or\s+unreadable/');
         [$status, $bytes] = $preview(['--wordpress-taxonomy' => null]);
         expect($status)->toBe(0)->and(ImportPlan::restore($bytes)->records)->toHaveCount(1);
+
+        $source->table($prefix.'posts')->insert([
+            'ID' => 42, 'post_type' => 'revision', 'post_status' => 'inherit', 'post_parent' => 20,
+            'post_name' => 'article-revision', 'post_title' => 'Article revision',
+            'post_date_gmt' => '2025-01-01 13:00:00', 'post_content' => 'Reviewed revision',
+        ]);
+        [$status, $bytes] = $preview(['--wordpress-taxonomy' => null]);
+        expect($status)->toBe(1)->and(array_column(ImportPlan::restore($bytes)->findings, 'source_id'))->toBe(['42']);
+
+        file_put_contents($temporary.'/exclusions.json', json_encode([
+            'format' => 1, 'source_key' => 'offline-wordpress-taxonomy', 'source_blog' => $blog, 'table_prefix' => $prefix,
+            'rows' => [[
+                'source_id' => '42', 'post_type' => 'revision', 'post_status' => 'inherit',
+                'content_sha256' => hash('sha256', 'Reviewed revision'),
+            ]],
+        ], JSON_THROW_ON_ERROR));
+        [$status, $bytes] = $preview(['--wordpress-taxonomy' => null, '--wordpress-exclusions' => $temporary.'/exclusions.json']);
+        $approvedExclusion = ImportPlan::restore($bytes);
+        expect($status)->toBe(0)->and($approvedExclusion->complete)->toBeTrue()
+            ->and(array_column($approvedExclusion->records, 'source_id'))->toBe(['20'])
+            ->and($approvedExclusion->sourceNotices)->toContain(
+                ['position' => 0, 'code' => 'wordpress-reviewed-operational-row-omitted', 'source_id' => '42'],
+            )
+            ->and($source->table($prefix.'posts')->count())->toBe(2);
     } finally {
         foreach (array_reverse($created) as $table) {
             $source->statement("DROP TABLE `{$prefix}{$table}`");
