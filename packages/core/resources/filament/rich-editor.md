@@ -33,6 +33,26 @@ publisher uses the existing path and adds the new SHA-256 prefix to its URL.
 | Patched Filament build before notices | `8b925d206c2824e02fa9b316bb9e8fd297a379ed992f66b119e82563d3aeae68` |
 | Packaged component with notices | `5122f7020fe6af15ce51e14821758dcf97dcd68cc63c4693caf614625bb16684` |
 
+## Filament 5.12.5
+
+Start from [Filament 5.12.5](https://github.com/filamentphp/filament/tree/4dca05875d56df4bb63d3f6fbce75ee813b8d611)
+and run `npm ci --ignore-scripts`. Its lock already contains Tiptap 3.35.1,
+which retains the image resizer cleanup, so do not apply the old
+`filament-rich-editor-dependencies.patch`. Apply `tiptap-closest-attributes.patch`
+to [Tiptap 3.35.1](https://github.com/ueberdosis/tiptap/tree/4ada1359eb258ef4c3da2da605210b7afe9ec06c)
+and transplant its `NodePos.closest` change into the locked
+`@tiptap/core/dist/index.js`. The same `prosemirror-tables-rowspan.patch`
+applies to the ProseMirror Tables 1.8.5 source from step 3; update only its
+`clipCells` calculation in the locked ESM file. Run `npm run build:js` and
+prepend the updated bundled notices in `rich-editor-5.12.5.js`. The
+5.12.3/5.12.4 asset remains available.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Stock Filament component | `2154c493ad44edd88533c5495493e6e7fc4c160b3e4479d344bedf59997ff703` |
+| Patched Filament build before notices | `bc4aea993c68dff738f5c82d017bb8f61b5198df83df4545ef58406908721482` |
+| Packaged component with notices | `ef40a13f62be2612a6dd965f7347dafa10cc725547332769efccfd3097788f48` |
+
 [Ancestor matching #381](https://github.com/adamgreenwell/kitsune/issues/381) ·
 [Resizer listeners #382](https://github.com/adamgreenwell/kitsune/issues/382) ·
 [Pasted row spans #383](https://github.com/adamgreenwell/kitsune/issues/383)
