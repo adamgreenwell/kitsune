@@ -182,7 +182,7 @@ final readonly class ImportJournal
                 ];
             }
 
-            return array_values($invalid);
+            return $invalid === [] ? [['code' => 'invalid-field-values']] : array_values($invalid);
         }
 
         $action['expected_revision_id'] = $expectedRevision;

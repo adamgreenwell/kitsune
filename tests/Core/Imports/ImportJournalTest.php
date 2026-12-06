@@ -14,7 +14,9 @@ use Illuminate\Filesystem\Filesystem;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Once;
+use Illuminate\Validation\ValidationException;
 use Kitsune\Core\Console\ImportDraftsCommand;
 use Kitsune\Core\Http\Middleware\ResolveSiteFromRequest;
 use Kitsune\Core\Http\Middleware\SetSiteLocale;
@@ -840,6 +842,23 @@ it('validates custom fields through the same contract as the Site API in both fo
     expect($changed->complete)->toBeTrue()
         ->and($this->journal->apply($changed->report(), $changed->digest()))->toBe([$id])
         ->and($entry->fresh()->values)->toBe(['summary' => 'Updated summary', 'sort_order' => 7]);
+});
+
+it('keeps an unlabelled validation failure as a blocking import finding', function (): void {
+    $failure = ValidationException::withMessages([]);
+    Validator::shouldReceive('make')->once()->andThrow($failure);
+
+    $input = app(StructuredDraftInput::class);
+    $row = [[
+        'entry_type' => 'catalogue', 'source_type' => 'article', 'source_id' => '42',
+        'title' => 'First', 'slug' => 'first',
+    ]];
+    $plan = $input->preview('json', 'catalogue', json_encode($row, JSON_THROW_ON_ERROR), ['catalogue' => $this->type->id], true);
+
+    expect($plan->complete)->toBeFalse()
+        ->and($plan->findings)->toBe([['position' => 1, 'code' => 'invalid-field-values']])
+        ->and($plan->records)->toBe([])
+        ->and(Entry::count())->toBe(0);
 });
 
 it('resolves ordered forward links by typed source ID and resumes atomically after a link receipt fails', function (): void {
