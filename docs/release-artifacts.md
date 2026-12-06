@@ -6,6 +6,20 @@ download verifier and pinned instruction generator**. Native and Docker installe
 bytes under #215/#216. Host qualification, real key custody and publication remain separate gates.
 There is no production public key, supported download URL or usable release one-liner in this document.
 
+## CI for the selected commit
+
+Use the full CI matrix for the release candidate. A push to `main` runs a smaller merge check, and a PR's
+full matrix may have tested a different merge tree if `main` advanced.
+
+When the candidate is the tip of `main`, set `candidate_sha` to its full commit hash and run:
+
+```sh
+gh workflow run ci.yml --ref main -f "expected_sha=$candidate_sha"
+```
+
+If the ref moved before dispatch, the scope job fails before starting the matrix. Record the successful
+run and its commit in the [release acceptance issue](https://github.com/adamgreenwell/kitsune/issues/220).
+
 ## Signature and trust root
 
 The candidate format uses detached **RSA PKCS#1 v1.5 with SHA-256**, with a 3072–8192-bit RSA key.
@@ -215,11 +229,20 @@ contract, not a claim that any release exists there. The key is checked before a
 verification and complete schema/identity checks precede requesting the payload. Other-platform payloads
 are not fetched. Missing signatures, unsupported formats, wrong pins, hashes and sizes all refuse.
 
+Pass both `--manifest-sha256` and `--signature-sha256` to require the exact release metadata from a reviewed
+instruction record. The verifier checks each file when it receives it and stops before requesting the archive
+if a checksum differs.
+
 curl configuration is disabled explicitly. Transfers require verified TLS and HTTP **200**, refuse every
 redirect without following it (even if curl exits zero), and bound time and byte counts. Private download
 files live on the output filesystem with restrictive permissions. After exact size/hash checks, exclusive
 hard-link promotion refuses an existing or racing destination; there is no overwrite/copy fallback.
 Only the invocation's fixed temporary files are removed. Any refusal exits nonzero with no success receipt.
+
+For a self-host installation, add `--retain=release-inputs` to fetch. The receipt names a new private
+`release_directory` relative to the requested output directory. It contains the selected archive,
+`release.manifest` and `release.manifest.sig` from the same verified download. Keep using the
+independently trusted public key.
 
 ## Generate a concrete distribution record
 
@@ -244,7 +267,8 @@ bootstrap/payload sizes and hashes, literal versioned routes, and four operator 
 1. `download` obtains the bootstrap into a private directory, checks HTTP200, size and the embedded SHA-256,
    and exclusively promotes it to a checksum-named local file.
 2. `inspect` opens that local script with `less`. Inspection is the operator's deliberate step.
-3. `run` rechecks the local script's size/hash before invoking its authenticated selected-payload fetch.
+3. `run` rechecks the local script's size and checksum. It passes the recorded manifest and signature
+   checksums to the verifier before the selected payload is fetched.
 4. `one_liner` combines download and run with the same literal pins and checks. It skips inspection only.
 
 The operator obtains this record and its fingerprint through an independently trusted, reviewed channel,
@@ -252,8 +276,12 @@ and places the separately trusted public key at `./release-public.pem` in an ope
 directory. The commands run there. They never download a key/checksum to establish its own trust or pipe an
 unverified HTTP response into Bash. They preserve existing files, and refuse a changed inspected bootstrap.
 Run generated commands with Bash; both forms leave one verified payload for a later explicit install step.
-Neither form executes/extracts that payload or qualifies its host, platform, package resolution or upgrade
-origin. Final installer invocation instructions are supplied when #215/#216 integrate their actual formats.
+For a native application archive, the record also provides `install_run` and `install_one_liner`.
+Use `install_run` after inspecting the downloaded bootstrap, or use `install_one_liner` to
+download and verify in one command. Read `release_directory` in the final JSON receipt, then use
+its three files with the [native installer](../deploy/self-host/native/README.md#verify-and-install)
+or [Docker build](../deploy/self-host/docker/README.md#verify-and-build-the-image).
+The commands stop at verified input files.
 
 Generation is offline and reports `publication_verified: false`. It makes no request and cannot establish
 that a URL exists, redirects are absent on the real host, or publication was authorized. A concrete test

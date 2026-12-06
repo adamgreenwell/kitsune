@@ -1,7 +1,8 @@
 # Filament Code Editor
 
-Kitsune replaces the stock Code Editor component from Filament 5.12.3 and
-5.12.4 when its installed path and digest match. The normal Filament publisher
+Kitsune replaces qualified stock Code Editor components from Filament 5.12.3
+through 5.12.5 when the installed path and digest match. Versions 5.12.3 and
+5.12.4 share one replacement; 5.12.5 has a separate build. The Filament publisher
 writes the replacement to the same public path and adds its SHA-256 prefix to
 the asset version. Code Editor settings and the available language extensions
 use the same Filament API.
@@ -63,6 +64,35 @@ use the same Filament API.
 | Stock Filament component | `158e20e29925487a50f0b46701dc445b23a8dc543c3c350c945d6d31077a000d` |
 | Patched Filament build before notices | `b6cdbb444e05d438e57825c3beadf78d39f3092b0c71367a6029074563e02743` |
 | Packaged component with notices | `b39551fca22e96675addf265baea987d8cb613f8009ea9b94ca32978664e983a` |
+
+## Filament 5.12.5
+
+Start from [Filament 5.12.5](https://github.com/filamentphp/filament/tree/4dca05875d56df4bb63d3f6fbce75ee813b8d611)
+and run `npm ci --ignore-scripts`. Its locked autocomplete is already 6.20.4,
+and its HTML parser and language packages remain 1.3.13 and 6.4.12, so steps
+6–8 above still apply. Its JavaScript lock also includes
+`@codemirror/streamparser` 6.0.0; the packaged notice covers it.
+
+For the changed packages, apply the same source patches to CodeMirror View
+6.44.2 at `139478818ccfd18b2625d3b6a7e5449087065225`, Commands 6.11.2 at
+`2d2511920a7201ba65e3a9d86e5bd941aef8dc25`, and Lezer PHP 1.0.6 at
+`5222344cf05e15c86d5bd480e2d523e611a30be5`. Build the unmodified and
+patched sources. The unmodified Commands and PHP ESM files match the locked
+npm files byte for byte, so their patched ESM files can replace those two
+dependencies. The unmodified View build differs from the locked npm file in
+unrelated generated syntax; transplant only the patched `rectangleFor` and
+`startHover` sections after matching their original contents. Likewise,
+transplant only the patched HTML tokenizer and attribute-completion sections
+from steps 7–8. Keep all other bytes from Filament's locked dependencies.
+
+Run `npm run build:js` and prepend the updated bundled notices in
+`code-editor-5.12.5.js`. The 5.12.3/5.12.4 asset remains available.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Stock Filament component | `502311c9f5cccfe9cbdd61b40782e800ef5279aa5e94ec01ba299bf00c5a0f32` |
+| Patched Filament build before notices | `c062af97991e21acd5fed49c9cde2c058331a0558dcbca7d2bdadb77cdd62d0c` |
+| Packaged component with notices | `cbe7aff84576f8f7705ffac9098115a087b9f4930adafee6324c86b71fc03c7f` |
 
 [Rectangular selection #364](https://github.com/adamgreenwell/kitsune/issues/364) ·
 [PHP hex escapes and heredoc labels #371](https://github.com/adamgreenwell/kitsune/issues/371) ·

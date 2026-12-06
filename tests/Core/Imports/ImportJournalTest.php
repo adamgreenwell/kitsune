@@ -583,6 +583,43 @@ it('uses the registered operator command for an exact preview, apply and status'
     }
 });
 
+it('explains a stale approval without changing the imported draft', function (): void {
+    $draft = journalFixtureDraft($this->type);
+    $first = $this->journal->preview('catalogue', 'json', hash('sha256', 'first snapshot'), [$draft], true);
+    $stale = $this->journal->preview(
+        'catalogue', 'json', hash('sha256', 'second snapshot'), [array_replace($draft, ['title' => 'Update'])], true,
+    );
+    [$entryId] = $this->journal->apply($first->report(), $first->digest());
+    $kernel = app(Kernel::class);
+    $kernel->registerCommand(app(ImportDraftsCommand::class));
+    $path = tempnam(sys_get_temp_dir(), 'kitsune-stale-approval-');
+    if ($path === false) {
+        throw new RuntimeException('Could not allocate fixture input.');
+    }
+
+    try {
+        file_put_contents($path, $stale->report());
+        $output = new BufferedOutput;
+        $exit = $kernel->call('kitsune:import-drafts', [
+            'action' => 'apply',
+            'path' => $path,
+            '--org' => 'home',
+            '--site' => 'home',
+            '--approval' => $stale->digest(),
+        ], $output);
+
+        $entry = Entry::findOrFail($entryId);
+        expect($exit)->toBe(1)
+            ->and($output->fetch())->toContain('The approved destination revision is stale.')
+            ->and($entry->title)->toBe($draft['title'])
+            ->and($entry->revisions()->count())->toBe(1)
+            ->and(ImportActionReceipt::count())->toBe(1)
+            ->and($this->journal->progress($stale->report(), $stale->digest())[0]['outcome'])->toBe('pending');
+    } finally {
+        unlink($path);
+    }
+});
+
 it('approves a local WordPress projection through the command and refuses its source findings', function (): void {
     $kernel = app(Kernel::class);
     $kernel->registerCommand(app(ImportDraftsCommand::class));
@@ -824,6 +861,49 @@ it('validates custom fields through the same contract as the Site API in both fo
         ->and($entry->fresh()->values)->toBe(['summary' => 'Updated summary', 'sort_order' => 7]);
 });
 
+it('previews quoted CSV records independently of the PHP regex limits', function (): void {
+    $storage = FieldStorage::create([
+        'handle' => 'summary', 'type' => 'textarea', 'pii_class' => 'none', 'cardinality' => 1,
+    ]);
+    Field::create([
+        'entry_type_id' => $this->type->id, 'field_storage_id' => $storage->id, 'label' => 'Summary',
+    ]);
+    $header = "source_type,source_id,entry_type,title,slug,values_json\r\n";
+    $summary = str_repeat('Printed "book". ', 1500);
+    $values = json_encode(['summary' => $summary], JSON_THROW_ON_ERROR);
+    $row = 'article,0042,catalogue,"Annual, ""quoted""'."\r\n".'reference",reference,"'
+        .str_replace('"', '""', $values)."\"\r\n";
+    $preview = fn (string $record) => app(StructuredDraftInput::class)->preview(
+        'csv', 'catalogue', $header.$record, ['catalogue' => $this->type->id], true,
+    );
+    $reference = $preview($row);
+    $jit = (string) ini_get('pcre.jit');
+    $backtrack = (string) ini_get('pcre.backtrack_limit');
+
+    try {
+        expect(ini_set('pcre.jit', '0'))->not->toBeFalse()
+            ->and(ini_set('pcre.backtrack_limit', '3000'))->not->toBeFalse();
+        $constrained = $preview($row);
+        $afterQuote = $preview(str_replace('reference",reference,', 'reference"x,reference,', $row));
+        $unclosed = $preview(substr($row, 0, -3));
+    } finally {
+        ini_set('pcre.backtrack_limit', $backtrack);
+        ini_set('pcre.jit', $jit);
+    }
+
+    expect($reference->complete)->toBeTrue()
+        ->and($constrained->report())->toBe($reference->report())
+        ->and($constrained->records[0]['source_id'])->toBe('0042')
+        ->and($constrained->records[0]['title'])->toBe("Annual, \"quoted\"\r\nreference")
+        ->and($constrained->records[0]['values']['summary'])->toBe($summary)
+        ->and($afterQuote->complete)->toBeFalse()
+        ->and(array_column($afterQuote->findings, 'position'))->toBe([1])
+        ->and($unclosed->complete)->toBeFalse()
+        ->and($unclosed->findings)->toBe($afterQuote->findings)
+        ->and(Entry::count())->toBe(0)
+        ->and(ImportSource::count())->toBe(0);
+});
+
 it('resolves ordered forward links by typed source ID and resumes atomically after a link receipt fails', function (): void {
     $storage = FieldStorage::create([
         'handle' => 'related_drafts', 'type' => 'relation', 'settings' => ['targetTypes' => ['catalogue']],
@@ -993,6 +1073,48 @@ it('requires a fresh approval when a destination field changes without changing 
         ->and($this->journal->apply($revised->report(), $revised->digest()))->toBe($committed)
         ->and(ImportActionReceipt::count())->toBe(1);
 });
+
+it('keeps committed receipts and holds pending actions after a schema edit', function (array $slugs, array $outcomes): void {
+    $storage = FieldStorage::create([
+        'handle' => 'summary', 'type' => 'text', 'pii_class' => 'none', 'cardinality' => 1,
+    ]);
+    $field = Field::create([
+        'entry_type_id' => $this->type->id, 'field_storage_id' => $storage->id, 'label' => 'Summary',
+    ]);
+    $relation = FieldStorage::create([
+        'handle' => 'related_drafts', 'type' => 'relation', 'cardinality' => 1, 'pii_class' => 'none',
+    ]);
+    Field::create(['entry_type_id' => $this->type->id, 'field_storage_id' => $relation->id, 'label' => 'Related drafts']);
+    $base = [
+        'entry_type' => 'catalogue', 'source_type' => 'article', 'source_id' => '1',
+        'title' => 'First', 'slug' => 'first', 'values' => ['summary' => 'Present either way'],
+    ];
+    $first = $base + ['links' => ['related_drafts' => [['source_type' => 'article', 'source_id' => '2']]]];
+    $second = array_replace($base, ['source_id' => '2', 'title' => 'Second', 'slug' => 'second']);
+    $bytes = json_encode([$first, $second], JSON_THROW_ON_ERROR);
+    $plan = app(StructuredDraftInput::class)->preview('json', 'catalogue', $bytes, ['catalogue' => $this->type->id], true);
+    expect($plan->complete)->toBeTrue();
+
+    ImportActionReceipt::created(static function (ImportActionReceipt $receipt) use ($field, $slugs): void {
+        if ($receipt->position === count($slugs)) {
+            $field->update(['is_required' => true]);
+        }
+    });
+
+    expect(fn () => $this->journal->apply($plan->report(), $plan->digest()))
+        ->toThrow(DomainException::class, 'destination schema changed')
+        ->and(Entry::orderBy('id')->pluck('slug')->all())->toBe($slugs)
+        ->and(Entry::where('slug', 'first')->firstOrFail()->relationState())->toBe([])
+        ->and(ImportMapping::count())->toBe(count($slugs))
+        ->and(ImportActionReceipt::count())->toBe(count($slugs));
+
+    $status = $this->journal->executionReport($plan->report(), $plan->digest());
+    expect($status['state'])->toBe('active')
+        ->and(array_column($status['records'], 'outcome'))->toBe($outcomes);
+})->with([
+    'before the next draft' => [['first'], ['created', 'pending', 'pending']],
+    'before linking drafts' => [['first', 'second'], ['created', 'created', 'pending']],
+]);
 
 it('plans former addresses from committed import identities and holds unroutable paths', function (): void {
     $theme = sys_get_temp_dir().'/kitsune-import-redirect-theme-'.bin2hex(random_bytes(8));
