@@ -1,5 +1,8 @@
 # Internal draft import rehearsal
 
+Use the [migration rehearsal runbook](migration-rehearsal-runbook.md) for the source and target scope, recovery
+point and operator acceptance that go with this command.
+
 The internal `kitsune:import-drafts` command is available when the host explicitly registers
 `Kitsune\Core\Console\ImportDraftsCommand`. Use it with a disposable destination and existing
 entry types. Each row supplies `source_type`, a stable string `source_id`, `entry_type`, `title`

@@ -21,13 +21,15 @@ use Livewire\LivewireServiceProvider;
 
 it('publishes a versioned form component replacement on install and repeated asset publication', function (
     string $componentId,
-    string $stockDigest,
-    string $patchedDigest,
+    array $replacements,
 ): void {
     $filament = InstalledVersions::getInstallPath('filament/forms');
     $version = InstalledVersions::getVersion('filament/forms');
     $stock = $filament.'/dist/components/'.$componentId.'.js';
-    expect(hash_file('sha256', $stock))->toBe($stockDigest, "Requalify or retire the packaged fix when the Filament {$componentId} asset changes.");
+    $stockDigest = (string) hash_file('sha256', $stock);
+    expect(array_key_exists($stockDigest, $replacements))->toBeTrue("Requalify or retire the packaged fix when the Filament {$componentId} asset changes.");
+    $patchedDigest = $replacements[$stockDigest]['digest'];
+    expect(hash_file('sha256', __DIR__.'/../../../packages/core/resources/filament/'.$replacements[$stockDigest]['file']))->toBe($patchedDigest);
 
     $assets = new AssetManager;
     app()->instance(AssetManager::class, $assets);
@@ -79,22 +81,30 @@ it('publishes a versioned form component replacement on install and repeated ass
 })->with([
     'File Upload' => [
         'file-upload',
-        '4282a7d6e33809d18634859240b7502c9cbef51dd588567dd6d5adbcccf3f9db',
-        '78eabf30aa420ee142dd5ed310f2eb09ed7ed320e96f6f7c766d16ba4626d161',
+        [
+            '4282a7d6e33809d18634859240b7502c9cbef51dd588567dd6d5adbcccf3f9db' => ['digest' => '78eabf30aa420ee142dd5ed310f2eb09ed7ed320e96f6f7c766d16ba4626d161', 'file' => 'file-upload-5.12.3.js'],
+            'afef87793128047cc1b6a253f83e01abc6284d4b664c6c127bfba5ca33faf2ad' => ['digest' => '21495fce267552ce38c83a8e6236c4cbf04399dc86374d8bdb69a17f136ac569', 'file' => 'file-upload-5.12.5.js'],
+        ],
     ],
     'Markdown Editor' => [
         'markdown-editor',
-        '29d131ef50287d5e9c62f166dc15802e1553a9bcaa03e61c4ff705d30668c26b',
-        'bd67d691d901586f4ab037b1f6cb008ef02cce6391692d4820df2b0520853e7b',
+        [
+            '29d131ef50287d5e9c62f166dc15802e1553a9bcaa03e61c4ff705d30668c26b' => ['digest' => 'bd67d691d901586f4ab037b1f6cb008ef02cce6391692d4820df2b0520853e7b', 'file' => 'markdown-editor-5.12.3.js'],
+            '7427006770abe0f4639c53ec34a1014facec67747dc317ce3b43058edbe012c2' => ['digest' => '69de726ed730d4bb4ba3471bc03a406dd8dc1b06170b1d58990b146fc8aed547', 'file' => 'markdown-editor-5.12.5.js'],
+        ],
     ],
     'Code Editor' => [
         'code-editor',
-        '158e20e29925487a50f0b46701dc445b23a8dc543c3c350c945d6d31077a000d',
-        'b39551fca22e96675addf265baea987d8cb613f8009ea9b94ca32978664e983a',
+        [
+            '158e20e29925487a50f0b46701dc445b23a8dc543c3c350c945d6d31077a000d' => ['digest' => 'b39551fca22e96675addf265baea987d8cb613f8009ea9b94ca32978664e983a', 'file' => 'code-editor-5.12.3.js'],
+            '502311c9f5cccfe9cbdd61b40782e800ef5279aa5e94ec01ba299bf00c5a0f32' => ['digest' => 'cbe7aff84576f8f7705ffac9098115a087b9f4930adafee6324c86b71fc03c7f', 'file' => 'code-editor-5.12.5.js'],
+        ],
     ],
     'Rich Editor' => [
         'rich-editor',
-        '31462fc7e681b09d3612a653e21871b8601b56ff7b811fcf8f0650be7191d0fd',
-        '5122f7020fe6af15ce51e14821758dcf97dcd68cc63c4693caf614625bb16684',
+        [
+            '31462fc7e681b09d3612a653e21871b8601b56ff7b811fcf8f0650be7191d0fd' => ['digest' => '5122f7020fe6af15ce51e14821758dcf97dcd68cc63c4693caf614625bb16684', 'file' => 'rich-editor-5.12.3.js'],
+            '2154c493ad44edd88533c5495493e6e7fc4c160b3e4479d344bedf59997ff703' => ['digest' => 'ef40a13f62be2612a6dd965f7347dafa10cc725547332769efccfd3097788f48', 'file' => 'rich-editor-5.12.5.js'],
+        ],
     ],
 ]);
