@@ -162,9 +162,13 @@ host checks and maintenance-window requirements; reading this policy does not au
 
 The merged [installation](install.md), [backup/restore](backup-restore.md) and [upgrade](upgrades.md) guides
 describe the current operator boundaries; unfinished installer, signing and retained-upgrade work stays explicit.
-The cold module-upgrade correction in [#313](https://github.com/adamgreenwell/kitsune/pull/313) is still pending
-and is not current-main behavior. Link actual origin-specific acceptance evidence when available; do not
-replace it with this document's requirements or a successful documentation build.
+The cold module-upgrade correction in [#313](https://github.com/adamgreenwell/kitsune/pull/313) is merged.
+In a fresh process, the fully spelled `php artisan kitsune:module upgrade <package>` command skips module runtime
+registration during application boot, verifies the new manifest and model declarations, and runs pending
+migrations for an equal-version development package. It preserves the version receipt and enabled switch; partly
+applied DDL still needs inspection and a safe retry. This code path does not qualify a retained-origin release
+upgrade. Link actual origin-specific acceptance evidence when available; do not replace it with this document's
+requirements or a successful documentation build.
 
 ## Release communication and decisions still open
 
