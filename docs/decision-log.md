@@ -280,7 +280,7 @@ write behavior outlined in [architecture §6](architecture.md#6-migration-adapte
 
 ## ADR-008 — Build on full Filament v5 panels
 
-**Status:** Decided · 2026-09-07 · Amended 2026-11-27
+**Status:** Decided · 2026-09-07 · Amended 2026-11-27 and 2026-12-06
 
 Kitsune's admin is a Filament v5 panel — full panel builder, not a fork, not just standalone packages.
 
@@ -309,6 +309,14 @@ Filament 5.12.0 also keeps a stable audio drag callback and clears global drag l
 An idle detached audio element can still retain a listener.
 [Editable tables #355](https://github.com/adamgreenwell/kitsune/issues/355) ·
 [Audio preview #362](https://github.com/adamgreenwell/kitsune/issues/362)
+
+**Amended 2026-12-06.** Core temporarily requires `filament/filament: >=5.12.3 <5.12.5`.
+Filament 5.12.3 and 5.12.4 ship identical bytes for the five stock assets Kitsune replaces.
+A fresh skeleton install resolved 5.12.5, whose Code Editor, Markdown Editor, Rich Editor, File
+Upload and Support assets all changed. Filament published the stock assets and 16 browser tests
+failed. Lift the bound after building and qualifying the replacements on 5.12.5 through the normal
+skeleton install and asset publisher.
+[Browser job](https://github.com/adamgreenwell/kitsune/actions/runs/47665143009/job/146131346985)
 
 ---
 
