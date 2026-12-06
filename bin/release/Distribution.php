@@ -48,7 +48,7 @@ final class Distribution
             [[ -f ./release-public.pem && ! -L ./release-public.pem ]] || exit 1
             [[ ! -e ./@LOCAL@ && ! -L ./@LOCAL@ ]] || exit 1
             work=$(mktemp -d './.kitsune-bootstrap.XXXXXXXX') || exit 1
-            trap 'status=$?; rm -f -- "$work/bootstrap" "$work/status"; rmdir -- "$work"; exit "$status"' EXIT
+            trap 'status=$?; rm -f -- "$work/@LOCAL@" "$work/status"; rmdir -- "$work"; exit "$status"' EXIT
             trap 'exit 130' INT
             trap 'exit 143' TERM
             (
@@ -59,13 +59,13 @@ final class Distribution
                 fi
                 curl --disable --silent --show-error --fail --proto '=https' --proto-redir '=https' \
                     --max-redirs 0 --tlsv1.2 --connect-timeout 10 --max-time 300 --max-filesize @SIZE@ \
-                    --output "$work/bootstrap" --write-out '%{http_code}' '@URL@'
+                    --output "$work/@LOCAL@" --write-out '%{http_code}' '@URL@'
             ) > "$work/status" || exit 1
             [[ "$(cat "$work/status")" == 200 ]] || exit 1
-            [[ "$(wc -c < "$work/bootstrap")" -eq @SIZE@ ]] || exit 1
-            digest=$(head -c @BOUND@ "$work/bootstrap" | openssl dgst -sha256 -r | awk '{print $1}') || exit 1
-            [[ "$digest" == @HASH@ && "$(wc -c < "$work/bootstrap")" -eq @SIZE@ ]] || exit 1
-            ln -- "$work/bootstrap" ./@LOCAL@ || exit 1
+            [[ "$(wc -c < "$work/@LOCAL@")" -eq @SIZE@ ]] || exit 1
+            digest=$(head -c @BOUND@ "$work/@LOCAL@" | openssl dgst -sha256 -r | awk '{print $1}') || exit 1
+            [[ "$digest" == @HASH@ && "$(wc -c < "$work/@LOCAL@")" -eq @SIZE@ ]] || exit 1
+            ln -- "$work/@LOCAL@" . || exit 1
             BASH, [
             '@LOCAL@' => $local, '@URL@' => $base.$bootstrapName,
             '@SIZE@' => (string) $bootstrap['size'], '@BOUND@' => (string) ($bootstrap['size'] + 1),
