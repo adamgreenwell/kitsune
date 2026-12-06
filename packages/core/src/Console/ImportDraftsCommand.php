@@ -12,12 +12,15 @@ namespace Kitsune\Core\Console;
 
 use DomainException;
 use Illuminate\Console\Command;
+use Illuminate\Contracts\Database\ConcurrencyErrorDetector;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use JsonException;
 use Kitsune\Core\Fields\StorageStrategy;
 use Kitsune\Core\Fields\Types\RichTextType;
 use Kitsune\Core\Http\Api\EntryFieldContract;
 use Kitsune\Core\Imports\ImportJournal;
+use Kitsune\Core\Imports\ImportJson;
 use Kitsune\Core\Imports\ImportMediaAsset;
 use Kitsune\Core\Imports\ImportPlan;
 use Kitsune\Core\Imports\ImportRedirectPlan;
@@ -26,11 +29,13 @@ use Kitsune\Core\Imports\WordPressBodyRead;
 use Kitsune\Core\Imports\WordPressDatabaseExport;
 use Kitsune\Core\Imports\WordPressDraftInput;
 use Kitsune\Core\Imports\WordPressSourceInput;
+use Kitsune\Core\Imports\WordPressTaxonomyMap;
 use Kitsune\Core\Imports\WordPressWxrExport;
 use Kitsune\Core\Models\EntryType;
 use Kitsune\Core\Models\Org;
 use Kitsune\Core\Models\Site;
 use Kitsune\Core\Tenancy\Context;
+use PDOException;
 use Symfony\Component\Console\Output\OutputInterface;
 use Throwable;
 
@@ -39,16 +44,16 @@ use Throwable;
  *
  * @internal
  *
- * @phpstan-import-type SourceRow from WordPressWxrExport as WordPressSourceRow
+ * @phpstan-import-type Source from WordPressWxrExport as WordPressSource
  */
 final class ImportDraftsCommand extends Command
 {
     protected $signature = 'kitsune:import-drafts
-        {action : preview, digest, stage-media, apply, status, purge-staged-media, abandon, plan-redirects, redirect-digest or apply-redirects}
+        {action : preview, digest, stage-media, apply, status, purge-staged-media, abandon, wordpress-addresses, plan-redirects, redirect-digest or apply-redirects}
         {path : Local draft input, WordPress export, reviewed ACF report or exact approval report}
         {--org= : Destination Org slug}
         {--site= : Destination Site handle}
-        {--source= : Stable source identity for preview}
+        {--source= : Stable source identity for preview or WordPress address inventory}
         {--format= : csv, json, wxr, wordpress-database, wordpress-direct or wordpress-wxr for preview}
         {--wordpress-blog= : Confirmed blog address for WordPress preview}
         {--wordpress-connection= : A separate Laravel source connection for the offline WordPress database}
@@ -56,6 +61,7 @@ final class ImportDraftsCommand extends Command
         {--acf-schema= : Reviewed ACF field report for WordPress preview}
         {--wordpress-body=* : Map a raw WordPress post type as source-type=rich-text-field}
         {--wordpress-inline-media= : Reviewed local inventory of inline images}
+        {--wordpress-taxonomy= : Reviewed local WordPress taxonomy map}
         {--type=* : Map a source type as source-name=destination-handle}
         {--complete : Confirm that the supplied rows cover the intended draft import}
         {--media-manifest= : Local JSON list of media descriptors for preview}
@@ -70,13 +76,35 @@ final class ImportDraftsCommand extends Command
 
     public function handle(Context $context, StructuredDraftInput $input, WordPressDraftInput $wordPress, WordPressSourceInput $sourceInput, ImportJournal $journal): int
     {
+        $connection = DB::connection();
+        $run = fn (): int => $this->runImport($context, $input, $wordPress, $sourceInput, $journal);
+
+        // Preview and replay must read the destination's current schema, mappings and receipts.
+        if (in_array('usingWritePdo', get_class_methods($connection), true)) {
+            return $connection->usingWritePdo($run);
+        }
+
+        // Earlier Laravel 13 releases fall back to the write PDO when no read PDO is set.
+        $reader = $connection->getRawReadPdo();
+        $connection->setReadPdo(null);
+
+        try {
+            return $run();
+        } finally {
+            $connection->setReadPdo($reader);
+        }
+    }
+
+    private function runImport(Context $context, StructuredDraftInput $input, WordPressDraftInput $wordPress, WordPressSourceInput $sourceInput, ImportJournal $journal): int
+    {
         $previousOrg = $context->org();
         $previousSite = $context->site();
+        $action = null;
 
         try {
             $action = $this->argument('action');
-            if (! in_array($action, ['preview', 'digest', 'stage-media', 'apply', 'status', 'purge-staged-media', 'abandon', 'plan-redirects', 'redirect-digest', 'apply-redirects'], true)) {
-                throw new InvalidArgumentException('Choose preview, digest, stage-media, apply, status, purge-staged-media, abandon, plan-redirects, redirect-digest or apply-redirects.');
+            if (! in_array($action, ['preview', 'digest', 'stage-media', 'apply', 'status', 'purge-staged-media', 'abandon', 'wordpress-addresses', 'plan-redirects', 'redirect-digest', 'apply-redirects'], true)) {
+                throw new InvalidArgumentException('Choose preview, digest, stage-media, apply, status, purge-staged-media, abandon, wordpress-addresses, plan-redirects, redirect-digest or apply-redirects.');
             }
 
             $org = Org::query()->useWritePdo()->where('slug', $this->requiredOption('org'))->first();
@@ -87,6 +115,10 @@ final class ImportDraftsCommand extends Command
             }
             $context->setSite($site);
 
+            $taxonomyPath = $this->option('wordpress-taxonomy');
+            if ($taxonomyPath !== null && $action !== 'preview') {
+                throw new InvalidArgumentException('Select the WordPress taxonomy map when previewing the source.');
+            }
             if ($action !== 'preview' && ($this->option('wordpress-body') !== [] || $this->option('wordpress-inline-media') !== null)) {
                 throw new InvalidArgumentException('Select WordPress body fields when previewing the source.');
             }
@@ -94,6 +126,10 @@ final class ImportDraftsCommand extends Command
             if ($action === 'preview') {
                 $media = $this->mediaManifest();
                 $format = $this->requiredOption('format');
+                if ($taxonomyPath !== null && ! in_array($format, ['wxr', 'wordpress-database'], true)) {
+                    throw new InvalidArgumentException('WordPress taxonomy mapping requires a raw WXR or offline database source.');
+                }
+                $taxonomy = $taxonomyPath === null ? null : WordPressTaxonomyMap::read($this->readLocalFile($taxonomyPath));
                 $source = $this->requiredOption('source');
                 $destination = $this->destinationTypes($site);
                 $bodyFields = $this->wordpressBodyFields($format, $site, $destination);
@@ -105,20 +141,33 @@ final class ImportDraftsCommand extends Command
                 $inline = $inlinePath === null ? null : $this->readLocalFile($inlinePath);
                 $complete = (bool) $this->option('complete');
                 $mediaRoot = $media === [] ? null : $this->requiredOption('media-root');
-                $plan = match ($format) {
-                    'wxr', 'wordpress-database' => $sourceInput->preview(
-                        $format === 'wxr' ? 'wxr' : 'direct', $this->wordpressSource($format, $site, $bodyRead), $source,
-                        $format === 'wxr' ? $this->readLocalFile($this->requiredOption('acf-schema')) : $this->readInput(),
-                        $destination, $complete, $media, $mediaRoot, $bodyFields, $inline,
-                    ),
-                    'wordpress-direct', 'wordpress-wxr' => $wordPress->preview(
-                        substr($format, strlen('wordpress-')), $source, $this->readInput(), $destination, $complete, $media, $mediaRoot,
-                    ),
-                    default => $input->preview($format, $source, $this->readInput(), $destination, $complete, $media, $mediaRoot),
-                };
+                if (in_array($format, ['wxr', 'wordpress-database'], true)) {
+                    [$snapshot, $acfSchema] = $this->wordpressSourceAndSchema($format, $site, $bodyRead, $taxonomy !== null);
+                    $plan = $sourceInput->preview(
+                        $format === 'wxr' ? 'wxr' : 'direct', $snapshot, $source, $acfSchema,
+                        $destination, $complete, $media, $mediaRoot, $bodyFields, $inline, $taxonomy,
+                    );
+                } else {
+                    $plan = match ($format) {
+                        'wordpress-direct', 'wordpress-wxr' => $wordPress->preview(
+                            substr($format, strlen('wordpress-')), $source, $this->readInput(), $destination, $complete, $media, $mediaRoot,
+                        ),
+                        default => $input->preview($format, $source, $this->readInput(), $destination, $complete, $media, $mediaRoot),
+                    };
+                }
                 $this->output->write($plan->report(), false, OutputInterface::OUTPUT_RAW);
 
                 return $plan->complete ? self::SUCCESS : self::FAILURE;
+            }
+
+            if ($action === 'wordpress-addresses') {
+                $inventory = app(WordPressWxrExport::class)->addressInventory(
+                    (string) $this->argument('path'), $this->requiredOption('wordpress-blog'), $this->requiredOption('source'),
+                    array_keys($this->destinationTypes($site)),
+                );
+                $this->output->writeln(json_encode($inventory, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), OutputInterface::OUTPUT_RAW);
+
+                return self::SUCCESS;
             }
 
             $bytes = $this->readInput();
@@ -185,7 +234,21 @@ final class ImportDraftsCommand extends Command
             $this->output->getErrorStyle()->error($refused->getMessage());
 
             return self::FAILURE;
-        } catch (Throwable) {
+        } catch (Throwable $failure) {
+            if ($action === 'apply' && $failure instanceof PDOException) {
+                // Laravel's outer exception can include SQL bindings. Classify the driver error alone.
+                while (($cause = $failure->getPrevious()) !== null) {
+                    $failure = $cause;
+                }
+
+                if ($failure instanceof PDOException && (in_array((string) $failure->getCode(), ['55P03', '40P01'], true)
+                    || app(ConcurrencyErrorDetector::class)->causedByConcurrencyError($failure))) {
+                    $this->output->getErrorStyle()->error('Database contention interrupted apply. Check committed actions with status, then retry apply with the same approval and report.');
+
+                    return self::FAILURE;
+                }
+            }
+
             $this->output->getErrorStyle()->error('The import command stopped. Use status with the same report to check committed drafts.');
 
             return self::FAILURE;
@@ -194,12 +257,15 @@ final class ImportDraftsCommand extends Command
         }
     }
 
-    /** @return array{sha256: string, blog: string, rows: list<WordPressSourceRow>} */
-    private function wordpressSource(string $format, Site $site, ?WordPressBodyRead $bodies): array
+    /** @return array{WordPressSource, string} */
+    private function wordpressSourceAndSchema(string $format, Site $site, ?WordPressBodyRead $bodies, bool $taxonomies): array
     {
         $blog = $this->requiredOption('wordpress-blog');
         if ($format === 'wxr') {
-            return app(WordPressWxrExport::class)->read((string) $this->argument('path'), $blog, $bodies);
+            return [
+                app(WordPressWxrExport::class)->read((string) $this->argument('path'), $blog, $bodies, $taxonomies),
+                $this->readLocalFile($this->requiredOption('acf-schema')),
+            ];
         }
 
         $name = $this->requiredOption('wordpress-connection');
@@ -207,7 +273,13 @@ final class ImportDraftsCommand extends Command
             throw new InvalidArgumentException('Choose a separate connection for the offline WordPress database.');
         }
 
-        return app(WordPressDatabaseExport::class)->read(DB::connection($name)->getPdo(), $this->requiredOption('wordpress-prefix'), $blog, $bodies);
+        $acfSchema = $this->readInput();
+        $snapshot = app(WordPressDatabaseExport::class)->read(
+            DB::connection($name)->getPdo(), $this->requiredOption('wordpress-prefix'), $blog,
+            $bodies, $taxonomies, WordPressSourceInput::metadataKeys($acfSchema),
+        );
+
+        return [$snapshot, $acfSchema];
     }
 
     /**
@@ -268,7 +340,12 @@ final class ImportDraftsCommand extends Command
             return [];
         }
 
-        $items = json_decode($this->readLocalFile($path), flags: JSON_THROW_ON_ERROR);
+        try {
+            $items = ImportJson::decode($this->readLocalFile($path));
+        } catch (JsonException $failure) {
+            throw new InvalidArgumentException('The import media manifest must be valid JSON with unique object keys.', previous: $failure);
+        }
+
         if (! is_array($items) || ! array_is_list($items)) {
             throw new InvalidArgumentException('The import media manifest must be a list.');
         }

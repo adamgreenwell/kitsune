@@ -19,8 +19,8 @@ use Symfony\Component\Process\Process;
  * while the run still reports green. Neither shows up as a failure — the first as a bill, the second
  * as a defect somebody finds later — so the only place this can be caught is here.
  *
- * The script's own reason for existing is the billing: a run is 13 jobs and 32-47 billable minutes,
- * and a merged pull request paid for two of them.
+ * The script lets prose changes and pushes to main use fewer jobs. Release qualification
+ * still needs both PHP versions, every database engine, and the browser and bare-clone checks.
  */
 
 beforeEach(function (): void {
@@ -153,13 +153,52 @@ it('runs everything when the pull request cannot be identified', function (array
     'no repository' => [['REPO' => '']],
 ]);
 
-it('is the merge check on a push to main, not the proof', function (): void {
-    // The tree was already proved by the pull request that produced it, on the same content.
+it('runs the smaller merge check on a push to main', function (): void {
     [$out] = scopeRun($this->dir, $this->script, ['EVENT' => 'push']);
 
     expect($out['docs_only'])->toBe('false')
         ->and($out['php'])->toBe('["8.4"]')
         ->and($out['engine'])->toBe('["sqlite"]');
+});
+
+it('qualifies the exact commit with the full matrix on dispatch', function (): void {
+    $sha = str_repeat('a', 40);
+    [$out, $process] = scopeRun($this->dir, $this->script, [
+        'EVENT' => 'workflow_dispatch',
+        'EXPECTED_SHA' => $sha,
+        'GITHUB_SHA' => $sha,
+        'FILES_CMD' => 'exit 22',
+    ]);
+
+    expect($process->isSuccessful())->toBeTrue($process->getErrorOutput())
+        ->and($process->getErrorOutput())->toContain($sha)
+        ->and($out['docs_only'])->toBe('false')
+        ->and($out['php'])->toBe('["8.4","8.5"]')
+        ->and($out['engine'])->toBe('["sqlite","pgsql","mysql","mariadb"]');
+});
+
+it('refuses to qualify a dispatch with an invalid or mismatched commit', function (string $expected): void {
+    [$out, $process] = scopeRun($this->dir, $this->script, [
+        'EVENT' => 'workflow_dispatch',
+        'EXPECTED_SHA' => $expected,
+        'GITHUB_SHA' => str_repeat('a', 40),
+    ]);
+
+    expect($process->isSuccessful())->toBeFalse()
+        ->and($process->getErrorOutput())->toContain('match the dispatch ref')
+        ->and($out)->toBe([]);
+})->with([
+    'missing SHA' => [''],
+    'abbreviated SHA' => ['aaaaaaa'],
+    'different SHA' => [str_repeat('b', 40)],
+]);
+
+it('runs the full matrix for an unrecognized event', function (): void {
+    [$out] = scopeRun($this->dir, $this->script, ['EVENT' => 'schedule']);
+
+    expect($out['docs_only'])->toBe('false')
+        ->and($out['php'])->toBe('["8.4","8.5"]')
+        ->and($out['engine'])->toBe('["sqlite","pgsql","mysql","mariadb"]');
 });
 
 it('refuses to decide without an event', function (): void {
@@ -180,6 +219,8 @@ it('is what the workflow actually runs, and every matrix consumes it', function 
     $workflow = File::get(dirname(__DIR__, 3).'/.github/workflows/ci.yml');
 
     expect($workflow)->toContain('bash .github/scripts/ci-scope.sh')
+        ->and($workflow)->toContain('workflow_dispatch:')
+        ->and($workflow)->toContain('EXPECTED_SHA: ${{ inputs.expected_sha }}')
         ->and($workflow)->toContain('php: ${{ fromJSON(needs.scope.outputs.php) }}')
         ->and($workflow)->toContain('engine: ${{ fromJSON(needs.scope.outputs.engine) }}')
         ->and(substr_count($workflow, "if: needs.scope.outputs.docs_only != 'true'"))->toBe(2)

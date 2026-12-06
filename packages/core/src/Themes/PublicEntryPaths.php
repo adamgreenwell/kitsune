@@ -52,10 +52,15 @@ final class PublicEntryPaths
     {
         $owner = $this->addresses->resolvePaths($request->getHost(), [$path])[0];
 
-        return $owner?->id === $site->id && $this->usesRoute(
+        return $owner?->id === $site->id && $this->routesThrough($request, $path, $fallback);
+    }
+
+    public function routesThrough(Request $request, string $path, string $name): bool
+    {
+        return $this->usesRoute(
             Request::create($request->getSchemeAndHttpHost().$path),
             $this->router->getRoutes()->get('GET'),
-            $fallback,
+            $name,
         );
     }
 

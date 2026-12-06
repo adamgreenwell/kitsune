@@ -13,6 +13,8 @@ namespace Kitsune\Core\Imports;
 use DomainException;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
+use JsonException;
+use Kitsune\Core\Http\SiteAddressResolver;
 use Kitsune\Core\Models\Entry;
 use Kitsune\Core\Models\Site;
 use Kitsune\Core\Models\SiteEntryRedirect;
@@ -28,6 +30,7 @@ final readonly class ImportRedirectPlan
         private ImportJournal $journal,
         private PublicEntryPaths $paths,
         private PublicEntryRedirects $redirects,
+        private SiteAddressResolver $siteAddresses,
     ) {}
 
     public static function digest(string $report): string
@@ -91,7 +94,12 @@ final readonly class ImportRedirectPlan
             throw new DomainException('Finish the approved draft import before planning redirects.');
         }
 
-        $input = json_decode($inventory, depth: 32, flags: JSON_THROW_ON_ERROR);
+        try {
+            $input = ImportJson::decode($inventory, depth: 32);
+        } catch (JsonException $failure) {
+            throw new InvalidArgumentException('The redirect inventory must be valid JSON with unique object keys.', previous: $failure);
+        }
+
         if (! $input instanceof stdClass || array_diff(array_keys(get_object_vars($input)), ['source_key', 'source_blog', 'addresses']) !== []
             || ($input->source_key ?? null) !== $plan->sourceKey || ! is_string($input->source_blog ?? null)
             || ! is_array($input->addresses ?? null) || ! array_is_list($input->addresses)) {
@@ -118,6 +126,7 @@ final readonly class ImportRedirectPlan
         $rows = [];
         $keys = [];
         $handoffKeys = [];
+        $handoffPaths = [];
         foreach ($input->addresses as $row) {
             if (! $row instanceof stdClass || array_diff(array_keys(get_object_vars($row)), ['source_type', 'source_id', 'url']) !== []
                 || ! is_string($row->source_type ?? null) || ! is_string($row->source_id ?? null) || ! is_string($row->url ?? null)) {
@@ -134,6 +143,12 @@ final readonly class ImportRedirectPlan
             if ($address !== null && $address['fragment'] === null) {
                 $handoffKeys[$address['origin'].$address['path'].'?'.($address['query'] ?? '')][] = count($rows);
             }
+            $hostRoute = $request === null ? null : self::hostRoute(
+                $address, $blog['path'], $row->source_type, $row->source_id, $result, $request->getSchemeAndHttpHost(),
+            );
+            if ($hostRoute !== null && $address !== null) {
+                $handoffPaths[count($rows)] = $address['path'];
+            }
             $rows[] = [
                 'identity_basis' => 'inventory-asserted',
                 'source_type' => $row->source_type,
@@ -148,9 +163,7 @@ final readonly class ImportRedirectPlan
                     'fingerprint' => hash('sha256', json_encode($entry->getRawOriginal(), JSON_THROW_ON_ERROR)),
                 ],
                 ...$result,
-                'host_route' => $request === null ? null : self::hostRoute(
-                    $address, $blog['path'], $row->source_id, $result, $request->getSchemeAndHttpHost(),
-                ),
+                'host_route' => $hostRoute,
             ];
         }
         foreach ($keys as $positions) {
@@ -169,7 +182,27 @@ final readonly class ImportRedirectPlan
                     if ($rows[$position]['host_route'] !== null) {
                         $rows[$position]['findings'][] = 'duplicate-old-request';
                         $rows[$position]['host_route'] = null;
+                        unset($handoffPaths[$position]);
                     }
+                }
+            }
+        }
+
+        if ($handoffPaths !== []) {
+            $formerRequest = Request::create($blog['origin']);
+            $formerHost = $formerRequest->getHost();
+            $knownHost = $formerHost === $request?->getHost();
+            $owners = $this->siteAddresses->resolvePaths($formerHost, array_values($handoffPaths));
+            foreach (array_combine(array_keys($handoffPaths), $owners) as $position => $owner) {
+                // A hostless claim covers the known destination host. Only named
+                // claims establish that this install serves an external source host.
+                $claimedByAnotherSite = $owner !== null && $owner->id !== $site->id
+                    && ($owner->canonical_host !== '' || $knownHost);
+                if ($claimedByAnotherSite || ($knownHost && ! $this->paths->routesThrough(
+                    $formerRequest, $handoffPaths[$position], $entryRoute,
+                ))) {
+                    $rows[$position]['findings'][] = 'former-address-not-owned';
+                    $rows[$position]['host_route'] = null;
                 }
             }
         }
@@ -209,10 +242,6 @@ final readonly class ImportRedirectPlan
             if ($address['query'] !== null || $address['fragment'] !== null || count($segments) !== 2
                 || ! PublicEntryPaths::validType($segments[0]) || ! PublicEntryPaths::validSlug($segments[1])) {
                 $findings[] = 'unsupported-former-address';
-                if ($request !== null && $request->getSchemeAndHttpHost() === $address['origin']
-                    && ! $this->paths->ownsPath($request, $site, $address['path'] === '' ? '/' : $address['path'], $entryRoute)) {
-                    $findings[] = 'former-address-not-owned';
-                }
             } elseif ($findings === []) {
                 [$formerType, $formerSlug] = $segments;
                 $formerPath = PublicEntryPaths::path($site, $formerType, $formerSlug);
@@ -261,7 +290,7 @@ final readonly class ImportRedirectPlan
      * @param  array{disposition: string, findings: list<string>, former_path: ?string, former_type: ?string, former_slug: ?string, target_path: ?string}  $row
      * @return array{origin: string, request_uri: string, location: string}|null
      */
-    private static function hostRoute(?array $address, string $blogPath, string $sourceId, array $row, string $destinationOrigin): ?array
+    private static function hostRoute(?array $address, string $blogPath, string $sourceType, string $sourceId, array $row, string $destinationOrigin): ?array
     {
         if ($address === null || $address['fragment'] !== null || $row['disposition'] !== 'held' || $row['target_path'] === null
             || array_diff($row['findings'], ['unsupported-former-address', 'old-origin-needs-host-routing', 'old-path-needs-host-routing']) !== []) {
@@ -272,7 +301,13 @@ final readonly class ImportRedirectPlan
             $relative = ltrim(substr($address['path'], strlen($blogPath)), '/');
             $dated = $address['query'] === null && preg_match('/^[0-9]{4}\/[0-9]{2}(?:\/[0-9]{2})?\/[a-z0-9]+(?:-[a-z0-9]+)*$/D', $relative) === 1;
             $byId = $address['path'] === $blogPath && preg_match('/^[1-9][0-9]{0,63}$/D', $sourceId) === 1
-                && $address['query'] === 'p='.$sourceId;
+                && match (true) {
+                    $address['query'] === 'p='.$sourceId => true,
+                    $sourceType === 'page' => $address['query'] === 'page_id='.$sourceId,
+                    $sourceType === 'post', $sourceType === 'attachment' => false,
+                    default => preg_match('/^[a-z0-9_-]{1,20}$/D', $sourceType) === 1
+                        && $address['query'] === 'post_type='.$sourceType.'&p='.$sourceId,
+                };
             if (! $dated && ! $byId) {
                 return null;
             }

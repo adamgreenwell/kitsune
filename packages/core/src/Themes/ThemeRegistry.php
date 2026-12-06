@@ -11,6 +11,7 @@ declare(strict_types=1);
 namespace Kitsune\Core\Themes;
 
 use JsonException;
+use stdClass;
 
 /** Finds trusted, host-installed Blade themes without scanning on a request for a known selection. */
 final class ThemeRegistry
@@ -40,17 +41,17 @@ final class ThemeRegistry
         }
 
         try {
-            $data = json_decode($contents, true, flags: JSON_THROW_ON_ERROR);
+            $data = json_decode($contents, flags: JSON_THROW_ON_ERROR);
         } catch (JsonException) {
             return null;
         }
 
-        if (! is_array($data) || (array_key_exists('contract', $data) && $data['contract'] !== 1)) {
+        if (! $data instanceof stdClass || (property_exists($data, 'contract') && $data->contract !== 1)) {
             return null;
         }
 
-        $types = $data['entry_types'] ?? null;
-        if (! is_array($types) || ! array_is_list($types)) {
+        $types = $data->entry_types ?? null;
+        if (! is_array($types)) {
             return null;
         }
 
@@ -60,7 +61,7 @@ final class ThemeRegistry
             }
         }
 
-        $theme = new SiteTheme($handle, $directory, array_values(array_unique($types)), $data['contract'] ?? null);
+        $theme = new SiteTheme($handle, $directory, array_values(array_unique($types)), $data->contract ?? null);
 
         return $theme->home() === null ? null : $theme;
     }

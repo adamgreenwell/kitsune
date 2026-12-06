@@ -8,7 +8,8 @@
 #
 # Inputs, all from the environment so nothing a branch is named can become shell:
 #
-#   EVENT     the event that started the run: `pull_request`, or anything else
+#   EVENT     the event that started the run
+#   EXPECTED_SHA and GITHUB_SHA  the selected commit and the manual dispatch's event commit
 #   REPO      owner/name, for the file listing
 #   NUMBER    the pull request's number
 #   GH_TOKEN  read by `gh`; never read here
@@ -18,16 +19,10 @@
 # Writes `docs_only`, `php` and `engine` to $GITHUB_OUTPUT (or stdout when unset, which is how the
 # tests read it).
 #
-# ⚠️ WHY THIS EXISTS. A run is 13 jobs. Wall clock is 3-7 minutes, but GitHub bills per job, so a run
-# costs 32-47 billable minutes and a merged pull request costs two of them — once on the PR, once on
-# main. Measured across runs 35217412342, 35229064030, 35234152550 and 35237984311. Two things were
-# being paid for and not used: a change touching only prose ran all four engines on both PHP versions,
-# and merging re-proved on main the tree the pull request had just proved.
+# Prose-only pull requests and pushes to main use smaller checks to reduce runner work.
+# Use a manual dispatch to run the full matrix on the exact release candidate.
 #
-# ⚠️ AND IT FAILS CLOSED, which is the only part worth arguing about. Anything this cannot answer — an
-# API that will not list the files, an empty list, an event that is not a pull request — is treated as
-# "everything runs". What this narrowing risks is a defect reaching main unmeasured; what it protects
-# is a bill. Those are not the same size, so the doubt goes to the matrix.
+# An unavailable or empty PR file listing and an unexpected event both select the full matrix.
 #
 # ⚠️ AND PROSE THIS REPOSITORY TESTS IS NOT PROSE. `DerivedWikiPagesTest` reads docs/ off disk and the
 # runbook's manifest tests read deploy/runbook/README.md and manifest.txt, so a docs-only change can
@@ -56,15 +51,23 @@ everything() {
   exit 0
 }
 
-# A push to main. The pull request that produced this tree already ran the full matrix on the same
-# content, so this run is the merge check rather than the proof: lint, one engine, one bare clone and
-# the browser lane. What it still catches is a semantic conflict between two pull requests merged close
-# together; what it does not catch, the next pull request's full matrix does.
-if [[ "$EVENT" != pull_request ]]; then
-  echo "this is a [$EVENT] rather than a pull request, so this run is the merge check" >&2
-  emit false "$NARROW_PHP" "$NARROW_ENGINE"
-  exit 0
-fi
+case "$EVENT" in
+  workflow_dispatch)
+    if [[ ! ${EXPECTED_SHA:-} =~ ^[0-9a-f]{40}$ || ${GITHUB_SHA:-} != "$EXPECTED_SHA" ]]; then
+      echo 'Qualification requires the full lowercase commit SHA to match the dispatch ref.' >&2
+      exit 1
+    fi
+    everything "qualifying commit $GITHUB_SHA"
+    ;;
+  push)
+    # The PR's tested merge tree may differ if main advanced. A push runs a smaller check.
+    echo 'this push to main is the merge check' >&2
+    emit false "$NARROW_PHP" "$NARROW_ENGINE"
+    exit 0
+    ;;
+  pull_request) ;;
+  *) everything "unrecognized CI event [$EVENT]" ;;
+esac
 
 [[ -n "${REPO:-}" && -n "${NUMBER:-}" ]] || everything "the pull request could not be identified"
 
