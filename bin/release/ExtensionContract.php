@@ -11,10 +11,12 @@ declare(strict_types=1);
 namespace Kitsune\Release;
 
 use InvalidArgumentException;
+use PropertyHookType;
 use ReflectionClass;
 use ReflectionEnum;
 use ReflectionException;
 use ReflectionMethod;
+use ReflectionProperty;
 use stdClass;
 
 /**
@@ -106,17 +108,23 @@ final readonly class ExtensionContract
             return preg_match('/\A[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+\z/', $name) === 1;
         }
 
-        return in_array($kind, ['class', 'interface', 'trait', 'enum', 'method', 'protected_method', 'enum_case'], true)
-            && preg_match('~\AKitsune\\\\(?:[a-z_][a-z0-9_]*\\\\)*[a-z_][a-z0-9_]*(?:::[a-z_][a-z0-9_]*)?\z~i', $name) === 1
-            && str_contains($name, '::') === in_array($kind, ['method', 'protected_method', 'enum_case'], true);
+        $member = match ($kind) {
+            'class', 'interface', 'trait', 'enum' => '',
+            'method', 'protected_method', 'enum_case' => '::[a-z_][a-z0-9_]*',
+            'property' => '::\$[a-z_][a-z0-9_]*',
+            default => null,
+        };
+
+        return $member !== null
+            && preg_match('~\AKitsune\\\\(?:[a-z_][a-z0-9_]*\\\\)*[a-z_][a-z0-9_]*'.$member.'\z~i', $name) === 1;
     }
 
     private static function key(string $name, string $kind): string
     {
-        if ($kind === 'enum_case') {
-            [$owner, $case] = explode('::', $name, 2);
+        if ($kind === 'enum_case' || $kind === 'property') {
+            [$owner, $member] = explode('::', $name, 2);
 
-            return 'case:'.strtolower($owner).'::'.$case;
+            return ($kind === 'enum_case' ? 'case:' : 'property:').strtolower($owner).'::'.$member;
         }
 
         return strtolower($name);
@@ -172,6 +180,9 @@ final readonly class ExtensionContract
     private static function isExported(string $name, string $kind): bool
     {
         [$owner, $member] = explode('::', $name, 2) + [1 => ''];
+        if ($kind === 'property') {
+            $member = substr($member, 1);
+        }
         try {
             $type = new ReflectionClass($owner);
             if (self::isInternal($type)) {
@@ -186,6 +197,7 @@ final readonly class ExtensionContract
                 'enum_case' => $type->isEnum() && (new ReflectionEnum($owner))->hasCase($member),
                 'method', 'protected_method' => $type->hasMethod($member)
                     && self::visibleMethod($type->getMethod($member), $kind),
+                'property' => $type->hasProperty($member) && self::visibleProperty($type->getProperty($member)),
                 default => false,
             };
         } catch (ReflectionException) {
@@ -198,8 +210,15 @@ final readonly class ExtensionContract
         return ($kind === 'method' ? $method->isPublic() : $method->isProtected()) && ! self::isInternal($method) && ! self::isInternal($method->getDeclaringClass());
     }
 
-    /** @param ReflectionClass<object>|ReflectionMethod $symbol */
-    private static function isInternal(ReflectionClass|ReflectionMethod $symbol): bool
+    private static function visibleProperty(ReflectionProperty $property): bool
+    {
+        return $property->isPublic() && ! $property->isStatic()
+            && (! $property->isVirtual() || $property->hasHook(PropertyHookType::Get))
+            && ! self::isInternal($property) && ! self::isInternal($property->getDeclaringClass());
+    }
+
+    /** @param ReflectionClass<object>|ReflectionMethod|ReflectionProperty $symbol */
+    private static function isInternal(ReflectionClass|ReflectionMethod|ReflectionProperty $symbol): bool
     {
         return preg_match('~(?:^/\*\*|^\h*\*)\h*@internal(?=\s|\*/|$)~m', (string) $symbol->getDocComment()) === 1;
     }

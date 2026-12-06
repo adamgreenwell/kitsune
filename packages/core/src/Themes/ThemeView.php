@@ -14,7 +14,7 @@ use Closure;
 use Illuminate\Support\HtmlString;
 
 /**
- * @internal Candidate for the versioned Blade contract.
+ * Versioned Blade theme contract.
  *
  * @phpstan-import-type PublicItem from SiteMenus
  *
@@ -24,6 +24,8 @@ use Illuminate\Support\HtmlString;
 final readonly class ThemeView
 {
     /**
+     * @internal The runtime constructs views for the theme.
+     *
      * @param  array{title: ?string, type: string, path: string}|null  $entry
      * @param  array<string, mixed>  $hostData
      * @param  array<string, list<array{title: ?string, path: string}>>  $related
