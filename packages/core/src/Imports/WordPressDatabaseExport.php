@@ -83,6 +83,7 @@ final class WordPressDatabaseExport
         return [
             'sha256' => $digest,
             'blog' => $blog,
+            'table_prefix' => $prefix,
             'rows' => $rows,
             ...($terms === null ? [] : ['terms' => $terms]),
         ];

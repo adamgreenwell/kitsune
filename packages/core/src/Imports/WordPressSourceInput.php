@@ -66,7 +66,12 @@ final readonly class WordPressSourceInput
     public function preview(
         string $mode, array $source, string $sourceKey, string $acfSchema, array $destinationTypes,
         bool $complete, array $media, ?string $mediaRoot, array $bodyFields = [], ?string $inlineInventory = null, ?WordPressTaxonomyMap $taxonomy = null,
+        ?WordPressRowExclusions $exclusions = null,
     ): ImportPlan {
+        if ($exclusions !== null && $mode !== 'direct') {
+            throw new InvalidArgumentException('WordPress row exclusions require an offline database snapshot.');
+        }
+        $exclusions?->confirmSource($sourceKey, $source['blog'], $source['table_prefix'] ?? null);
         $fields = self::fields($acfSchema);
         $descriptors = array_column($media, null, 'sourceId');
         foreach ($bodyFields as $type => $field) {
@@ -90,6 +95,7 @@ final readonly class WordPressSourceInput
         $records = [];
         $attachments = [];
         $approved = [];
+        $unmatchedExclusions = $exclusions->rows ?? [];
         foreach ($source['rows'] as $row) {
             $id = $row['id'];
             if ($row['type'] === 'attachment') {
@@ -105,7 +111,18 @@ final readonly class WordPressSourceInput
                 continue;
             }
             if (! isset($destinationTypes[$row['type']]) || ! in_array($row['status'], ['publish', 'draft'], true)) {
-                $findings[] = ['code' => 'post-kind-or-status-needs-review', 'source_id' => $id];
+                $identity = ['type' => $row['type'], 'status' => $row['status'], 'content_sha256' => $row['content_sha256']];
+                if (($unmatchedExclusions[$id] ?? null) === $identity) {
+                    unset($unmatchedExclusions[$id]);
+                    $operational = ($row['type'] === 'revision' && $row['status'] === 'inherit') || $row['status'] === 'auto-draft';
+                    $notices[] = [
+                        'position' => 0,
+                        'code' => $operational ? 'wordpress-reviewed-operational-row-omitted' : 'wordpress-reviewed-source-row-omitted',
+                        'source_id' => $id,
+                    ];
+                } else {
+                    $findings[] = ['code' => 'post-kind-or-status-needs-review', 'source_id' => $id];
+                }
 
                 continue;
             }
@@ -207,6 +224,9 @@ final readonly class WordPressSourceInput
         foreach (array_keys($inventory) as $unused) {
             $findings[] = ['code' => 'unmatched-inline-image-inventory', 'source_id' => (string) $unused];
         }
+        foreach (array_keys($unmatchedExclusions) as $unused) {
+            $findings[] = ['code' => 'unmatched-row-exclusion', 'source_id' => (string) $unused];
+        }
         if (count($approved) !== count($media)) {
             $findings[] = ['code' => 'attachment-descriptors-not-used'];
         }
@@ -221,6 +241,7 @@ final readonly class WordPressSourceInput
         $snapshot = hash('sha256', "kitsune.wordpress.1\0".$mode."\0".$source['sha256'].hash('sha256', $acfSchema).hash('sha256', $projection)
             .($bodyFields === [] ? '' : hash('sha256', json_encode($bodyFields, JSON_THROW_ON_ERROR)))
             .($inlineInventory === null ? '' : hash('sha256', $inlineInventory))
+            .($exclusions === null ? '' : "\0exclusions\0".$exclusions->digest)
             .($taxonomy === null ? '' : "\0taxonomy\0".$taxonomy->digest));
 
         return $this->drafts->preview(
