@@ -1675,6 +1675,29 @@ are not exported by this workflow. Reporter privacy/bounds checks run in the bro
 still requires neither Node nor a service.
 The account-free documentation browser suite keeps its own result directory and artifact upload.
 
+**Amended 2026-12-07 — maintained server baselines (#591).** The original MariaDB 10.6+ and MySQL 8.0+
+wording named versions that have since reached end of community support: [MySQL 8.0 in April
+2026](https://dev.mysql.com/doc/relnotes/mysql/8.0/en/) (Oracle states the month, not a day) and
+[MariaDB Community 10.6 on July 6, 2026](https://mariadb.org/about/). The historical reason for adding
+MariaDB to its own CI leg remains: its MySQL-compatible dialect still needs direct exercise. The tested
+server baselines are now **MySQL 8.4 LTS** and **MariaDB 11.4 LTS**; CI and the optional local Compose
+matrix use those images, including the separate case-folding Unicode custody jobs. Oracle lists MySQL
+8.4 Premier support through April 2029 and Extended support through April 2032 in its
+[lifecycle chart](https://www.oracle.com/assets/lsp-tech-chart-069290.pdf); MariaDB lists 11.4 community
+maintenance through May 29, 2029 on its [support table](https://mariadb.org/about/).
+
+Local PHP 8.5 qualification on resolved MariaDB 11.4.14 passed 155 focused engine/isolation/generated-column
+tests with 567 assertions and 44 Unicode custody tests with 163 assertions on a case-folding 11.4 server.
+The disposable 10.6.28-to-11.4.14 probes in [versioning guidance](versioning-and-upgrades.md#platforms-declared-requirements-versus-qualified-combinations)
+also showed that an old first-`TIMESTAMP` definition retains implicit `ON UPDATE` after the engine moves;
+SQL assertions in the suite continue guarding explicit timestamp writes even though a fresh 11.4 schema
+does not create that legacy definition. These are exact tested baselines, not an open-ended promise that every
+newer server or retained database can upgrade in place. Record the resolved server patch versions when
+qualifying a release and rehearse an existing installation's own schema, data and migration ledger before
+admitting its engine upgrade. PostgreSQL and SQLite remain in the matrix. In particular, the SQLite
+bare-clone suite and the 1 vCPU / 1 GB default install in ADR-027 gain no database service or container
+requirement from this amendment.
+
 ---
 
 ## ADR-025 — Laravel Boost: a development dependency, and Kitsune ships guidelines rather than the runtime

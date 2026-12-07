@@ -33,11 +33,11 @@ services:
       retries: 20
 
   # MariaDB is documented as supported (README, architecture.md, roadmap.md)
-  # and DriverFactory routes it to MySqlDriver — but nothing tested it, and
+  # and DriverFactory routes it to MySqlDriver. Before its dedicated CI leg,
   # two MySQL-only constructs had shipped: `CAST(... AS JSON)`, which MariaDB
   # rejects outright, and `utf8mb4_0900_bin`, which it does not have.
   mariadb:
-    image: mariadb:10.6
+    image: mariadb:11.4
     environment:
       MARIADB_DATABASE: kitsune
       MARIADB_USER: kitsune

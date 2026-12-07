@@ -3,7 +3,7 @@
 set -euo pipefail
 
 case "${DB_CONNECTION:-}" in mysql|mariadb) ;; *) exit 2 ;; esac
-case "${DB_IMAGE:-}" in mysql:8.4|mariadb:10.6) ;; *) exit 2 ;; esac
+case "${DB_IMAGE:-}" in mysql:8.4|mariadb:11.4) ;; *) exit 2 ;; esac
 container="kitsune-unicode-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}-${DB_CONNECTION}"
 volume="${container}-data"
 owner="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
@@ -49,6 +49,8 @@ for attempt in {1..90}; do
     sleep 1
 done
 [[ "$ready" == true ]]
+
+php -r '$p = new PDO("mysql:host=".getenv("DB_HOST").";port=".getenv("DB_PORT").";dbname=".getenv("DB_DATABASE"), getenv("DB_USERNAME"), getenv("DB_PASSWORD")); echo "server_version=".$p->query("select version()")->fetchColumn().PHP_EOL;'
 
 KITSUNE_CUSTODY_PROBE=disposable KITSUNE_PROBE_HOST="$DB_HOST" KITSUNE_PROBE_PORT="$DB_PORT" \
     KITSUNE_PROBE_DATABASE="$DB_DATABASE" KITSUNE_PROBE_USERNAME="$DB_USERNAME" KITSUNE_PROBE_PASSWORD="$DB_PASSWORD" \
