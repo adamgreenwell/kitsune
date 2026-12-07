@@ -12,8 +12,8 @@ described in this guide. [Extension compatibility and deprecation](extension-com
 | Model scope and validation | The four scope attributes, `EnforcesScope`, and `Kitsune\Core\Validation\Rule::scopedUnique()` and `scopedExists()`. Audit the supported host context API alongside these primitives. | Raw query escapes, scope walkers, builder guards, and the generated API’s value conversion and validation rules. |
 | Module package and boot | The Composer `extra.kitsune.provider`, `extra.kitsune.scoping`, and PSR-4 requirements. Evaluate the provider’s `registerModule()`, `bootModule()`, `migrationPath()`, `install()`, and `uninstall()` hooks with an independently admitted consumer. | The kernel, receipt storage, Laravel registration order, and internal admin, privacy, settings, and maintenance adapters. Approve the enable and disable events separately once their timing and payloads have compatibility probes. |
 | Blueprint definition and registration | `BlueprintDefinition`, the declaration objects it accepts, and the proposed boot-time `BlueprintRegistrar::register()`. Keep apply, status, seed, and reverse available through the documented operator workflow. | `BlueprintRegistry`, `BlueprintApplier`, dependency order, receipts, and first-owner provisioning. Review the supported declaration parameters together, including those that compose CMS and DAM content. [Registration draft](https://github.com/adamgreenwell/kitsune/pull/475) |
-| Blade themes | The theme layout, manifest, Site selection commands, and admitted template precedence. For contract 1, review the `ThemeView` values and methods below, plus `ThemeViewSelection::forRender(int $orgId, int $siteId, ?string $entryType)` for the host. | Theme discovery, renderers, raw Site and Entry models, request cache plumbing, route resolution, and media delivery internals. [Projection draft](https://github.com/adamgreenwell/kitsune/pull/466) · [Inline image draft](https://github.com/adamgreenwell/kitsune/pull/478) |
-| Site draft content | The proposed `SiteDraftFields::describe()` and `validate()`, and `SiteDraftWriter::save()`. Preserve the affirmative staff and Site checks, the reviewed field fingerprint, ordered allowed relations, and the revision comparison. | `EntryFieldContract`, `EntryRelationWriter`, storage rows, API serialization, audit internals, and private importer bookkeeping. [Field draft](https://github.com/adamgreenwell/kitsune/pull/476) · [Write draft](https://github.com/adamgreenwell/kitsune/pull/477) |
+| Blade themes | The theme layout, manifest, Site selection commands, and admitted template precedence. For contract 1, review the `ThemeView` values and methods below, plus `ThemeViewSelection::forRender(int $orgId, int $siteId, ?string $entryType)` for the host. | Theme discovery, renderers, raw Site and Entry models, request cache plumbing, route resolution, and media delivery internals. [Projection draft](https://github.com/adamgreenwell/kitsune/pull/466) · [Reviewed inline media](https://github.com/adamgreenwell/kitsune/pull/473) |
+| Site draft content | The proposed `SiteDraftFields::describe()` and `validate()`, `SiteDraftSnapshot::read()`, and `SiteDraftWriter::save()`. Preserve the affirmative staff and Site checks, the reviewed field fingerprint, ordered allowed relations, and the revision comparison. | `EntryFieldContract`, `EntryRelationWriter`, storage rows, API serialization, audit internals, and private importer bookkeeping. [Field draft](https://github.com/adamgreenwell/kitsune/pull/476) · [Write draft](https://github.com/adamgreenwell/kitsune/pull/477) · [Snapshot draft](https://github.com/adamgreenwell/kitsune/pull/486) |
 | Batch Site address changes | `Site::saveAllInHostOrder()` from #71. Qualify its self-owned transaction and refusal of a caller-open transaction, a single Org and connection, returned saved models, and rollback and retry behavior. | Hostname locks, origin queries, and observer checks. This batch covers Site rows and their address claims. The draft entry writer covers an Entry and its verified relations in the selected Site. Plugin tables retain their own persistence boundary. [Batch draft](https://github.com/adamgreenwell/kitsune/pull/479) |
 | Plugin author tools | The SDK test base and scope fixture, the explicit source validator workflow, and the optional Boost guidelines. Qualify the authoritative example as an installed package. | Static-analysis heuristics, review workflow plumbing, and trust-admission decisions. [Plugin integration guide](plugin-integrations.md) |
 
@@ -51,6 +51,20 @@ The author workflow must keep a sibling Site and a foreign Org in its tests. Ver
 grant, withdrawal, and delivery through the real entry point when a composition
 uses private assets. Keep a plugin’s grades, progress, or other custom records under
 its own permissions and storage policy.
+
+A host can compare a draft with its own approval receipt using the proposed
+`SiteDraftSnapshot::read()`. The read requires the active staff actor, the current
+Site, an enabled entry type the actor can view, and permission to update the draft.
+It reads the live draft attributes, latest recorded revision token, and selected
+relation fields together under the draft lock. Edits without a revision can still
+change the returned draft. The host defines the approval policy, receipt format,
+and comparison.
+
+For relation selection, `null` includes all attached relation fields and an empty
+list includes none. Values follow their stored order, with relation row IDs
+breaking ties. Pins return entry IDs and followed translation groups return group
+references. An unknown relation handle or an unavailable target in a selected
+field causes the read to fail.
 
 ## Existing first-party exceptions
 
