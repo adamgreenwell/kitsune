@@ -46,6 +46,33 @@ contract.
 php tools/extension-compatibility/probes/site-drafts.php /path/to/candidate/vendor/autoload.php
 ```
 
+## Rehearse an installed module lifecycle
+
+Use a disposable Kitsune installation with PHP's SQLite driver. Install the
+retained `studio/lesson-outline` fixture with Composer. The probe verifies its version
+and exact fixture files, then exercises the normal module commands in fresh PHP
+processes against disposable SQLite. It checks install and boot order, data
+retention after disablement, and uninstall refusal until the synthetic data is
+cleared. This records provisional runtime behavior while
+[#235](https://github.com/adamgreenwell/kitsune/issues/235) selects the public contract.
+
+```sh
+kitsune_checkout=/path/to/trusted/kitsune-checkout
+candidate=/path/to/disposable-candidate
+cd "$candidate"
+composer config repositories.lesson-outline --json \
+  "{\"type\":\"path\",\"url\":\"$kitsune_checkout/tools/extension-compatibility/fixtures/lesson-outline\",\"options\":{\"symlink\":false}}"
+COMPOSER_DISABLE_NETWORK=1 composer require studio/lesson-outline:1.0.0 \
+  --minimal-changes --no-plugins --no-scripts --no-interaction
+php "$kitsune_checkout/tools/extension-compatibility/probes/module-lifecycle.php" \
+  "$candidate/vendor/autoload.php"
+```
+
+Save a copy of the Composer lock before adding the fixture. Compare it with the
+resulting lock to confirm that the candidate's existing package versions and
+references match. The probe prints
+`compatible` when all lifecycle checks pass.
+
 ## Check a release candidate
 
 Use the most recent published inventory for the same major and its retained consumer
