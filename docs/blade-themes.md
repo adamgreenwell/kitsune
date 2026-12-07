@@ -14,9 +14,9 @@ can contain lowercase letters, digits and hyphens. Add a `theme.json` manifest a
 {"entry_types":["article","page"]}
 ```
 
-The manifest lists the entry types the operator intends to publish with this theme. Use an empty
-list for a Site that needs only a home page. Install Blade files as trusted host code and choose
-which fields each template renders.
+The `entry_types` JSON array lists the entry types the operator intends to publish with this theme.
+Use an empty array for a Site that needs only a home page. Install Blade files as trusted host code
+and choose which fields each template renders.
 
 Run `php artisan kitsune:theme list` to discover usable themes. Select one using the Org slug and
 the Site handle.
