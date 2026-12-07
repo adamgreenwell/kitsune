@@ -84,8 +84,13 @@ it('backfills one identity per Org and UUID, including deleted-only groups', fun
 
         DB::usingConnection('translation_backfill', fn () => $migration->up());
 
-        $identities = $db->table('entry_translation_groups')->orderBy('org_id')->orderBy('uuid')->get(['org_id', 'uuid']);
-        expect($identities->map(fn (object $row) => [(int) $row->org_id, $row->uuid])->all())
+        // MariaDB's native UUID column does not use the textual UUID sort order.
+        $identities = $db->table('entry_translation_groups')->get(['org_id', 'uuid'])
+            ->map(fn (object $row) => [(int) $row->org_id, $row->uuid])->all();
+        usort($identities, static fn (array $left, array $right): int => $left[0] === $right[0]
+            ? strcmp($left[1], $right[1])
+            : $left[0] <=> $right[0]);
+        expect($identities)
             ->toBe([[1, TRANSLATION_GROUP_UUID], [1, DELETED_TRANSLATION_GROUP_UUID], [2, TRANSLATION_GROUP_UUID]])
             ->and($db->table('entries')->orderBy('id')->get()->map(fn (object $row) => [
                 'id' => (int) $row->id,
