@@ -8,3 +8,8 @@ packages/core/resources/filament/rich-editor-5.12.3.js whitespace=-blank-at-eol
 packages/core/resources/filament/*-5.12.5.js whitespace=-blank-at-eol
 # Patch context keeps upstream blank lines with their required prefix.
 packages/core/resources/filament/filament-markdown-strikethrough-5.12.5.patch whitespace=-blank-at-eol
+# The retained Blade consumer digests include exact newlines.
+tools/extension-compatibility/probes/consumers/blade-contract-one/** text eol=lf
+tools/extension-compatibility/probes/consumers/blade-unversioned/** text eol=lf
+# The retained Composer fixture also pins exact file bytes.
+tools/extension-compatibility/fixtures/lesson-outline/** text eol=lf

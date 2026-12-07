@@ -20,6 +20,47 @@ The inventory establishes the supported contract. Maintainers may change
 4. Consider removal in the next major and describe the migration in that major’s
    upgrade guide.
 
+## Run the combined rehearsal
+
+The proposed v1.2 inventory covers 63 entries across seven probes. It includes
+both Blade rendering contracts, an installed Composer module, scoped validation,
+Blueprint registration and additive upgrades, scoped draft authoring, and
+ordered Site address changes. These rehearsals prepare the proposal for
+[#235](https://github.com/adamgreenwell/kitsune/issues/235). The compatibility
+promise begins when a stable release publishes the selected inventory.
+
+Run against a trusted production Composer install with the retained lesson
+fixture installed. Keep the `exemplar`, `fixtures`, and `probes` directories
+together so the checker can verify the reviewed inputs.
+
+```sh
+php bin/rehearse-extension-compatibility.php /path/to/candidate/vendor/autoload.php
+```
+
+The report names the `pre-freeze` mode, export count and probe count. For a
+focused run, pass the same autoloader to the relevant command.
+
+```sh
+php tools/extension-compatibility/probes/blade-contract-one.php /path/to/candidate/vendor/autoload.php
+php tools/extension-compatibility/probes/blade-unversioned.php /path/to/candidate/vendor/autoload.php
+php tools/extension-compatibility/probes/site-drafts.php /path/to/candidate/vendor/autoload.php
+php tools/extension-compatibility/probes/module-lifecycle.php /path/to/candidate/vendor/autoload.php
+php tools/extension-compatibility/probes/model-scope.php /path/to/candidate/vendor/autoload.php
+php tools/extension-compatibility/probes/blueprint-upgrade.php /path/to/candidate/vendor/autoload.php
+php tools/extension-compatibility/probes/site-address-batch.php /path/to/candidate/vendor/autoload.php
+```
+
+For the archive check below, the module probe can install its pinned fixture
+through offline Composer in a private temporary directory. The archive's
+installed dependency graph stays intact.
+
+The draft services use the active authenticated staff actor and established
+Site. The address method owns the outer transaction. Before a host route calls
+it, enforce current Org address-management permissions and confirm effective
+moves. Audit each effective address change on the Site connection within the
+batch transaction. See [ADR-021](decision-log.md#adr-021--sites-a-third-structural-level-and-filaments-tenant-is-the-site)
+and the [retained examples](../tools/extension-compatibility/exemplar/README.md).
+
 ## Check a release candidate
 
 Use the most recent published inventory for the same major and its retained consumer
