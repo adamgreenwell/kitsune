@@ -34,6 +34,18 @@ php tools/extension-compatibility/probes/blade-contract-one-split.php /path/to/c
 php tools/extension-compatibility/probes/blade-unversioned-split.php /path/to/candidate/vendor/autoload.php
 ```
 
+## Rehearse scoped draft authoring
+
+Use the same disposable installed runtime to rehearse a host-defined learning
+blueprint alongside Blog and DAM. The probe checks field validation, draft
+revisions, ordered relations, and draft authoring on a sibling Site while
+[#235](https://github.com/adamgreenwell/kitsune/issues/235) selects the public
+contract.
+
+```sh
+php tools/extension-compatibility/probes/site-drafts.php /path/to/candidate/vendor/autoload.php
+```
+
 ## Check a release candidate
 
 Use the most recent published inventory for the same major and its retained consumer
