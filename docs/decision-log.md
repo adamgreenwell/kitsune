@@ -276,6 +276,18 @@ source and the adapter can prove how their typed IDs correspond. Ambiguous ident
 The bounded existing-site scripts remain a separate track. This is a design decision for v1.3, with the storage and
 write behavior outlined in [architecture §6](architecture.md#6-migration-adapters--source-agnostic).
 
+**Proposed amendment 2026-12-05 — One source snapshot and a separate destination approval.** The earlier API
+sketch used separate calls for discovery, count and offset-based reads. WordPress metadata, attachments and
+relations can change between those calls. Even a stable sort cannot keep an offset stable when a row is inserted
+or removed. Use one source snapshot for discovery, records and coverage. The preview can then name the
+exact source fingerprint it saw. Scope and destination validation remain Core responsibilities.
+
+The bounded draft journal already binds source and destination state and preserves mappings on replay. The WordPress
+and catalogue rehearsals expose the need to distinguish a missing inventory from a reviewed empty one. Preserve that
+distinction and approve only the operations the reviewed coverage supports. The [contract proposal](architecture.md#6-migration-adapters--source-agnostic)
+records the proposed shape and qualification cases. The supported interface still depends on [#235](https://github.com/adamgreenwell/kitsune/issues/235)
+and the evidence for [#242](https://github.com/adamgreenwell/kitsune/issues/242).
+
 ---
 
 ## ADR-008 — Build on full Filament v5 panels
