@@ -87,6 +87,20 @@ the public contract.
 php tools/extension-compatibility/probes/model-scope.php /path/to/candidate/vendor/autoload.php
 ```
 
+## Rehearse additive blueprint upgrades
+
+Run this provisional probe against a disposable Composer installation with
+PHP's SQLite driver. It registers and applies each fixture blueprint version
+in a fresh PHP process against the same SQLite database. It reads back the
+added field and the original field's settings. Reapplying the additive version
+or refusing an attempt to narrow the original field leaves the fixture's
+database bytes unchanged. [#235](https://github.com/adamgreenwell/kitsune/issues/235)
+selects the public contract.
+
+```sh
+php tools/extension-compatibility/probes/blueprint-upgrade.php /path/to/candidate/vendor/autoload.php
+```
+
 ## Check a release candidate
 
 Use the most recent published inventory for the same major and its retained consumer
