@@ -162,6 +162,8 @@ it('refuses runtime visibility or invocation regressions while the inventory is 
     ['public function title', 'protected function title', 'does not expose'],
     ['public function title', '/** @internal */ public function title', 'does not expose'],
     ['public function title', '/** A host-private helper. @internal */ public function title', 'does not expose'],
+    ['public function title', "/**\n * A host-private helper. @internal\n */ public function title", 'does not expose'],
+    ['class Document', "/**\n * A host-private boundary. @internal\n */ class Document", 'does not expose'],
     ['public function title(string $locale)', 'public function title(string $language)', 'Failed php'],
     ['protected function line(string $locale)', 'protected function line(string $locale, int $scale = 1)', 'Failed php'],
     ["'children' => ['archive']", "'children' => ['renamed']", 'Failed theme'],
@@ -175,6 +177,8 @@ it('does not treat a prose mention of an internal annotation as the annotation',
 })->with([
     ['public function title', '/** This public API mentions @internal before a later decision. */ public function title'],
     ['class Document', '/** This public API mentions @internal before a later decision. */ class Document'],
+    ['public function title', '/** Not @internal */ public function title'],
+    ['class Document', '/** Not @internal */ class Document'],
 ]);
 
 it('refuses forgetting a deprecated export or changing its retained consumer', function (): void {
