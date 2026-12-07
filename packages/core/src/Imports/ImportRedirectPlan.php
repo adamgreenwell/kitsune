@@ -138,7 +138,7 @@ final readonly class ImportRedirectPlan
                 $handoffKeys[$address['origin'].$address['path'].'?'.($address['query'] ?? '')][] = count($rows);
             }
             $hostRoute = $request === null ? null : self::hostRoute(
-                $address, $blog['path'], $row->source_id, $result, $request->getSchemeAndHttpHost(),
+                $address, $blog['path'], $row->source_type, $row->source_id, $result, $request->getSchemeAndHttpHost(),
             );
             if ($hostRoute !== null && $address !== null) {
                 $handoffPaths[count($rows)] = $address['path'];
@@ -287,7 +287,7 @@ final readonly class ImportRedirectPlan
      * @param  array{disposition: string, findings: list<string>, former_path: ?string, former_type: ?string, former_slug: ?string, target_path: ?string}  $row
      * @return array{origin: string, request_uri: string, location: string}|null
      */
-    private static function hostRoute(?array $address, string $blogPath, string $sourceId, array $row, string $destinationOrigin): ?array
+    private static function hostRoute(?array $address, string $blogPath, string $sourceType, string $sourceId, array $row, string $destinationOrigin): ?array
     {
         if ($address === null || $address['fragment'] !== null || $row['disposition'] !== 'held' || $row['target_path'] === null
             || array_diff($row['findings'], ['unsupported-former-address', 'old-origin-needs-host-routing', 'old-path-needs-host-routing']) !== []) {
@@ -298,7 +298,13 @@ final readonly class ImportRedirectPlan
             $relative = ltrim(substr($address['path'], strlen($blogPath)), '/');
             $dated = $address['query'] === null && preg_match('/^[0-9]{4}\/[0-9]{2}(?:\/[0-9]{2})?\/[a-z0-9]+(?:-[a-z0-9]+)*$/D', $relative) === 1;
             $byId = $address['path'] === $blogPath && preg_match('/^[1-9][0-9]{0,63}$/D', $sourceId) === 1
-                && $address['query'] === 'p='.$sourceId;
+                && match (true) {
+                    $address['query'] === 'p='.$sourceId => true,
+                    $sourceType === 'page' => $address['query'] === 'page_id='.$sourceId,
+                    $sourceType === 'post', $sourceType === 'attachment' => false,
+                    default => preg_match('/^[a-z0-9_-]{1,20}$/D', $sourceType) === 1
+                        && $address['query'] === 'post_type='.$sourceType.'&p='.$sourceId,
+                };
             if (! $dated && ! $byId) {
                 return null;
             }

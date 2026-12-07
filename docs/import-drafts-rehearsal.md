@@ -222,8 +222,10 @@ as `--redirect-approval`. The writer applies candidates in one transaction and c
 current routes and destinations again. Changes require a fresh report. It reuses an
 already-recorded redirect when it still has the same destination.
 
-A held dated URL or an exact WordPress `?p=ID` URL can include a `host_route`
-proposal with the old origin, exact request URI, and destination URL. A known old
+A held dated URL or an exact WordPress ID-based permalink can include a `host_route`
+proposal with the old origin, exact request URI, and destination URL. At the source
+blog path, the supported plain queries are `?p=ID`, `?page_id=ID` for pages, and
+`?post_type=TYPE&p=ID` for custom post types. A known old
 origin or blog prefix change can also produce a proposal. The plan excludes wrong
 source IDs, unrelated origins, duplicate requests and known route conflicts.
 When another Site or a host application route already serves the old address, the
