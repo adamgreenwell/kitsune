@@ -14,7 +14,7 @@ described in this guide. [Extension compatibility and deprecation](extension-com
 | Blueprint definition and registration | `BlueprintDefinition`, the declaration objects it accepts, and the proposed boot-time `BlueprintRegistrar::register()`. Keep apply, status, seed, and reverse available through the documented operator workflow. | `BlueprintRegistry`, `BlueprintApplier`, dependency order, receipts, and first-owner provisioning. Review the supported declaration parameters together, including those that compose CMS and DAM content. [Registration draft](https://github.com/adamgreenwell/kitsune/pull/475) |
 | Blade themes | The theme layout, manifest, Site selection commands, and admitted template precedence. For contract 1, review the `ThemeView` values and methods below, plus `ThemeViewSelection::forRender(int $orgId, int $siteId, ?string $entryType)` for the host. | Theme discovery, renderers, raw Site and Entry models, request cache plumbing, route resolution, and media delivery internals. [Projection draft](https://github.com/adamgreenwell/kitsune/pull/466) · [Inline image draft](https://github.com/adamgreenwell/kitsune/pull/478) |
 | Site draft content | The proposed `SiteDraftFields::describe()` and `validate()`, and `SiteDraftWriter::save()`. Preserve the affirmative staff and Site checks, the reviewed field fingerprint, ordered allowed relations, and the revision comparison. | `EntryFieldContract`, `EntryRelationWriter`, storage rows, API serialization, audit internals, and private importer bookkeeping. [Field draft](https://github.com/adamgreenwell/kitsune/pull/476) · [Write draft](https://github.com/adamgreenwell/kitsune/pull/477) |
-| Batch Site address changes | `Site::saveAllInHostOrder()` from #71. Qualify its outer transaction requirement, a single Org and connection, returned saved models, and rollback and retry behavior. | Hostname locks, origin queries, and observer checks. This batch covers Site rows and their address claims. The draft entry writer covers an Entry and its verified relations in the selected Site. Plugin tables retain their own persistence boundary. [Batch draft](https://github.com/adamgreenwell/kitsune/pull/479) |
+| Batch Site address changes | `Site::saveAllInHostOrder()` from #71. Qualify its self-owned transaction and refusal of a caller-open transaction, a single Org and connection, returned saved models, and rollback and retry behavior. | Hostname locks, origin queries, and observer checks. This batch covers Site rows and their address claims. The draft entry writer covers an Entry and its verified relations in the selected Site. Plugin tables retain their own persistence boundary. [Batch draft](https://github.com/adamgreenwell/kitsune/pull/479) |
 | Plugin author tools | The SDK test base and scope fixture, the explicit source validator workflow, and the optional Boost guidelines. Qualify the authoritative example as an installed package. | Static-analysis heuristics, review workflow plumbing, and trust-admission decisions. [Plugin integration guide](plugin-integrations.md) |
 
 ### Candidate Blade contract
@@ -92,11 +92,11 @@ declared by private constructors. It preserves
 `@internal` and labels the remaining declarations unclassified. Review inherited
 and dynamic behavior, named routes, service bindings, setting and environment
 keys, and operator commands against the actual host and package workflows.
-On [main at `6d14c7e6`](https://github.com/adamgreenwell/kitsune/commit/6d14c7e6681d9318a06c7415bd1f30e641cf5dcb),
-the expanded survey found 564 named PHP declarations, 30 command signatures,
+Against [main at `8bd5f692`](https://github.com/adamgreenwell/kitsune/commit/8bd5f6924168df57d2c15939f255720f5aeaf6ce),
+the candidate survey found 587 named PHP declarations, 31 command signatures,
 and 14 configuration paths. Including the skeleton database files raised the
-direct Core import count from 545 to 559 and the count of internal occurrences
-from 181 to 183. The two newly counted internal references are the API token
+direct Core import count from 549 to 563 and the count of internal occurrences
+from 185 to 187. The two newly counted internal references are the API token
 schema and the media library.
 
 The operator contract covers documented commands such as `kitsune:site`,
