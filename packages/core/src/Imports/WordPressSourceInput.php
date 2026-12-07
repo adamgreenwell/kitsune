@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 namespace Kitsune\Core\Imports;
 
+use DomainException;
 use DOMComment;
 use DOMDocument;
 use DOMElement;
@@ -48,7 +49,7 @@ final readonly class WordPressSourceInput
      */
     public function preview(
         string $mode, array $source, string $sourceKey, string $acfSchema, array $destinationTypes,
-        bool $complete, array $media, ?string $mediaRoot, array $bodyFields = [],
+        bool $complete, array $media, ?string $mediaRoot, array $bodyFields = [], ?string $inlineInventory = null,
     ): ImportPlan {
         $fields = self::fields($acfSchema);
         $descriptors = array_column($media, null, 'sourceId');
@@ -57,6 +58,8 @@ final readonly class WordPressSourceInput
                 throw new InvalidArgumentException('A body field cannot also be mapped from ACF.');
             }
         }
+        $inventory = $inlineInventory === null ? [] : WordPressInlineImages::read($inlineInventory);
+        $placements = [];
         $findings = [];
         $bodyNotices = $bodyFields === [] ? [] : [[
             'position' => 0, 'code' => 'wordpress-body-source-rendering-not-reproduced',
@@ -94,7 +97,20 @@ final readonly class WordPressSourceInput
             if ($bodyField === null) {
                 $metadataOnly = true;
             } else {
-                [$normalized, $bodyFinding] = self::body($row);
+                $reviewed = $inventory[$id] ?? null;
+                $images = null;
+                try {
+                    if ($reviewed !== null) {
+                        unset($inventory[$id]);
+                        if (array_key_exists($reviewed['relation'], $fields[$row['type']] ?? [])) {
+                            throw new DomainException('The inline relation is already mapped from ACF.');
+                        }
+                        $images = WordPressInlineImages::verify($reviewed, $row['type'], $row['content_sha256'], $descriptors);
+                    }
+                    [$normalized, $bodyFinding] = self::body($row, $images['urls'] ?? []);
+                } catch (DomainException) {
+                    [$normalized, $bodyFinding] = [null, 'inline-image-inventory-mismatch'];
+                }
                 if ($bodyFinding !== null) {
                     $findings[] = ['code' => $bodyFinding, 'source_id' => $id, 'field' => $bodyField];
                 } elseif (strlen($normalized) > WordPressBodyRead::MAX_TOTAL_BYTES - $bodyBytes) {
@@ -102,6 +118,19 @@ final readonly class WordPressSourceInput
                 } else {
                     $bodyBytes += strlen($normalized);
                     $values[$bodyField] = $normalized;
+                    if ($images !== null && $reviewed !== null) {
+                        $placements[$id] = [
+                            'relation' => $reviewed['relation'], 'attachments' => $images['attachments'], 'positions' => $images['positions'],
+                        ];
+                        if ($images['manual_pairing']) {
+                            $bodyNotices[] = [
+                                'position' => count($records) + 1,
+                                'code' => 'wordpress-inline-pairing-needs-review',
+                                'source_id' => $id,
+                                'field' => $bodyField,
+                            ];
+                        }
+                    }
                     $notices = [
                         'wordpress-body-markup-normalized' => $normalized !== $row['body'],
                         'wordpress-body-classic-layout-needs-review' => ! str_contains($row['body'], '<!-- wp:')
@@ -127,6 +156,9 @@ final readonly class WordPressSourceInput
                 'values' => (object) $values, 'media_references' => (object) $links,
             ];
         }
+        foreach (array_keys($inventory) as $unused) {
+            $findings[] = ['code' => 'unmatched-inline-image-inventory', 'source_id' => (string) $unused];
+        }
         if (count($approved) !== count($media)) {
             $findings[] = ['code' => 'attachment-descriptors-not-used'];
         }
@@ -139,19 +171,21 @@ final readonly class WordPressSourceInput
             'findings' => $findings,
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         $snapshot = hash('sha256', "kitsune.wordpress.1\0".$mode."\0".$source['sha256'].hash('sha256', $acfSchema).hash('sha256', $projection)
-            .($bodyFields === [] ? '' : hash('sha256', json_encode($bodyFields, JSON_THROW_ON_ERROR))));
+            .($bodyFields === [] ? '' : hash('sha256', json_encode($bodyFields, JSON_THROW_ON_ERROR)))
+            .($inlineInventory === null ? '' : hash('sha256', $inlineInventory)));
 
         return $this->drafts->preview(
             $mode, $sourceKey, $projection, $destinationTypes, $complete, $approved, $mediaRoot, $snapshot,
-            $source['blog'], $bodyNotices, $metadataOnly, $bodyFields,
+            $source['blog'], $bodyNotices, $metadataOnly, $bodyFields, $placements,
         );
     }
 
     /**
      * @param  SourceRow  $row
+     * @param  list<string>  $reviewedUrls
      * @return array{string, null}|array{null, string}
      */
-    private static function body(array $row): array
+    private static function body(array $row, array $reviewedUrls): array
     {
         if (isset($row['body_finding'])) {
             return [null, $row['body_finding']];
@@ -162,14 +196,16 @@ final readonly class WordPressSourceInput
             return [null, 'body-source-bytes-unverified'];
         }
 
-        $sourceFinding = self::bodySourceFinding($raw);
+        $sourceFinding = self::bodySourceFinding($raw, $reviewedUrls);
         if ($sourceFinding !== null) {
             return [null, $sourceFinding];
         }
 
         $richText = new RichTextType;
         $normalized = $richText->sanitize(self::plainTextParagraphs($raw));
-        if (preg_match('~<img(?:\s|>)~', $normalized) === 1) {
+        if ($reviewedUrls !== []) {
+            $normalized = $richText->sanitize(InlineMediaPlacement::preview($normalized, $reviewedUrls));
+        } elseif (preg_match('~<img(?:\s|>)~', $normalized) === 1) {
             return [null, 'body-inline-media-needs-rehosting'];
         }
         if (trim($raw) !== '' && trim($normalized) === '') {
@@ -182,20 +218,31 @@ final readonly class WordPressSourceInput
         return [$normalized, null];
     }
 
-    private static function bodySourceFinding(string $raw): ?string
+    /** @param list<string> $reviewedUrls */
+    private static function bodySourceFinding(string $raw, array $reviewedUrls): ?string
     {
-        // Leave recognized references in source custody until a rehost plan covers them.
+        // Leave other media in source custody even when every image has a reviewed plan.
         $matched = preg_match(<<<'REGEX'
             ~
-              <(?:img|image|picture|audio|video|source|iframe|object|embed|svg)\b
+              <(?:image|picture|audio|video|source|iframe|object|embed|svg)\b
             | \[(?:gallery|audio|video|embed|caption|playlist)\b
-            | <!--\s*wp:(?:image|gallery|embed|cover|file|media-text|audio|video|core-embed/[^\s]+)\b
+            | <!--\s*wp:(?:gallery|embed|cover|file|media-text|audio|video|core-embed/[^\s]+)\b
             ~ix
             REGEX, $raw);
         if ($matched === false) {
             return 'body-markup-not-parseable';
         }
         if ($matched === 1) {
+            return 'body-inline-media-needs-rehosting';
+        }
+        $rawImages = preg_match_all('~<img\b~i', $raw);
+        if ($rawImages === false) {
+            return 'body-markup-not-parseable';
+        }
+        if ($rawImages !== count($reviewedUrls)) {
+            return $reviewedUrls === [] ? 'body-inline-media-needs-rehosting' : 'inline-image-inventory-mismatch';
+        }
+        if ($reviewedUrls === [] && preg_match('~<!--\s*wp:image\b~i', $raw) === 1) {
             return 'body-inline-media-needs-rehosting';
         }
         // WordPress's tag prefilter accepts more than alphanumeric names. Without
@@ -221,7 +268,7 @@ final readonly class WordPressSourceInput
         if (str_contains($raw, '<!--nextpage-->')) {
             return 'body-wordpress-pagination-needs-review';
         }
-        $blockFinding = self::rawBlockFinding($raw);
+        $blockFinding = self::rawBlockFinding($raw, $reviewedUrls !== []);
         if ($blockFinding !== null) {
             return $blockFinding;
         }
@@ -276,11 +323,50 @@ final readonly class WordPressSourceInput
             $body = $document->getElementsByTagName('body')->item(0);
             $charset = $head?->getElementsByTagName('meta')->item(0);
             $sourceMarkupLost = false;
+            $reviewedImageIndex = 0;
 
             foreach ($document->getElementsByTagName('*') as $element) {
                 $synthetic = $element === $documentRoot || $element === $head || $element === $body
                     || $element === $charset || $element === $sourceRoot || $element === $parseEnd;
-                if (strtolower($element->tagName) === 'p') {
+                $tag = strtolower($element->tagName);
+                if ($tag === 'img') {
+                    if (! isset($reviewedUrls[$reviewedImageIndex]) || ! $element->hasAttribute('src')
+                        || ! hash_equals($reviewedUrls[$reviewedImageIndex], $element->getAttribute('src'))) {
+                        return 'inline-image-inventory-mismatch';
+                    }
+                    // The editor drops these source attributes while making a media slot.
+                    foreach (['width', 'height', 'title', 'lang', 'dir'] as $discarded) {
+                        if ($element->hasAttribute($discarded)) {
+                            return 'body-source-markup-needs-review';
+                        }
+                    }
+                    $reviewedImageIndex++;
+                }
+                if ($tag === 'figure' && $reviewedUrls !== [] && $element->getElementsByTagName('img')->length > 0) {
+                    if ($element->attributes->length > 0) {
+                        return 'body-source-markup-needs-review';
+                    }
+                    $imagesInFigure = $captions = 0;
+                    foreach ($element->childNodes as $child) {
+                        if ($child instanceof DOMText && trim($child->data) === '') {
+                            continue;
+                        }
+                        if (! $child instanceof DOMElement) {
+                            return 'body-source-markup-needs-review';
+                        }
+                        if (strtolower($child->tagName) === 'img') {
+                            $imagesInFigure++;
+                        } elseif (strtolower($child->tagName) === 'figcaption' && $child->attributes->length === 0) {
+                            $captions++;
+                        } else {
+                            return 'body-source-markup-needs-review';
+                        }
+                    }
+                    if ($imagesInFigure !== 1 || $captions > 1 || $element->getElementsByTagName('img')->length !== 1) {
+                        return 'body-source-markup-needs-review';
+                    }
+                }
+                if ($tag === 'p') {
                     $onlyText = true;
                     foreach ($element->childNodes as $child) {
                         if ($child instanceof DOMElement) {
@@ -320,6 +406,10 @@ final readonly class WordPressSourceInput
 
                         continue;
                     }
+                    if ($tag === 'img' && $name === 'src') {
+                        // The exact source URL was already matched to this ordered image.
+                        continue;
+                    }
                     $cssReference = preg_match('/\burl\s*\(/i', $value);
                     $dataUrl = preg_match('~https?://|/(?:wp-content/)?uploads/|^/|^\.\.?/~i', $value);
                     if ($cssReference === false || $dataUrl === false) {
@@ -350,11 +440,14 @@ final readonly class WordPressSourceInput
                 }
                 // A sanitizer unwraps unsupported elements without preserving their
                 // rendered structure. Only a plain inline span is safe to unwrap.
-                $tag = strtolower($element->tagName);
                 $safeUnwrapped = in_array($tag, self::SAFE_UNWRAPPED_TAGS, true) && $element->attributes->length === 0;
                 if (! $synthetic && ! in_array($tag, RichTextType::ALLOWED_TAGS, true) && ! $safeUnwrapped) {
                     $sourceMarkupLost = true;
                 }
+            }
+
+            if ($reviewedImageIndex !== count($reviewedUrls)) {
+                return 'inline-image-inventory-mismatch';
             }
 
             if (! str_contains($raw, '<!-- wp:') && strpbrk($raw, "\r\n") !== false) {
@@ -389,7 +482,7 @@ final readonly class WordPressSourceInput
         }
     }
 
-    private static function rawBlockFinding(string $raw): ?string
+    private static function rawBlockFinding(string $raw, bool $reviewedImages): ?string
     {
         $offset = 0;
         $length = strlen($raw);
@@ -426,10 +519,13 @@ final readonly class WordPressSourceInput
                 continue;
             }
             $name = str_starts_with($match[1], 'core/') ? substr($match[1], 5) : $match[1];
+            $attributeBytes = trim($match[2] ?? '');
+            if ($name === 'image' && $reviewedImages && $attributeBytes === '') {
+                continue;
+            }
             if (! in_array($name, self::STATIC_RICH_TEXT_BLOCKS, true)) {
                 return 'body-wordpress-block-needs-review';
             }
-            $attributeBytes = trim($match[2] ?? '');
             if ($attributeBytes === '') {
                 continue;
             }

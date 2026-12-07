@@ -17,18 +17,23 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Kitsune\Core\Http\Middleware\ResolveSiteFromRequest;
 use Kitsune\Core\Http\Middleware\SetSiteLocale;
+use Kitsune\Core\Media\InlineMediaPresentation;
+use Kitsune\Core\Media\MediaDelivery;
 use Kitsune\Core\Media\MediaDisks;
 use Kitsune\Core\Media\MediaLibrary;
+use Kitsune\Core\Media\MediaVisibility;
 use Kitsune\Core\Models\Entry;
 use Kitsune\Core\Models\EntryRelation;
 use Kitsune\Core\Models\EntryTranslationGroup;
 use Kitsune\Core\Models\EntryType;
 use Kitsune\Core\Models\FieldStorage;
 use Kitsune\Core\Models\Org;
+use Kitsune\Core\Models\Role;
 use Kitsune\Core\Models\Site;
 use Kitsune\Core\Models\SiteEntryRedirect;
 use Kitsune\Core\Tenancy\Context;
 use Kitsune\Core\Tests\Fixtures\EntitlementFixture;
+use Kitsune\Core\Tests\Fixtures\TestUser;
 use Kitsune\Core\Themes\PublicEntryRedirects;
 use Kitsune\Core\Themes\PublicThemePage;
 use Kitsune\Core\Themes\SiteMenus;
@@ -473,11 +478,24 @@ it('exposes entry links only when the public fallback and the current Site own t
     $this->get('/news/brief/brief')->assertNotFound();
 });
 
-it('keeps private media out of public content routes and rendered relations', function (): void {
-    File::put($this->directory.'/journal/theme.json', '{"entry_types":["article","private_asset"]}');
-    File::put($this->directory.'/journal/entries/article.blade.php',
-        '<h1>{{ $entry->title }}</h1>@foreach ($related["links"] as $link)<p>{{ $link->title }}</p>@endforeach');
+it('keeps private media out of public content routes and rendered relations', function (bool $versioned): void {
+    File::put($this->directory.'/journal/theme.json', $versioned
+        ? '{"contract":1,"entry_types":["article","private_asset"]}'
+        : '{"entry_types":["article","private_asset"]}');
+    File::put($this->directory.'/journal/entries/article.blade.php', $versioned
+        ? '<h1>{{ $kitsune->entry["title"] }}</h1>{{ $kitsune->richText("body") }}{{ $kitsune->richText("hidden") }}'
+            .'<pre>{{ $kitsune->field("body")["value"] }}</pre>'
+            .'@foreach ($kitsune->related("links") as $link)<p>{{ $link["title"] }}</p>@endforeach'
+        : '<h1>{{ $entry->title }}</h1>{{ $richText("body") }}@foreach ($related["links"] as $link)<p>{{ $link->title }}</p>@endforeach');
+    app()->instance(ThemeViewSelection::class, new class implements ThemeViewSelection
+    {
+        public function forRender(int $orgId, int $siteId, ?string $entryType): array
+        {
+            return ['fields' => ['body', 'links'], 'hostData' => []];
+        }
+    });
     Storage::fake(MediaDisks::PRIVATE);
+    Storage::fake('public');
     $this->context->setSite($this->en);
     $type = EntryType::create(['org_id' => $this->org->id, 'handle' => 'article', 'name' => 'Article', 'plural_name' => 'Articles']);
     $assetType = EntryType::create([
@@ -487,17 +505,114 @@ it('keeps private media out of public content routes and rendered relations', fu
         'org_id' => $this->org->id, 'handle' => 'links', 'type' => 'relation', 'pii_class' => 'none', 'cardinality' => -1,
     ]);
     $type->fields()->create(['field_storage_id' => $storage->id, 'label' => 'Links']);
+    $body = FieldStorage::create([
+        'org_id' => $this->org->id, 'handle' => 'body', 'type' => 'rich_text', 'pii_class' => 'none', 'cardinality' => 1,
+    ]);
+    $type->fields()->create(['field_storage_id' => $body->id, 'label' => 'Body']);
+    $hidden = FieldStorage::create([
+        'org_id' => $this->org->id, 'handle' => 'hidden', 'type' => 'rich_text', 'pii_class' => 'none', 'cardinality' => 1,
+    ]);
+    $type->fields()->create(['field_storage_id' => $hidden->id, 'label' => 'Hidden']);
     $source = Entry::create(['entry_type_id' => $type->id, 'title' => 'Published story', 'slug' => 'story', 'status' => 'published']);
 
-    $file = $this->directory.'/fixture.txt';
-    File::put($file, "Private media fixture bytes.\n");
-    $media = MediaLibrary::store($file, 'fixture.txt', $assetType, 'private', 'Private asset title', siteOnly: true);
+    $file = $this->directory.'/fixture.png';
+    File::put($file, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXWQAAAAASUVORK5CYII=', true));
+    $media = MediaLibrary::store($file, 'fixture.png', $assetType, 'private', 'Private asset title', siteOnly: true);
     $source->syncFieldRelations($storage, [$media->id]);
+    $image = '<img data-kitsune-media="'.$media->id.'" alt="Detail">';
+    $source->update(['values' => [
+        'body' => '<p>Look '.$image.' here.</p>',
+        'hidden' => '<p>Unselected '.$image.'</p>',
+    ]]);
 
     $this->context->forget();
     $this->get('/news/private_asset/'.$media->slug)->assertNotFound();
-    $this->get('/news/article/story')->assertOk()->assertSee('Published story')->assertDontSee('Private asset title');
-});
+    $this->get('/news/article/story')->assertOk()->assertSee('Published story')->assertDontSee('Private asset title')
+        ->assertSee('Look Detail here.')->assertDontSee('<img', false);
+
+    $this->context->setSite($this->en);
+    MediaVisibility::makePublic($media);
+    $url = MediaDelivery::urlFor($media->fresh());
+    expect($url)->not->toBeNull();
+    $this->context->forget();
+    $response = $this->get('/news/article/story')->assertOk()->assertSee('src="'.e($url).'"', false)
+        ->assertDontSee('data-kitsune-media')->assertDontSee('Unselected');
+    if ($versioned) {
+        $response->assertSee('<pre>&lt;p dir=&quot;auto&quot;&gt;Look Detail here.&lt;/p&gt;</pre>', false);
+    }
+
+    // The owner sharing action keeps the same media entry and relation, but clears its Site.
+    $this->context->setSite($this->en);
+    config(['auth.providers.users.model' => TestUser::class]);
+    $owner = TestUser::create(['email' => 'inline-owner@kitsune.test']);
+    DB::table('org_user')->insert(['org_id' => $this->org->id, 'user_id' => $owner->getKey()]);
+    Role::create(['handle' => 'inline-owner', 'name' => 'Owner', 'is_owner' => true])->assignTo($owner->getKey());
+    $this->actingAs($owner);
+    expect(MediaVisibility::changeSharing($media, true))->toBe(MediaVisibility::SWITCHED);
+    $shared = Entry::query()->findOrFail($media->id);
+    expect($shared->site_id)->toBeNull();
+    $sharedUrl = MediaDelivery::urlFor($shared);
+    expect($sharedUrl)->not->toBeNull();
+    expect(InlineMediaPresentation::staffUrls($source, $this->en, (string) $source->values['body']))
+        ->toHaveKey($shared->id);
+    auth()->logout();
+    expect(InlineMediaPresentation::staffUrls($source, $this->en, (string) $source->values['body']))->toBe([]);
+    $this->context->forget();
+    $this->get('/news/article/story')->assertOk()->assertSee('src="'.e($sharedUrl).'"', false);
+
+    $this->context->setSite($this->ar);
+    $sibling = Entry::create(['entry_type_id' => $type->id, 'title' => 'Sibling story', 'slug' => 'sibling', 'status' => 'published']);
+    $sibling->syncFieldRelations($storage, [$shared->id]);
+    $siblingHtml = '<p>Sibling <img data-kitsune-media="'.$shared->id.'" alt="Detail"></p>';
+    $sibling->update(['values' => ['body' => $siblingHtml]]);
+    expect(InlineMediaPresentation::publicHtml($sibling, $this->ar, $siblingHtml)->toHtml())
+        ->toContain('src="'.$sharedUrl.'"');
+    expect(InlineMediaPresentation::publicHtml($sibling, $this->other, $siblingHtml)->toHtml())
+        ->not->toContain('<img');
+
+    // A forged relation cannot make a sibling Site's site-only asset or another Org's asset public here.
+    $siblingOnly = MediaLibrary::store($file, 'sibling-only.png', $assetType, 'public', 'Sibling only', siteOnly: true);
+    $this->context->setSite($this->other);
+    $foreignType = EntryType::create([
+        'org_id' => $this->otherOrg->id, 'handle' => 'private_asset', 'name' => 'Foreign asset',
+        'plural_name' => 'Foreign assets', 'is_media' => true,
+    ]);
+    $foreign = MediaLibrary::store($file, 'foreign.png', $foreignType, 'public', 'Foreign asset', siteOnly: false);
+    DB::table('entry_relations')->insert([
+        ['org_id' => $this->org->id, 'source_entry_id' => $source->id, 'target_entry_id' => $siblingOnly->id,
+            'field_storage_id' => $storage->id, 'ordering' => 1],
+        ['org_id' => $this->org->id, 'source_entry_id' => $source->id, 'target_entry_id' => $foreign->id,
+            'field_storage_id' => $storage->id, 'ordering' => 2],
+    ]);
+    $this->context->setSite($this->en);
+    foreach ([$siblingOnly, $foreign] as $unavailable) {
+        $unavailableHtml = '<p><img data-kitsune-media="'.$unavailable->id.'" alt="Unavailable"></p>';
+        expect(InlineMediaPresentation::publicHtml($source, $this->en, $unavailableHtml)->toHtml())
+            ->not->toContain('<img');
+    }
+
+    $this->context->setSite($this->en);
+    $source->syncFieldRelations($storage, []);
+    $this->context->forget();
+    $this->get('/news/article/story')->assertOk()->assertSee('Look Detail here.')->assertDontSee('<img', false);
+
+    $this->context->setSite($this->en);
+    $reference = '<img data-kitsune-media="'.$media->id.'"';
+    $figures = '<figure>'.$reference.' alt="Figure fallback"></figure>'
+        .'<figure>'.$reference.' alt="Covered by caption"><figcaption>Visible caption</figcaption></figure>';
+    $source->update(['values' => ['body' => $figures]]);
+    $this->context->forget();
+    $this->get('/news/article/story')->assertOk()->assertSee('Figure fallback')->assertSee('Visible caption')
+        ->assertDontSee('Covered by caption')->assertDontSee('<img', false);
+
+    $sourceBody = '<p>Look '.$image.' here.</p>';
+    expect(InlineMediaPresentation::publicHtml($source, $this->ar, $sourceBody)->toHtml())
+        ->toContain('Look Detail here.')
+        ->not->toContain('<img');
+    expect(InlineMediaPresentation::publicHtml($source, $this->other, $sourceBody)->toHtml())
+        ->toContain('Look Detail here.')
+        ->not->toContain('<img');
+})->with(['legacy' => false, 'contract 1' => true]);
 
 it('redirects multiple former addresses to the current entry in one hop', function (): void {
     $request = Request::create('https://localhost/news');

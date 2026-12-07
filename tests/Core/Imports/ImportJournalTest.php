@@ -13,6 +13,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
@@ -27,8 +28,11 @@ use Kitsune\Core\Imports\ImportMediaAsset;
 use Kitsune\Core\Imports\ImportPlan;
 use Kitsune\Core\Imports\ImportRedirectPlan;
 use Kitsune\Core\Imports\ImportSchema;
+use Kitsune\Core\Imports\InlineMediaPlacement;
 use Kitsune\Core\Imports\StructuredDraftInput;
+use Kitsune\Core\Imports\WordPressInlineImages;
 use Kitsune\Core\Imports\WordPressSourceInput;
+use Kitsune\Core\Media\InlineMediaPresentation;
 use Kitsune\Core\Media\MediaDelivery;
 use Kitsune\Core\Media\MediaDisks;
 use Kitsune\Core\Models\AuditLog;
@@ -74,6 +78,62 @@ function journalFixtureDraft(EntryType $type, string $slug = 'first', string $so
 {
     return ['source_type' => $sourceType, 'source_id' => $sourceId, 'entry_type_id' => $type->id, 'title' => ucfirst($slug), 'slug' => $slug];
 }
+
+it('requires an approved placement for references in imported values', function (): void {
+    $draft = journalFixtureDraft($this->type) + ['expected_revision_id' => null];
+    $reference = '<p><img DATA-KITSUNE-MEDIA="12" alt="Existing media"></p>';
+
+    foreach ([$reference, [(object) ['value' => $reference]]] as $value) {
+        expect(fn () => ImportPlan::draft((object) ($draft + ['values' => (object) ['body' => $value]])))
+            ->toThrow(InvalidArgumentException::class, 'Inline media references need an approved placement.');
+    }
+
+    expect(ImportPlan::draft((object) ($draft + ['values' => (object) ['body' => 'The data-kitsune-media attribute.']])))
+        ->toHaveKey('values');
+});
+
+it('rejects duplicate members in a reviewed inline image inventory', function (): void {
+    $inventory = '[{"source_type":"post","source_id":"17","source_id":"18","body_sha256":"'.str_repeat('a', 64)
+        .'","relation":"illustration","images":[]}]';
+
+    expect(fn () => WordPressInlineImages::read($inventory))->toThrow(JsonException::class, 'repeats a member');
+});
+
+it('keeps distinct reviewed image positions in source order', function (): void {
+    $first = new ImportMediaAsset('attachment', '40', 'uploads/first.png', 'first.png', 1, hash('sha256', 'first'));
+    $second = new ImportMediaAsset('attachment', '41', 'uploads/second.png', 'second.png', 1, hash('sha256', 'second'));
+    $firstUrl = 'https://fixture.example.test/uploads/first.png';
+    $secondUrl = 'https://fixture.example.test/uploads/second.png';
+    $body = '<p><img src="'.$firstUrl.'" alt="First"></p><p><img src="'.$secondUrl.'" alt="Second"></p>';
+    $reviewed = [
+        'source_type' => 'post', 'body_sha256' => hash('sha256', $body), 'relation' => 'illustration',
+        'images' => [
+            ['url' => $firstUrl, 'attachment_id' => '40', 'descriptor_sha256' => $first->descriptorHash(), 'pairing_basis' => 'url-path'],
+            ['url' => $secondUrl, 'attachment_id' => '41', 'descriptor_sha256' => $second->descriptorHash(), 'pairing_basis' => 'url-path'],
+        ],
+    ];
+
+    $verified = WordPressInlineImages::verify($reviewed, 'post', hash('sha256', $body), ['40' => $first, '41' => $second]);
+    expect($verified['positions'])->toBe([0, 1])
+        ->and($verified['attachments'])->toBe(['40', '41'])
+        ->and($verified['manual_pairing'])->toBeFalse();
+
+    $swapped = $reviewed;
+    $swapped['images'][0]['attachment_id'] = '41';
+    $swapped['images'][0]['descriptor_sha256'] = $second->descriptorHash();
+    expect(fn () => WordPressInlineImages::verify($swapped, 'post', hash('sha256', $body), ['40' => $first, '41' => $second]))
+        ->toThrow(DomainException::class, 'URL path does not match its attachment');
+    $swapped['images'][0]['pairing_basis'] = 'operator-reviewed';
+    expect(WordPressInlineImages::verify($swapped, 'post', hash('sha256', $body), ['40' => $first, '41' => $second])['manual_pairing'])
+        ->toBeTrue();
+
+    $slots = InlineMediaPlacement::preview($body, $verified['urls']);
+    $applied = InlineMediaPlacement::apply($slots, [101, 202]);
+    expect($applied)->toContain('data-kitsune-media="101"', 'data-kitsune-media="202"')
+        ->and(strpos($applied, 'data-kitsune-media="101"'))->toBeLessThan(strpos($applied, 'data-kitsune-media="202"'));
+    expect(fn () => InlineMediaPlacement::preview($body, [$secondUrl, $firstUrl]))
+        ->toThrow(DomainException::class, 'differs from its reviewed source location');
+});
 
 it('includes adapter diagnostics in the approved bytes and refuses source blockers', function (): void {
     $draft = journalFixtureDraft($this->type);
@@ -2139,6 +2199,89 @@ it('plans the selected WordPress rich text field and writes only reviewed draft 
             ->and($related->site_id)->toBe($this->home->id)
             ->and($entry->fresh()->relationState())->toBe([$relation->id => [$related->id]])
             ->and($entry->fresh()->values['source_body'])->toContain('Updated copy');
+
+        file_put_contents($acf, '{"blocked":false,"groups":[]}');
+        $url = 'https://fixture.example.test/uploads/photo.png';
+        $inlineBody = '<p>Before.</p><!-- wp:image --><figure><img src="'.$url.'" alt="First"><figcaption>Caption</figcaption></figure>'
+            .'<!-- /wp:image --><p>Between.</p><img src="'.$url.'" alt="Second">';
+        $descriptor = ImportMediaAsset::fromDescriptor(json_decode(file_get_contents($manifest), flags: JSON_THROW_ON_ERROR)[0]);
+        $reference = ['url' => $url, 'attachment_id' => '40', 'descriptor_sha256' => $descriptor->descriptorHash(), 'pairing_basis' => 'url-path'];
+        $inventory = $temporary.'/inline.json';
+        $reviewed = [
+            'source_type' => 'post', 'source_id' => '17', 'body_sha256' => hash('sha256', $inlineBody),
+            'relation' => 'illustration', 'images' => [$reference, $reference],
+        ];
+        $inlineOptions = ['--media-manifest' => $manifest, '--media-root' => $temporary, '--wordpress-inline-media' => $inventory];
+        $heldBodies = [
+            [str_replace('alt="First"', 'alt="First" srcset="'.$url.' 2x"', $inlineBody), 'body-inline-media-needs-rehosting'],
+            [str_replace('alt="First"', 'alt="First" title="Layout diagram"', $inlineBody), 'body-source-markup-needs-review'],
+            [str_replace('alt="First"', 'alt="First" class="wp-block-image"', $inlineBody), 'body-source-markup-needs-review'],
+            [str_replace('<figure><img', '<figure><blockquote>Quote</blockquote><img', $inlineBody), 'body-source-markup-needs-review'],
+            [$inlineBody.'<a href="/wp-content/uploads/extra.jpg">Other file</a>', 'body-inline-media-needs-rehosting'],
+            [$inlineBody.'[gallery ids="40"]', 'body-inline-media-needs-rehosting'],
+            [str_replace('<!-- wp:image -->', '<!-- wp:image {"id":40} -->', $inlineBody), 'body-wordpress-block-needs-review'],
+        ];
+        foreach ($heldBodies as [$unsafeBody, $finding]) {
+            file_put_contents($inventory, json_encode([array_replace($reviewed, [
+                'body_sha256' => hash('sha256', $unsafeBody),
+            ])], JSON_THROW_ON_ERROR));
+            [$unsafeStatus, $unsafeReport] = $preview($unsafeBody, override: $inlineOptions, attachment: $attachment);
+            expect($unsafeStatus)->toBe(1)
+                ->and(array_column(ImportPlan::restore($unsafeReport)->findings, 'code'))
+                ->toContain('wordpress-finding-'.$finding);
+        }
+        $unrelatedFigure = $inlineBody.'<figure><blockquote>Quote</blockquote><figcaption>Author</figcaption></figure>';
+        file_put_contents($inventory, json_encode([array_replace($reviewed, [
+            'body_sha256' => hash('sha256', $unrelatedFigure),
+        ])], JSON_THROW_ON_ERROR));
+        [$figureStatus, $figureReport] = $preview($unrelatedFigure, override: $inlineOptions, attachment: $attachment);
+        expect($figureStatus)->toBe(0)
+            ->and(ImportPlan::restore($figureReport)->records[0]['values']['source_body'])
+            ->toContain('<figure><blockquote>Quote</blockquote><figcaption>Author</figcaption></figure>');
+        file_put_contents($inventory, json_encode([array_replace($reviewed, ['images' => [$reference]])], JSON_THROW_ON_ERROR));
+        [$heldStatus, $heldBytes] = $preview($inlineBody, override: $inlineOptions, attachment: $attachment);
+        expect($heldStatus)->toBe(1)
+            ->and(array_column(ImportPlan::restore($heldBytes)->findings, 'code'))
+            ->toContain('wordpress-finding-inline-image-inventory-mismatch');
+        $manual = array_replace($reviewed, ['images' => [
+            array_replace($reference, ['pairing_basis' => 'operator-reviewed']), $reference,
+        ]]);
+        file_put_contents($inventory, json_encode([$manual], JSON_THROW_ON_ERROR));
+        [$manualStatus, $manualReport] = $preview($inlineBody, override: $inlineOptions, attachment: $attachment);
+        expect($manualStatus)->toBe(0)
+            ->and(ImportPlan::restore($manualReport)->sourceNotices)->toContain([
+                'position' => 1, 'code' => 'wordpress-inline-pairing-needs-review',
+                'source_id' => '17', 'field' => 'source_body',
+            ]);
+        file_put_contents($inventory, json_encode([$reviewed], JSON_THROW_ON_ERROR));
+        [$inlineStatus, $inlineReport] = $preview($inlineBody, override: $inlineOptions, attachment: $attachment);
+        $inlinePlan = ImportPlan::restore($inlineReport);
+        expect($inlinePlan->findings)->toBe([])
+            ->and($inlineStatus)->toBe(0)
+            ->and($inlinePlan->records[0]['inline_media'])->toBe([
+                ['field' => 'source_body', 'relation' => 'illustration', 'positions' => [0, 0]],
+            ])->and($inlinePlan->records[0]['values']['source_body'])
+            ->toContain('data-kitsune-media="1"', 'data-kitsune-media="2"', '<p>Caption</p>')
+            ->not->toContain($url);
+        file_put_contents($report, $inlineReport);
+        $applyInline = array_replace($command, ['--approval' => $inlinePlan->digest()]);
+        expect($kernel->call('kitsune:import-drafts', array_replace($applyInline, [
+            'action' => 'stage-media', '--media-root' => $temporary,
+        ])))->toBe(0)->and($kernel->call('kitsune:import-drafts', $applyInline))->toBe(0);
+        $updated = $entry->fresh();
+        expect($updated->relationState())->toBe([$relation->id => [$related->id]])
+            ->and($updated->status)->toBe('draft')
+            ->and(substr_count($updated->values['source_body'], 'data-kitsune-media="'.$related->id.'"'))->toBe(2)
+            ->and($updated->values['source_body'])->toContain('>Caption</p>')
+            ->and($updated->values['source_body'])->not->toContain($url)
+            ->and($kernel->call('kitsune:import-drafts', $applyInline))->toBe(0)
+            ->and(Entry::where('entry_type_id', $mediaType->id)->count())->toBe(1);
+
+        Gate::shouldReceive('allows')->once()->andReturn(false);
+        expect(InlineMediaPresentation::staffUrls($updated, $this->home, $updated->values['source_body']))->toBe([])
+            ->and(InlineMediaPresentation::staffUrls($updated, $this->sibling, $updated->values['source_body']))->toBe([])
+            ->and(InlineMediaPresentation::staffUrls($updated, $this->foreign, $updated->values['source_body']))->toBe([]);
+
     } finally {
         (new Filesystem)->deleteDirectory($temporary);
     }

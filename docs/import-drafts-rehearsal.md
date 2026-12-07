@@ -190,6 +190,37 @@ character sets before preview. A database with misdeclared text encoding can
 produce a self-consistent digest of mojibake; use a corrected offline source
 copy or reviewed WXR rather than guessing the original encoding in the adapter.
 
+For supported inline images, add `--wordpress-inline-media=PATH` at preview along
+with the local media manifest and root. The inventory is a JSON list. Each row
+contains `source_type`, `source_id`, `body_sha256`, the destination media relation
+handle in `relation`, and an `images` list in body order. Every occurrence contains
+the exact `url` from the body, the WordPress `attachment_id`, and the
+`descriptor_sha256` of the approved attachment descriptor. It also needs a
+`pairing_basis`: `url-path` requires the URL pathname to end with the exact
+`_wp_attached_file` path on a segment boundary; `operator-reviewed` records an
+explicit exception for resized images, CDN rewrites, or another nonmatching URL.
+The path check catches obvious swaps, but a matching path does not prove what a
+remote URL serves. Compare each source image with the local attachment metadata
+and file before approval. For every `operator-reviewed` occurrence, inspect the
+exact URL and attachment together in this inventory; preview adds a
+`wordpress-inline-pairing-needs-review` notice for its source record. The approval
+digest binds the exact inventory bytes. Repeat occurrences in
+the inventory when a body uses the same image more than once. The attachment path
+must match the offline source, and the destination field must accept its media type.
+Calculate `descriptor_sha256` from PHP's compact JSON encoding of the descriptor,
+with keys ordered as `source_type`, `source_id`, `path`, `original_name`, `size`,
+`sha256`, and `entry_type_id`. Include `entry_type_id` even if its value is null.
+The preview holds unsupported embeds, responsive source sets, mismatches, and unused
+inventory. The importer reads attachment bytes from the local root.
+
+Stage and apply the reviewed report to retain the image positions and caption text in
+the draft. Captions become paragraphs next to their image. The staff editor previews
+rehosted files through the existing media authorization. A public entry template can
+call `{{ $richText('body') }}` in an unversioned theme or
+`{{ $kitsune->richText('body') }}` in a contract 1 theme whose host has selected
+the body field. An operator can use the media library to make individual assets
+public. Until then, the public view preserves the caption or alternative text.
+
 ## Plan former addresses
 
 Once an approved draft import is complete, use `plan-redirects` with the same report,
