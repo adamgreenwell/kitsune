@@ -34,6 +34,9 @@ If database contention interrupts `apply`, run `status` with the saved report an
 to see which actions committed. Once the competing database work clears, retry `apply`
 with the same report and approval to continue the pending actions.
 
+JSON objects in the media manifest, reviewed WordPress projection, reviewed ACF report, and
+former-address inventory must have unique keys. The command stops and names the input to correct.
+
 For media, add `--media-manifest` and `--media-root` to preview. The manifest is a JSON array
 whose entries specify `source_type`, `source_id`, `path`, `original_name`, `size` in bytes,
 `sha256` and the destination `entry_type_id` for an enabled media type. Each `source_type` and

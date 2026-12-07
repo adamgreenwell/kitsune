@@ -13,6 +13,7 @@ namespace Kitsune\Core\Imports;
 use DomainException;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
+use JsonException;
 use Kitsune\Core\Http\SiteAddressResolver;
 use Kitsune\Core\Models\Entry;
 use Kitsune\Core\Models\Site;
@@ -93,7 +94,12 @@ final readonly class ImportRedirectPlan
             throw new DomainException('Finish the approved draft import before planning redirects.');
         }
 
-        $input = json_decode($inventory, depth: 32, flags: JSON_THROW_ON_ERROR);
+        try {
+            $input = ImportJson::decode($inventory, depth: 32);
+        } catch (JsonException $failure) {
+            throw new InvalidArgumentException('The redirect inventory must be valid JSON with unique object keys.', previous: $failure);
+        }
+
         if (! $input instanceof stdClass || array_diff(array_keys(get_object_vars($input)), ['source_key', 'source_blog', 'addresses']) !== []
             || ($input->source_key ?? null) !== $plan->sourceKey || ! is_string($input->source_blog ?? null)
             || ! is_array($input->addresses ?? null) || ! array_is_list($input->addresses)) {
