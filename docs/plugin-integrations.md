@@ -118,3 +118,23 @@ The review leaves direct media access, generated or signed delivery, browser
 uploads, the plugin's other Filament surfaces, and additional disks outside the
 verified configuration. The candidate remains outside Kitsune's supported allowlist.
 [Filament Media Library](https://filamentphp.com/plugins/filament-spatie-media-library) · [Reviewed Spatie migration](https://github.com/spatie/laravel-medialibrary/blob/1a38ea7eeb6dc089eec575eaaf04e43f37284839/database/migrations/create_media_table.php.stub)
+
+#### Clean up cancelled private attachments
+
+An attachment write can leave a private original when its database transaction rolls
+back. Give each upload attempt a fresh identifier and derive a directory from it on
+the configured private disk. Persist the identifier with the media row so a worker can
+resolve the same path. A retry receives a distinct directory even if the database
+reuses a rolled-back row ID.
+
+On Laravel 13, register an `afterRollBack()` callback on the host-owned transaction
+before copying the file. Remove only that attempt's directory on rollback and run
+conversions after commit. A replacement flow needs to preserve the previous
+attachment through commit and clean it up afterward. Record cleanup failures for
+retry against the same attempt directory.
+
+The local rehearsal exercised a savepoint rollback, an outer rollback after an inner
+transaction returned successfully, and a committed retry with a fresh worker. Both cancelled
+attempts left the previously committed originals and thumbnails intact and queued
+no work. Repeat the check for each storage and queue configuration the host supports.
+[Review evidence](https://github.com/adamgreenwell/kitsune/issues/240)
