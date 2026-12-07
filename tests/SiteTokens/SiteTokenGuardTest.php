@@ -11,6 +11,7 @@ declare(strict_types=1);
 use Filament\Models\Contracts\HasTenants;
 use Filament\Panel;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
@@ -24,6 +25,7 @@ use Kitsune\Core\Auth\RegistersOrgAwareProvider;
 use Kitsune\Core\Http\Api\SiteAccessToken;
 use Kitsune\Core\Http\Api\SiteApiRoutes;
 use Kitsune\Core\Http\Api\SiteTokens;
+use Kitsune\Core\Http\Api\SiteTokenSchema;
 use Kitsune\Core\Http\Middleware\ResolveSiteFromRequest;
 use Kitsune\Core\Media\MediaDisks;
 use Kitsune\Core\Media\MediaFormats;
@@ -63,6 +65,15 @@ class SiteTokenGuardStaff extends TestUser implements HasTenants
 class SiteTokenAlternateConnectionStaff extends SiteTokenGuardStaff
 {
     protected $connection = 'api-fixture-staff-other';
+
+    public function canAccessTenant(Model $tenant): bool
+    {
+        return $this->implicitAdmission
+            || $this->getConnection()->table('site_user')
+                ->where('site_id', $tenant->getKey())
+                ->where('user_id', $this->getKey())
+                ->exists();
+    }
 }
 
 beforeEach(function (): void {
@@ -273,22 +284,40 @@ it('rejects a grant from another Org at issuance and on the API route', function
         ->toThrow(InvalidArgumentException::class, 'Every requested token ability');
 });
 
-it('does not borrow default-connection roles for a staff provider on another connection', function (): void {
+it('reads staff membership from its own store and refuses borrowed roles', function (): void {
     $credential = SiteTokens::issue($this->actor, 'default staff', ['entry.article.view'], now()->addHour());
     ($this->read)($credential)->assertOk();
 
-    config(['database.connections.api-fixture-staff-other' => config('database.connections.'.DB::getDefaultConnection())]);
+    config(['database.connections.api-fixture-staff-other' => [
+        'driver' => 'sqlite', 'database' => ':memory:', 'foreign_key_constraints' => true,
+    ]]);
     $other = DB::connection('api-fixture-staff-other');
-    // Share the PDO so the second connection sees uncommitted fixtures; its distinct name still identifies
-    // a different staff source to the role resolver on every engine.
-    $other->setPdo(DB::connection()->getPdo());
-    $other->setReadPdo(DB::connection()->getPdo());
+    $schema = $other->getSchemaBuilder();
+    $schema->create('users', static function (Blueprint $table): void {
+        $table->id();
+        $table->string('email');
+    });
+    foreach (['site_user' => 'site_id', 'org_user' => 'org_id'] as $pivot => $scope) {
+        $schema->create($pivot, static function (Blueprint $table) use ($scope): void {
+            $table->foreignId($scope);
+            $table->foreignId('user_id')->constrained('users')->cascadeOnDelete();
+            $table->primary([$scope, 'user_id']);
+        });
+    }
+    SiteTokenSchema::create(SiteTokenAlternateConnectionStaff::class);
+    $other->table('users')->insert(['id' => $this->actor->id, 'email' => 'other@example.test']);
+    $other->table('site_user')->insert(['site_id' => $this->site->id, 'user_id' => $this->actor->id]);
+    $other->table('org_user')->insert(['org_id' => $this->org->id, 'user_id' => $this->actor->id]);
+
     try {
         config(['auth.providers.api-fixture-staff.model' => SiteTokenAlternateConnectionStaff::class]);
         SiteTokens::register();
         $actor = SiteTokenAlternateConnectionStaff::query()->findOrFail($this->actor->id);
 
-        expect(Permissions::isCurrentOrgMember($actor))->toBeTrue()
+        expect($other->getPdo())->not->toBe(DB::connection()->getPdo())
+            ->and($schema->hasTable('roles'))->toBeFalse()
+            ->and(Permissions::isCurrentOrgMember($actor))->toBeTrue()
+            ->and($actor->canAccessTenant($this->site))->toBeTrue()
             ->and(Permissions::assignmentsAreAbout($actor::class))->toBeFalse()
             ->and(fn () => SiteTokens::issue($actor, 'wrong staff connection', ['entry.article.view'], now()->addHour()))
             ->toThrow(InvalidArgumentException::class, 'Every requested token ability')
@@ -310,6 +339,22 @@ it('does not borrow default-connection roles for a staff provider on another con
         ]);
         ($this->read)("{$id}|{$secret}")->assertForbidden();
         ($this->read)($credential)->assertUnauthorized();
+
+        // A host admission decision cannot replace persisted membership in the staff database.
+        app(Context::class)->setSite($this->site);
+        $actor->implicitAdmission = true;
+        $other->table('site_user')->where('site_id', $this->site->id)->where('user_id', $actor->id)->delete();
+        expect(Permissions::isCurrentOrgMember($actor))->toBeTrue()
+            ->and($actor->canAccessTenant($this->site))->toBeTrue()
+            ->and(fn () => SiteTokens::issue($actor, 'missing Site membership', ['entry.article.view'], now()->addHour()))
+            ->toThrow(InvalidArgumentException::class, 'selected Site and Org');
+
+        $other->table('site_user')->insert(['site_id' => $this->site->id, 'user_id' => $actor->id]);
+        $other->table('org_user')->where('org_id', $this->org->id)->where('user_id', $actor->id)->delete();
+        Permissions::forget();
+        expect(Permissions::isCurrentOrgMember($actor))->toBeFalse()
+            ->and(fn () => SiteTokens::issue($actor, 'missing Org membership', ['entry.article.view'], now()->addHour()))
+            ->toThrow(InvalidArgumentException::class, 'selected Site and Org');
     } finally {
         DB::purge('api-fixture-staff-other');
     }
