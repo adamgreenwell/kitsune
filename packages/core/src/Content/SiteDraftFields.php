@@ -36,7 +36,8 @@ final readonly class SiteDraftFields
      */
     public function describe(int $siteId, string $typeHandle, Authenticatable $actor, array $expected = []): array
     {
-        $type = $this->access->type($this->access->site($siteId), $typeHandle, $actor);
+        $current = $this->access->activeActor($actor);
+        $type = $this->access->type($this->access->site($siteId), $typeHandle, $current);
         $contract = EntryFieldContract::forType($type);
         $definitions = $contract->definitions();
         $fields = array_map(self::describeField(...), $definitions);
@@ -69,8 +70,9 @@ final readonly class SiteDraftFields
         array $values,
         ?int $entryId = null,
     ): array {
-        $type = $this->access->type($this->access->site($siteId), $typeHandle, $actor);
-        $entry = $this->access->writeTarget($siteId, $type, $actor, $entryId);
+        $current = $this->access->activeActor($actor);
+        $type = $this->access->type($this->access->site($siteId), $typeHandle, $current);
+        $entry = $this->access->writeTarget($siteId, $type, $current, $entryId);
 
         $contract = EntryFieldContract::forType($type);
         if (! hash_equals(self::fingerprint($siteId, $type, $contract), $fingerprint)) {

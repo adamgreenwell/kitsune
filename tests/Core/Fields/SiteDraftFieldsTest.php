@@ -51,6 +51,9 @@ afterEach(fn () => $this->context->forget());
 
 it('describes declared fields for a reader and validates inline changes for an authorized draft author', function (): void {
     $this->role->grant('entry.lesson.view');
+    expect(fn () => $this->fields->describe($this->main->id, 'lesson', $this->actor))
+        ->toThrow(DomainException::class, 'active staff actor');
+    $this->actingAs($this->actor);
     $expected = new FieldDeclaration('summary', 'text', 'Summary', 'none', settings: ['maxLength' => 20], isRequired: true);
     $schema = $this->fields->describe($this->main->id, 'lesson', $this->actor, [$expected]);
     expect($schema['matches'])->toBeTrue()
@@ -71,6 +74,26 @@ it('describes declared fields for a reader and validates inline changes for an a
         ->and(Entry::count())->toBe(0);
 });
 
+it('refuses field inspection and validation for a different staff actor', function (): void {
+    foreach (['view', 'create'] as $action) {
+        $this->role->grant('entry.lesson.'.$action);
+    }
+    $other = TestUser::create(['email' => 'other-candidate@kitsune.test']);
+    DB::table('org_user')->insert(['org_id' => $this->main->org_id, 'user_id' => $other->getKey()]);
+    DB::table('role_user')->insert(['role_id' => $this->role->getKey(), 'user_id' => $other->getKey()]);
+    $this->actingAs($this->actor);
+    $schema = $this->fields->describe($this->main->id, 'lesson', $this->actor);
+
+    expect(fn () => $this->fields->describe($this->main->id, 'lesson', $other))
+        ->toThrow(DomainException::class, 'active staff actor')
+        ->and(fn () => $this->fields->validate($this->main->id, 'lesson', $other, $schema['fingerprint'], ['summary' => 'Hello']))
+        ->toThrow(DomainException::class, 'active staff actor');
+
+    auth()->forgetUser();
+    expect(fn () => $this->fields->validate($this->main->id, 'lesson', $this->actor, $schema['fingerprint'], ['summary' => 'Hello']))
+        ->toThrow(DomainException::class, 'active staff actor');
+});
+
 it('saves content and ordered links in one revision and rolls back a refused relation', function (): void {
     $writer = app(SiteDraftWriter::class);
     foreach (['view', 'create', 'update'] as $action) {
@@ -82,7 +105,9 @@ it('saves content and ordered links in one revision and rolls back a refused rel
     $sibling = Entry::create(['entry_type_id' => $this->type->id, 'title' => 'Sibling', 'status' => 'draft']);
     $this->context->setSite($this->main);
     $fieldId = FieldStorage::query()->where('handle', 'related')->sole()->id;
+    $this->actingAs($this->actor);
     $schema = $this->fields->describe($this->main->id, 'lesson', $this->actor);
+    auth()->forgetUser();
     $save = fn (array $changes, ?int $id = null, ?int $revision = null): array => $writer->save(
         $this->main->id, 'lesson', $this->actor, $schema['fingerprint'], $changes, $id, $revision,
     );
@@ -149,6 +174,7 @@ it('uses the declared field when a type promotes its slug', function (): void {
 });
 
 it('requires the current Site, enabled type, current schema and an exact draft on update', function (): void {
+    $this->actingAs($this->actor);
     expect(fn () => $this->fields->describe($this->main->id, 'lesson', $this->actor))->toThrow(DomainException::class, 'unavailable');
     foreach (['view', 'create', 'update'] as $action) {
         $this->role->grant('entry.lesson.'.$action);
