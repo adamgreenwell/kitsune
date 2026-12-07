@@ -34,6 +34,10 @@ async function save(page) {
 
 async function openHistory(page) {
     await page.goto(EDIT);
+    await showHistory(page);
+}
+
+async function showHistory(page) {
     // The relation manager is a lazy Livewire component below the fold, so
     // it never mounts at 1280x720 unless something scrolls.
     await page.getByRole('button', { name: 'Save changes' }).scrollIntoViewIfNeeded();
@@ -107,9 +111,13 @@ test.describe('revisions', () => {
         const before = await page.getByRole('button', { name: 'Restore' }).count();
 
         await page.getByRole('button', { name: 'Restore' }).nth(1).click();
-        await page.getByRole('button', { name: 'Confirm' }).click();
+        // Restore redirects to the same URL. Wait for that navigation before opening the lazy History.
+        await Promise.all([
+            page.waitForEvent('framenavigated', frame => frame === page.mainFrame() && new URL(frame.url()).pathname === EDIT),
+            page.getByRole('button', { name: 'Confirm' }).click(),
+        ]);
 
-        await openHistory(page);
+        await showHistory(page);
 
         // Restoring ADDS a version. Rewriting history would make "what did
         // this say last Tuesday" unanswerable, which is the whole point.
