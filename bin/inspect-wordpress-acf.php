@@ -70,12 +70,103 @@ function acfReadDefinition(string $path): string
     return $contents;
 }
 
-function acfCallNamed(mixed $node, string $name, string $argument): bool
+function acfCallNamed(mixed $node, string $name, string ...$arguments): bool
 {
     return $node instanceof Node\Expr\FuncCall && $node->name instanceof Node\Name
         && strtolower($node->name->toString()) === $name
         && ($node->getArgs()[0]->value ?? null) instanceof Node\Scalar\String_
-        && $node->getArgs()[0]->value->value === $argument;
+        && in_array($node->getArgs()[0]->value->value, $arguments, true);
+}
+
+function acfStockAvailabilityGuard(Node\Stmt\If_ $statement): bool
+{
+    $condition = $statement->cond;
+    if (! $condition instanceof Node\Expr\BooleanNot || ! $condition->expr instanceof Node\Expr\FuncCall) {
+        return false;
+    }
+
+    return acfCallNamed($condition->expr, 'function_exists', 'acf_add_local_field_group')
+        && count($condition->expr->getArgs()) === 1
+        && $condition->expr->getArgs()[0]->name === null
+        && ! $condition->expr->getArgs()[0]->unpack
+        && count($statement->stmts) === 1
+        && $statement->stmts[0] instanceof Node\Stmt\Return_
+        && $statement->stmts[0]->expr === null
+        && $statement->elseifs === []
+        && $statement->else === null;
+}
+
+function acfLegacyAvailabilityGuard(Node\Stmt\If_ $statement, bool $allowHook): bool
+{
+    $condition = $statement->cond;
+    if (! $condition instanceof Node\Expr\FuncCall) {
+        return false;
+    }
+
+    return acfCallNamed($condition, 'function_exists', 'acf_add_local_field_group')
+        && count($condition->getArgs()) === 1
+        && $condition->getArgs()[0]->name === null
+        && ! $condition->getArgs()[0]->unpack
+        && $statement->elseifs === []
+        && $statement->else === null
+        && acfDeclarativeStatements($statement->stmts, $allowHook);
+}
+
+function acfStockHook(Node\Expr\FuncCall $call): bool
+{
+    if (! acfCallNamed($call, 'add_action', 'acf/init', 'acf/include_fields') || count($call->getArgs()) !== 2
+        || $call->getArgs()[0]->name !== null || $call->getArgs()[0]->unpack
+        || $call->getArgs()[1]->name !== null || $call->getArgs()[1]->unpack) {
+        return false;
+    }
+
+    $callback = $call->getArgs()[1]->value;
+
+    return $callback instanceof Node\Expr\Closure && $callback->params === [] && $callback->uses === []
+        && $callback->returnType === null && ! $callback->byRef && ! $callback->static
+        && acfDeclarativeStatements($callback->stmts, allowHook: false);
+}
+
+function acfDeclarativeStatement(Node $statement, bool $allowHook): bool
+{
+    if ($statement instanceof Node\Stmt\If_) {
+        return acfStockAvailabilityGuard($statement) || acfLegacyAvailabilityGuard($statement, $allowHook);
+    }
+    if ($statement instanceof Node\Stmt\Nop || $statement instanceof Node\Stmt\Use_
+        || $statement instanceof Node\Stmt\GroupUse) {
+        return true;
+    }
+    if ($statement instanceof Node\Stmt\Declare_) {
+        return $statement->stmts === null && count($statement->declares) === 1
+            && $statement->declares[0]->key->toString() === 'strict_types'
+            && $statement->declares[0]->value instanceof Node\Scalar\Int_
+            && $statement->declares[0]->value->value === 1;
+    }
+    if ($statement instanceof Node\Stmt\Namespace_) {
+        return $statement->name === null && acfDeclarativeStatements($statement->stmts, $allowHook);
+    }
+    if (! $statement instanceof Node\Stmt\Expression || ! $statement->expr instanceof Node\Expr\FuncCall) {
+        return false;
+    }
+
+    $expression = $statement->expr;
+    if ($expression->name instanceof Node\Name && strtolower($expression->name->toString()) === 'acf_add_local_field_group') {
+        return true;
+    }
+
+    return $allowHook && acfStockHook($expression);
+}
+
+/** @param array<Node> $statements */
+function acfDeclarativeStatements(array $statements, bool $allowHook = true): bool
+{
+    foreach ($statements as $statement) {
+        if (! acfDeclarativeStatement($statement, $allowHook)) {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 function acfKnownRegistrationContext(Node\Expr\FuncCall $call): bool
@@ -87,7 +178,7 @@ function acfKnownRegistrationContext(Node\Expr\FuncCall $call): bool
         if ($parent instanceof Node\Expr\Closure) {
             $argument = $parent->getAttribute('parent');
             $hook = $argument instanceof Node\Arg ? $argument->getAttribute('parent') : null;
-            if ($hook instanceof Node\Expr\FuncCall && acfCallNamed($hook, 'add_action', 'acf/init')
+            if ($hook instanceof Node\Expr\FuncCall && acfCallNamed($hook, 'add_action', 'acf/init', 'acf/include_fields')
                 && ($hook->getArgs()[1] ?? null) === $argument) {
                 continue;
             }
@@ -231,7 +322,10 @@ $register = static function (mixed $raw, string $origin) use (&$groups, &$groupK
 
             continue;
         }
-        $inertDefaults = [
+        $inertDefaults = array_replace([
+            'aria-label' => [''],
+            'allow_in_bindings' => [0, false],
+            'instructions' => [''],
             'default_value' => ['', null],
             'conditional_logic' => [0, false, []],
             'placeholder' => [''],
@@ -239,7 +333,23 @@ $register = static function (mixed $raw, string $origin) use (&$groups, &$groupK
             'append' => [''],
             'maxlength' => [''],
             'wrapper' => [[], ['width' => '', 'class' => '', 'id' => '']],
-        ];
+        ], match ($type) {
+            'textarea' => ['new_lines' => [''], 'rows' => ['']],
+            'number' => ['min' => [''], 'max' => [''], 'step' => ['']],
+            'true_false' => [
+                'default_value' => ['', null, 0, false],
+                'message' => [''],
+                'ui' => [0, false],
+                'ui_on_text' => [''],
+                'ui_off_text' => [''],
+            ],
+            'image' => [
+                'preview_size' => ['medium'],
+                'library' => ['all'],
+                'mime_types' => [''],
+            ] + array_fill_keys(['min_width', 'min_height', 'min_size', 'max_width', 'max_height', 'max_size'], ['', 0]),
+            default => [],
+        });
         $extra = array_diff(array_keys($field), ['key', 'label', 'name', 'type', 'required', 'return_format']);
         $extra = array_filter($extra, static fn (string $setting): bool => ! in_array($field[$setting], $inertDefaults[$setting] ?? [], true));
         if ($extra !== []) {
@@ -298,6 +408,9 @@ foreach (array_unique($phpFiles) as $relative) {
         $inputs[$relative] = hash('sha256', $contents);
         $tree = (new ParserFactory)->createForNewestSupportedVersion()->parse($contents) ?? [];
         $tree = (new NodeTraverser(new NameResolver, new ParentConnectingVisitor))->traverse($tree);
+        if (! acfDeclarativeStatements($tree)) {
+            $problem('php-registration-needs-review', $relative);
+        }
         $finder = new NodeFinder;
         foreach ($finder->find($tree, static fn (Node $node): bool => $node instanceof Node\Expr\Include_ || $node instanceof Node\Expr\Eval_) as $include) {
             $problem('external-php-definition-needs-review', $relative.':'.$include->getStartLine());
@@ -310,9 +423,13 @@ foreach (array_unique($phpFiles) as $relative) {
                 continue;
             }
             $name = strtolower($call->name->toString());
-            if ($name === 'add_filter' && ($call->getArgs()[0]->value ?? null) instanceof Node\Scalar\String_
-                && str_starts_with($call->getArgs()[0]->value->value, 'acf/')) {
-                $problem('php-registration-needs-review', $origin);
+            if (in_array($name, ['add_action', 'add_filter', 'remove_action', 'remove_filter', 'remove_all_actions', 'remove_all_filters'], true)) {
+                $hook = $call->getArgs()[0]->value ?? null;
+                if (! $hook instanceof Node\Scalar\String_ || str_starts_with($hook->value, 'acf/')) {
+                    if ($name !== 'add_action' || ! acfStockHook($call)) {
+                        $problem('php-registration-needs-review', $origin);
+                    }
+                }
             }
             if ($name === 'call_user_func' || $name === 'call_user_func_array') {
                 $problem('php-registration-needs-review', $origin);
