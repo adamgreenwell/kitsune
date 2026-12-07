@@ -10,9 +10,11 @@ declare(strict_types=1);
 
 namespace Kitsune\Core\Console;
 
+use Closure;
 use DomainException;
 use Illuminate\Console\Command;
 use Illuminate\Contracts\Database\ConcurrencyErrorDetector;
+use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Kitsune\Core\Fields\StorageStrategy;
@@ -33,6 +35,7 @@ use Kitsune\Core\Models\Org;
 use Kitsune\Core\Models\Site;
 use Kitsune\Core\Tenancy\Context;
 use PDOException;
+use ReflectionProperty;
 use Symfony\Component\Console\Output\OutputInterface;
 use Throwable;
 
@@ -70,6 +73,36 @@ final class ImportDraftsCommand extends Command
     protected $description = 'Rehearse a resumable draft import from a trusted host shell';
 
     public function handle(Context $context, StructuredDraftInput $input, WordPressDraftInput $wordPress, WordPressSourceInput $sourceInput, ImportJournal $journal): int
+    {
+        $connection = DB::connection();
+        $run = fn (): int => $this->runImport($context, $input, $wordPress, $sourceInput, $journal);
+
+        // Preview and replay must read the destination's current schema, mappings and receipts.
+        if (in_array('usingWritePdo', get_class_methods($connection), true)) {
+            return $connection->usingWritePdo($run);
+        }
+
+        return self::usingWritePdoFallback($connection, $run);
+    }
+
+    /** @param Closure(): int $run */
+    private static function usingWritePdoFallback(Connection $connection, Closure $run): int
+    {
+        // Laravel 13 before usingWritePdo() exposes this flag only as protected state.
+        // Match the framework's later guard: the flag survives a database reconnect,
+        // while clearing the read PDO does not. Preserve an enclosing guard's value.
+        $mode = new ReflectionProperty($connection, 'readOnWriteConnection');
+        $previous = $mode->getValue($connection);
+        $connection->useWriteConnectionWhenReading();
+
+        try {
+            return $run();
+        } finally {
+            $connection->useWriteConnectionWhenReading($previous);
+        }
+    }
+
+    private function runImport(Context $context, StructuredDraftInput $input, WordPressDraftInput $wordPress, WordPressSourceInput $sourceInput, ImportJournal $journal): int
     {
         $previousOrg = $context->org();
         $previousSite = $context->site();

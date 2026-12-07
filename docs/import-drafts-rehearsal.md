@@ -27,6 +27,8 @@ before approving the digest. WordPress findings can include a source field name.
 `invalid-field-values` can identify a declared destination field. Keep the exact report and
 approved digest for status checks and restarts. The status output reports committed draft and relation actions. Pending actions have no
 committed receipt. An independently changed destination entry or schema requires a new review.
+On a host with read replicas, the command reads destination data from the write connection
+so preview, apply and status use current mappings and receipts.
 
 If database contention interrupts `apply`, run `status` with the saved report and approval
 to see which actions committed. Once the competing database work clears, retry `apply`
