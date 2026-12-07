@@ -3,6 +3,8 @@ includes:
 
 parameters:
     level: 6
+    bootstrapFiles:
+        - bin/phpstan-bootstrap.php
 
     # Shipped code only.
     #
