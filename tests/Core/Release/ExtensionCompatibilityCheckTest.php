@@ -168,6 +168,15 @@ it('refuses runtime visibility or invocation regressions while the inventory is 
     ["'heading' =>", "'title' =>", 'Failed theme'],
 ]);
 
+it('does not treat a prose mention of an internal annotation as the annotation', function (string $from, string $to): void {
+    file_put_contents($this->dir.'/contract.php', str_replace($from, $to, $this->source));
+    $report = runExtensionCompatibilityFixture($this->dir, $this->published, $this->candidate);
+    expect($report->getExitCode())->toBe(0)->and($report->getErrorOutput())->toBe('');
+})->with([
+    ['public function title', '/** This public API mentions @internal before a later decision. */ public function title'],
+    ['class Document', '/** This public API mentions @internal before a later decision. */ class Document'],
+]);
+
 it('refuses forgetting a deprecated export or changing its retained consumer', function (): void {
     $published = $this->candidate;
     $next = $published;
