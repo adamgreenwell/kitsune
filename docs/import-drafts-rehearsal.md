@@ -44,6 +44,28 @@ conflicts in preview.
 Media prune keeps prepared objects until the import adopts them or its staging cleanup releases
 the reservation.
 
+## Resume or replace an approval
+
+Each Site processes one active approval per source. If an apply stops, run
+`status` with its exact report, digest, Org and Site. Use the recorded destination
+IDs and revisions to account for committed drafts and links. Pending actions
+await a committed receipt. For a recoverable interruption, finish any pending
+`stage-media` work with the same approval, then retry `apply`.
+
+If the destination has changed, check the report's status before replacing it.
+A stale report can become active before its revision check stops the apply.
+Review the committed drafts, links and media for any `open` or `active` execution,
+then close the approval you are replacing.
+
+```sh
+php artisan kitsune:import-drafts abandon review.json --org=demo --site=catalogue --approval="$approved_digest"
+```
+
+The next review reuses the committed records and their mappings.
+For an abandoned report with media reservations, run `purge-staged-media` with
+its exact report and digest to reconcile staging. Then preview the source again.
+Review conflicts and use the new approval with the current destination revisions
+and existing mappings.
 
 ## Review a WordPress projection
 
