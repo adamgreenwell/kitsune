@@ -1,0 +1,14 @@
+{
+  "probe": "site-address-batch",
+  "consumer_sha256": "1c00ea80885cb5bb76de1410319b86b73681a2279430834bdd89703cd523f39d",
+  "allowed_core_types": [
+    "Kitsune\\Core\\Models\\Site"
+  ],
+  "allowed_core_methods": [
+    "Kitsune\\Core\\Models\\Site::saveAllInHostOrder"
+  ],
+  "allowed_framework_methods": [
+    "Kitsune\\Core\\Models\\Site::saving",
+    "Kitsune\\Core\\Models\\Site::saved"
+  ]
+}
