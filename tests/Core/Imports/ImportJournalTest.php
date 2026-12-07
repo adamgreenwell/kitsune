@@ -859,18 +859,19 @@ it('streams a local WXR export through the operator command for the confirmed bl
             <wp:base_blog_url>https://fixture.example.test/blog</wp:base_blog_url>
             <item><title>Article</title><wp:post_id>17</wp:post_id><wp:post_type>post</wp:post_type>
               <wp:status>publish</wp:status><wp:post_parent>0</wp:post_parent><wp:post_name>article</wp:post_name>
+              <link>https://fixture.example.test/blog/2025/01/article/</link>
               <wp:post_date_gmt>2025-01-01 12:00:00</wp:post_date_gmt><content:encoded>Original body</content:encoded>
             </item>
           </channel>
         </rss>
         XML;
-    $run = static function (string $blog) use ($kernel, $xml, $schema): array {
+    $run = static function (string $blog, string $action = 'preview', array $overrides = []) use ($kernel, $xml, $schema): array {
         $output = new BufferedOutput;
-        $exit = $kernel->call('kitsune:import-drafts', [
-            'action' => 'preview', 'path' => $xml, '--org' => 'home', '--site' => 'home',
+        $exit = $kernel->call('kitsune:import-drafts', array_replace([
+            'action' => $action, 'path' => $xml, '--org' => 'home', '--site' => 'home',
             '--source' => 'confirmed-blog', '--format' => 'wxr', '--wordpress-blog' => $blog,
             '--acf-schema' => $schema, '--type' => ['post=catalogue'], '--complete' => true,
-        ], $output);
+        ], $overrides), $output);
 
         return [$exit, $output->fetch()];
     };
@@ -892,6 +893,50 @@ it('streams a local WXR export through the operator command for the confirmed bl
         expect($exit)->toBe(0)->and(ImportPlan::restore($bytes)->digest())->not->toBe($plan->digest());
         file_put_contents($xml, '<!DOCTYPE rss>'.$fixture);
         expect($run($blog)[0])->toBe(1)->and(Entry::count())->toBe(0);
+
+        $oldUrl = 'https://fixture.example.test/blog/2025/01/article/';
+        $link = '<link>'.$oldUrl.'</link>';
+        $itemStart = strpos($fixture, '<item>');
+        $itemEnd = strpos($fixture, '</item>') + strlen('</item>');
+        $item = substr($fixture, $itemStart, $itemEnd - $itemStart);
+        $draft = str_replace([$link, '>17<', '>publish<'], ['', '>18<', '>draft<'], $item);
+        $unmapped = str_replace([$link, '>17<', '>post<'], ['', '>19<', '>page<'], $item);
+        $attachment = str_replace([$link, '>17<', '>post<'], ['', '>20<', '>attachment<'], $item);
+        file_put_contents($xml, str_replace('</channel>', $draft.$unmapped.$attachment.'</channel>', $fixture));
+        expect($run('https://fixture.example.test/other', 'wordpress-addresses')[0])->toBe(1);
+        expect($run($blog, 'wordpress-addresses', ['--type' => []])[0])->toBe(1);
+        [$exit, $inventory] = $run($blog, 'wordpress-addresses', ['--type' => ['post=catalogue', 'attachment=catalogue']]);
+        expect($exit)->toBe(0)
+            ->and(json_decode($inventory, true, flags: JSON_THROW_ON_ERROR))->toBe([
+                'source_key' => 'confirmed-blog', 'source_blog' => $blog,
+                'addresses' => [['source_type' => 'post', 'source_id' => '17', 'url' => $oldUrl]],
+            ])
+            ->and(Entry::count())->toBe(0)
+            ->and(ImportSource::count())->toBe(0)
+            ->and(SiteEntryRedirect::count())->toBe(0);
+
+        file_put_contents($xml, str_replace('<wp:post_type>post</wp:post_type>', '<wp:post_type>2024</wp:post_type>', $fixture));
+        [$exit, $numericInventory] = $run($blog, 'wordpress-addresses', ['--type' => ['2024=catalogue']]);
+        expect($exit)->toBe(0)
+            ->and(json_decode($numericInventory, true, flags: JSON_THROW_ON_ERROR)['addresses'])
+            ->toBe([['source_type' => '2024', 'source_id' => '17', 'url' => $oldUrl]]);
+
+        foreach (['', $link.$link, '<link>https://user:password@fixture.example.test/blog/article/</link>'] as $invalid) {
+            file_put_contents($xml, str_replace($link, $invalid, $fixture));
+            expect($run($blog, 'wordpress-addresses')[0])->toBe(1);
+        }
+
+        file_put_contents($xml, $plan->report());
+        file_put_contents($schema, $inventory);
+        $approved = ['--approval' => $plan->digest()];
+        expect($run($blog, 'apply', $approved)[0])->toBe(0);
+        [$exit, $redirectPlan] = $run($blog, 'plan-redirects', $approved + ['--redirect-inventory' => $schema]);
+        expect($exit)->toBe(0);
+        $redirect = json_decode($redirectPlan, true, flags: JSON_THROW_ON_ERROR)['rows'][0];
+        expect($redirect['old_url'])->toBe($oldUrl)
+            ->and($redirect['destination']['entry_id'])->toBe(Entry::query()->sole()->id)
+            ->and($redirect['findings'])->toContain('destination-unpublished')
+            ->and(SiteEntryRedirect::count())->toBe(0);
     } finally {
         unlink($xml);
         unlink($schema);
