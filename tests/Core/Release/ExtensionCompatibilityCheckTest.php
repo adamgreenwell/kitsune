@@ -175,14 +175,14 @@ it('runs the unchanged plugin and theme plus the replacement consumer on the can
         ->toBe(['published' => '1.2.0', 'candidate' => '1.3.0', 'exports' => 5, 'probes' => 3]);
 });
 
-it('checks the verified runtime archive used to package the candidate', function (): void {
+it('checks every verified runtime archive before qualifying a release', function (): void {
     $runtime = $this->dir.'/runtime';
     $extractions = $this->dir.'/extractions';
     mkdir($runtime.'/vendor', 0700, true);
     mkdir($extractions, 0700);
     copy($this->dir.'/autoload.php', $runtime.'/vendor/autoload.php');
     copy($this->dir.'/contract.php', $runtime.'/vendor/contract.php');
-    $archive = $this->dir.'/runtime.tar.gz';
+    $archive = $this->dir.'/runtime-amd64.tar.gz';
     chmod($runtime.'/vendor', 0555);
     (new Process(['/usr/bin/tar', '-czf', $archive, '-C', $runtime, '.']))->mustRun();
     chmod($runtime.'/vendor', 0755);
@@ -201,10 +201,13 @@ it('checks the verified runtime archive used to package the candidate', function
 
     $inventory = json_encode($this->published, JSON_THROW_ON_ERROR);
     file_put_contents($this->dir.'/extension-inventory.json', $inventory);
+    copy($archive, $this->dir.'/runtime-arm64.tar.gz');
+    $arm64Artifact = "artifact\truntime-arm64.tar.gz\tnative\tlinux-arm64\t".filesize($archive)."\t".$digest."\n";
     $manifest = "kitsune-release-manifest-v1\nversion\tv1.2.0\nchannel\tstable\n"
         ."source\t".str_repeat('a', 40)."\ntree\t".str_repeat('b', 40)."\nsignature\trsa-pkcs1-sha256\n"
         ."artifact\textension-inventory.json\tprovenance\tany\t".strlen($inventory)."\t".hash('sha256', $inventory)."\n"
-        ."artifact\truntime.tar.gz\tnative\tany\t".filesize($archive)."\t".$digest."\n"
+        ."artifact\truntime-amd64.tar.gz\tnative\tlinux-amd64\t".filesize($archive)."\t".$digest."\n"
+        .$arm64Artifact
         ."package\tkitsune/core\t1.2.0\t".str_repeat('a', 40)."\t".str_repeat('c', 64)."\tsplit\n";
     file_put_contents($this->dir.'/candidate.manifest', $manifest);
 
@@ -250,6 +253,17 @@ it('checks the verified runtime archive used to package the candidate', function
         'candidate_manifest_sha256' => hash('sha256', $next),
         'published_manifest_sha256' => hash('sha256', $manifest),
     ]);
+
+    $incompatible = $this->dir.'/runtime-arm64-changed.tar.gz';
+    file_put_contents($runtime.'/vendor/contract.php', str_replace("'Arabic' : 'English'", "'Changed' : 'English'", $this->source));
+    (new Process(['/usr/bin/tar', '-czf', $incompatible, '-C', $runtime, '.']))->mustRun();
+    $changedArtifact = "artifact\truntime-arm64-changed.tar.gz\tnative\tlinux-arm64\t"
+        .filesize($incompatible)."\t".hash_file('sha256', $incompatible)."\n";
+    file_put_contents($this->dir.'/candidate.manifest', str_replace($arm64Artifact, $changedArtifact, $next));
+
+    expect($qualifyNext->run())->toBe(1)
+        ->and($qualifyNext->getOutput())->toBe('')
+        ->and($qualifyNext->getErrorOutput())->toContain('runtime-arm64-changed.tar.gz', 'Failed replacement.');
 });
 
 it('refuses runtime visibility or invocation regressions while the inventory is unchanged', function (string $from, string $to, string $diagnostic): void {
