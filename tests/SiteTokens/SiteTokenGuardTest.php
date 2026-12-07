@@ -264,6 +264,9 @@ it('cascades Site and Org membership removal and keeps restored memberships revo
 });
 
 it('rejects a grant from another Org at issuance and on the API route', function (): void {
+    $localCredential = SiteTokens::issue($this->actor, 'local Org', ['entry.article.view'], now()->addHour());
+    ($this->read)($localCredential, 'api')->assertOk();
+
     DB::table('role_user')->where('role_id', $this->role->id)->where('user_id', $this->actor->id)->delete();
     Permissions::forget();
     expect(fn () => SiteTokens::issue($this->actor, 'wrong Org', ['entry.article.view'], now()->addHour()))
@@ -277,11 +280,15 @@ it('rejects a grant from another Org at issuance and on the API route', function
     Permissions::forget();
     $credential = SiteTokens::issue($this->actor, 'other Org', ['entry.article.view'], now()->addHour());
 
+    ($this->read)($localCredential, 'api')->assertForbidden();
     ($this->read)($credential, 'foreign')->assertOk()->assertExactJson(['site' => 'foreign']);
     ($this->read)($credential, 'api')->assertUnauthorized();
     app(Context::class)->setSite($this->site);
     expect(fn () => SiteTokens::issue($this->actor, 'wrong Org', ['entry.article.view'], now()->addHour()))
         ->toThrow(InvalidArgumentException::class, 'Every requested token ability');
+
+    DB::table('role_user')->insert(['role_id' => $this->role->id, 'user_id' => $this->actor->id]);
+    ($this->read)($localCredential, 'api')->assertOk();
 });
 
 it('reads staff membership from its own store and refuses borrowed roles', function (): void {
