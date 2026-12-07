@@ -90,11 +90,17 @@ redirects require separate review. An existing version 1 report still uses its o
 Run `php bin/inspect-wordpress-acf.php SOURCE_DIR [PHP_FILES...]` from the trusted
 development checkout to prepare a schema report from a disposable source copy.
 The command reads `acf-json/*.json` and the explicitly selected PHP files or a
-top-level `fields.php`. It parses literal ACF registrations without executing
-the source. Review the blockers and exact input hashes. Conditional, dynamic, and
-unsupported definitions need an explicit mapping decision before import.
+top-level `fields.php`. It parses literal ACF registrations, including the
+`acf/include_fields` hook from ACF’s Generate PHP tool, without executing the
+source. Supply ACF Local JSON with one field-group object per file. ACF’s
+Export As JSON download contains an array and is not accepted as a Local JSON
+file. Other ACF definition types in `acf-json` also block the report for review.
+Stock settings for text, textarea, number, true/false, and image fields can
+appear in the report without a blocker. Review the exact input hashes and any
+reported custom settings, conditional rules, or unsupported definitions before
+import.
 
-The same command can preview a reviewed local projection using
+The `kitsune:import-drafts preview` command can preview a reviewed local projection using
 `--format=wordpress-direct` or `--format=wordpress-wxr`. Choose an explicit source key,
 map the post types to destination entry types, and provide a private media descriptor
 for every attachment in the projection. Attachment IDs, byte sizes and checksums must
