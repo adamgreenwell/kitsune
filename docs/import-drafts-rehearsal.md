@@ -153,6 +153,12 @@ source parent. It identifies the child by source ID and record position. Review
 each reported relationship before approval and map it explicitly in the
 destination when the target content needs that hierarchy.
 
+The raw WXR preview uses `wordpress-taxonomy-links-not-imported` for records
+with WordPress term assignments. These include default categories, tags, post
+formats and custom taxonomies. The notice identifies the post and its position
+in the report. Map and verify its term memberships separately when the
+migration scope includes taxonomy.
+
 
 For a local WXR 1.2 export, use `--format=wxr --wordpress-blog=ADDRESS --acf-schema=REPORT`.
 The blog address must match the export. Supply the same media manifest and root for
