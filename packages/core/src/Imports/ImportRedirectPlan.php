@@ -13,6 +13,7 @@ namespace Kitsune\Core\Imports;
 use DomainException;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
+use Kitsune\Core\Http\SiteAddressResolver;
 use Kitsune\Core\Models\Entry;
 use Kitsune\Core\Models\Site;
 use Kitsune\Core\Models\SiteEntryRedirect;
@@ -28,6 +29,7 @@ final readonly class ImportRedirectPlan
         private ImportJournal $journal,
         private PublicEntryPaths $paths,
         private PublicEntryRedirects $redirects,
+        private SiteAddressResolver $siteAddresses,
     ) {}
 
     public static function digest(string $report): string
@@ -118,6 +120,7 @@ final readonly class ImportRedirectPlan
         $rows = [];
         $keys = [];
         $handoffKeys = [];
+        $handoffPaths = [];
         foreach ($input->addresses as $row) {
             if (! $row instanceof stdClass || array_diff(array_keys(get_object_vars($row)), ['source_type', 'source_id', 'url']) !== []
                 || ! is_string($row->source_type ?? null) || ! is_string($row->source_id ?? null) || ! is_string($row->url ?? null)) {
@@ -134,6 +137,12 @@ final readonly class ImportRedirectPlan
             if ($address !== null && $address['fragment'] === null) {
                 $handoffKeys[$address['origin'].$address['path'].'?'.($address['query'] ?? '')][] = count($rows);
             }
+            $hostRoute = $request === null ? null : self::hostRoute(
+                $address, $blog['path'], $row->source_id, $result, $request->getSchemeAndHttpHost(),
+            );
+            if ($hostRoute !== null && $address !== null) {
+                $handoffPaths[count($rows)] = $address['path'];
+            }
             $rows[] = [
                 'identity_basis' => 'inventory-asserted',
                 'source_type' => $row->source_type,
@@ -148,9 +157,7 @@ final readonly class ImportRedirectPlan
                     'fingerprint' => hash('sha256', json_encode($entry->getRawOriginal(), JSON_THROW_ON_ERROR)),
                 ],
                 ...$result,
-                'host_route' => $request === null ? null : self::hostRoute(
-                    $address, $blog['path'], $row->source_id, $result, $request->getSchemeAndHttpHost(),
-                ),
+                'host_route' => $hostRoute,
             ];
         }
         foreach ($keys as $positions) {
@@ -169,7 +176,30 @@ final readonly class ImportRedirectPlan
                     if ($rows[$position]['host_route'] !== null) {
                         $rows[$position]['findings'][] = 'duplicate-old-request';
                         $rows[$position]['host_route'] = null;
+                        unset($handoffPaths[$position]);
                     }
+                }
+            }
+        }
+
+        if ($handoffPaths !== []) {
+            $formerRequest = Request::create($blog['origin']);
+            $formerHost = $formerRequest->getHost();
+            $knownHost = Site::requestHost($formerHost) === Site::requestHost($request?->getHost() ?? '')
+                || $this->siteAddresses->hasNamedClaim($formerHost);
+            $owners = $this->siteAddresses->resolvePaths($formerHost, array_values($handoffPaths));
+            foreach (array_combine(array_keys($handoffPaths), $owners) as $position => $owner) {
+                $boundEntryRoute = $knownHost ? null : $this->paths->boundHostRouteUses(
+                    $formerRequest, $handoffPaths[$position], $entryRoute,
+                );
+                // A bound route also makes a hostless Site claim reachable on an external host.
+                $claimedByAnotherSite = $owner !== null && $owner->id !== $site->id
+                    && ($owner->canonical_host !== '' || $knownHost || $boundEntryRoute !== null);
+                if ($claimedByAnotherSite
+                    || ($knownHost && ! $this->paths->routesThrough($formerRequest, $handoffPaths[$position], $entryRoute))
+                    || $boundEntryRoute === false) {
+                    $rows[$position]['findings'][] = 'former-address-not-owned';
+                    $rows[$position]['host_route'] = null;
                 }
             }
         }
@@ -209,10 +239,6 @@ final readonly class ImportRedirectPlan
             if ($address['query'] !== null || $address['fragment'] !== null || count($segments) !== 2
                 || ! PublicEntryPaths::validType($segments[0]) || ! PublicEntryPaths::validSlug($segments[1])) {
                 $findings[] = 'unsupported-former-address';
-                if ($request !== null && $request->getSchemeAndHttpHost() === $address['origin']
-                    && ! $this->paths->ownsPath($request, $site, $address['path'] === '' ? '/' : $address['path'], $entryRoute)) {
-                    $findings[] = 'former-address-not-owned';
-                }
             } elseif ($findings === []) {
                 [$formerType, $formerSlug] = $segments;
                 $formerPath = PublicEntryPaths::path($site, $formerType, $formerSlug);

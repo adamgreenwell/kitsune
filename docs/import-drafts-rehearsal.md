@@ -153,5 +153,15 @@ A held dated URL or an exact WordPress `?p=ID` URL can include a `host_route`
 proposal with the old origin, exact request URI, and destination URL. A known old
 origin or blog prefix change can also produce a proposal. The plan excludes wrong
 source IDs, unrelated origins, duplicate requests and known route conflicts.
+When another Site or a host application route already serves the old address, the
+report holds it without a hosting proposal.
+This includes routes bound to a separate former hostname; a route on another hostname
+does not claim that address.
+For an external former hostname, a route without a hostname binding does not prove
+that this installation serves it; the hosting operator still checks actual ownership.
+A route bound to that hostname can also expose a hostless Site path claim there, so
+the report holds the proposal when another Site owns the old path.
+Any named Site claim on the former hostname also establishes that this application
+may serve a hostless Site at a different path on that hostname.
 The hosting operator reviews ownership and the destination independently before
 using these proposals. `apply-redirects` handles only the Site's former addresses.

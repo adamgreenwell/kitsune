@@ -21,6 +21,20 @@ final class SiteAddressResolver
         return $this->resolvePaths($request->getHost(), [$request->path()])[0];
     }
 
+    /** A named claim at any prefix means this application may answer on that host. */
+    public function hasNamedClaim(string $host): bool
+    {
+        $host = Site::requestHost($host);
+        if ($host === '') {
+            return false;
+        }
+
+        return Site::withoutScopeBecause(
+            'checking whether a former hostname belongs to any live Org before offering a host redirect',
+            fn ($query) => $query->useWritePdo()->where('canonical_host', $host)->whereHas('org')->exists(),
+        );
+    }
+
     /**
      * Resolve encoded URL paths on one host, in input order, without changing request context.
      *
