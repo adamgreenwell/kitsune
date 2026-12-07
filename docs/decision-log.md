@@ -288,6 +288,14 @@ distinction and approve only the operations the reviewed coverage supports. The 
 records the proposed shape and qualification cases. The supported interface still depends on [#235](https://github.com/adamgreenwell/kitsune/issues/235)
 and the evidence for [#242](https://github.com/adamgreenwell/kitsune/issues/242).
 
+**Amended 2026-12-07 — Private custody for an offline source configuration (#243).** The host may register
+the internal configuration command and admit named offline WordPress endpoints. A one-use console authority
+binds the action to the selected Org, Site and source. Preview checks the current destination and saved profile
+before reading credentials. An independent configuration row references its exact scoped import source and adapter.
+It preserves the reviewed blog and table prefix across credential replacement or removal. Each preview uses the
+admitted offline copy and one source snapshot. Existing approved actions resume from the saved report.
+The CLI, table, and internal profile shape are rehearsal surfaces. The adapter contract remains under #242.
+
 ---
 
 ## ADR-008 — Build on full Filament v5 panels
@@ -5801,6 +5809,15 @@ both, and says why `orgs` carries no mode.
 The host reader export may use Laravel's application decoder for a field with a declared built-in encrypted cast.
 It reads only that field's retained bytes, and one internal reader projection owns the decoder. The architecture
 test pins that caller and the separate credential reader. Host accessors and custom casts remain outside this path.
+
+**Amendment for private import-source custody (#243).** The credential store keeps its Org-scoped cipher
+and reader. The offline migration store uses its own AES-256-GCM key derived from the application key
+under `kitsune/import-source-configuration/v1`. Its authenticated envelope binds the exact Org, Site,
+source, adapter, admitted endpoint and reviewed source identity. Only the internal import configuration
+service seals or opens it. That service is reached through the two explicit operator commands. The fixed
+crypto, caller and logging guards enforce those doors. Previous application keys remain readable until a
+scoped reseal succeeds. The private install-wide key-tag census informs key retirement alongside the
+credential-store deploy check. Approved import reports carry existing source identity and snapshot evidence.
 
 **Encryption.** `CredentialCipher` — the only code in core that encrypts or decrypts, asserted — seals with AES-256-GCM
 under `hash_hkdf('sha256', APP_KEY, 32, 'kitsune/credentials/v1')`. Measured, under the same cipher: that key cannot

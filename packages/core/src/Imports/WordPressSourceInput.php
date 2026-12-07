@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 namespace Kitsune\Core\Imports;
 
+use Closure;
 use DomainException;
 use DOMComment;
 use DOMDocument;
@@ -24,6 +25,8 @@ use Kitsune\Core\Fields\Types\RichTextType;
  * @internal
  *
  * @phpstan-import-type SourceRow from WordPressWxrExport
+ *
+ * @phpstan-type SourceSnapshot array{sha256: string, blog: string, rows: list<SourceRow>}
  */
 final readonly class WordPressSourceInput
 {
@@ -42,13 +45,13 @@ final readonly class WordPressSourceInput
     public function __construct(private WordPressDraftInput $drafts) {}
 
     /**
-     * @param  array{sha256: string, blog: string, rows: list<SourceRow>}  $source
+     * @param  SourceSnapshot|Closure(): SourceSnapshot  $source
      * @param  array<string, int>  $destinationTypes
      * @param  list<ImportMediaAsset>  $media
      * @param  array<string, string>  $bodyFields
      */
     public function preview(
-        string $mode, array $source, string $sourceKey, string $acfSchema, array $destinationTypes,
+        string $mode, array|Closure $source, string $sourceKey, string $acfSchema, array $destinationTypes,
         bool $complete, array $media, ?string $mediaRoot, array $bodyFields = [], ?string $inlineInventory = null,
     ): ImportPlan {
         $fields = self::fields($acfSchema);
@@ -59,6 +62,7 @@ final readonly class WordPressSourceInput
             }
         }
         $inventory = $inlineInventory === null ? [] : WordPressInlineImages::read($inlineInventory);
+        $source = $source instanceof Closure ? $source() : $source;
         $placements = [];
         $findings = [];
         $bodyNotices = $bodyFields === [] ? [] : [[

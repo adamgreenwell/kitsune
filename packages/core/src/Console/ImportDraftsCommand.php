@@ -26,6 +26,9 @@ use Kitsune\Core\Imports\ImportJson;
 use Kitsune\Core\Imports\ImportMediaAsset;
 use Kitsune\Core\Imports\ImportPlan;
 use Kitsune\Core\Imports\ImportRedirectPlan;
+use Kitsune\Core\Imports\ImportSourceConfigurations;
+use Kitsune\Core\Imports\ImportSourceOperator;
+use Kitsune\Core\Imports\ImportSourceRefused;
 use Kitsune\Core\Imports\StructuredDraftInput;
 use Kitsune\Core\Imports\WordPressBodyRead;
 use Kitsune\Core\Imports\WordPressDatabaseExport;
@@ -59,6 +62,7 @@ final class ImportDraftsCommand extends Command
         {--format= : csv, json, wxr, wordpress-database, wordpress-direct or wordpress-wxr for preview}
         {--wordpress-blog= : Confirmed blog address for WordPress preview}
         {--wordpress-connection= : A separate Laravel source connection for the offline WordPress database}
+        {--stored-wordpress-source : Use the authorized stored offline profile for this source}
         {--wordpress-prefix= : Exact WordPress source table prefix}
         {--acf-schema= : Reviewed ACF field report for WordPress preview}
         {--wordpress-body=* : Map a raw WordPress post type as source-type=rich-text-field}
@@ -125,6 +129,12 @@ final class ImportDraftsCommand extends Command
             }
             $context->setSite($site);
 
+            if ($this->option('stored-wordpress-source') && ($action !== 'preview' || $this->option('format') !== 'wordpress-database'
+                || $this->option('wordpress-connection') !== null || $this->option('wordpress-blog') !== null
+                || $this->option('wordpress-prefix') !== null)) {
+                throw new InvalidArgumentException('Select stored WordPress access only for an offline database preview without source overrides.');
+            }
+
             if ($action !== 'preview' && ($this->option('wordpress-body') !== [] || $this->option('wordpress-inline-media') !== null)) {
                 throw new InvalidArgumentException('Select WordPress body fields when previewing the source.');
             }
@@ -143,10 +153,17 @@ final class ImportDraftsCommand extends Command
                 $inline = $inlinePath === null ? null : $this->readLocalFile($inlinePath);
                 $complete = (bool) $this->option('complete');
                 $mediaRoot = $media === [] ? null : $this->requiredOption('media-root');
+                $reviewed = $this->option('stored-wordpress-source') ? $this->readInput() : null;
+                if ($reviewed !== null && $destination === []) {
+                    throw new InvalidArgumentException('Map at least one available destination entry type before opening the stored source.');
+                }
                 $plan = match ($format) {
                     'wxr', 'wordpress-database' => $sourceInput->preview(
-                        $format === 'wxr' ? 'wxr' : 'direct', $this->wordpressSource($format, $site, $bodyRead), $source,
-                        $format === 'wxr' ? $this->readLocalFile($this->requiredOption('acf-schema')) : $this->readInput(),
+                        $format === 'wxr' ? 'wxr' : 'direct',
+                        $reviewed === null ? $this->wordpressSource($format, $site, $source, $bodyRead)
+                            : fn () => $this->wordpressSource($format, $site, $source, $bodyRead),
+                        $source,
+                        $format === 'wxr' ? $this->readLocalFile($this->requiredOption('acf-schema')) : ($reviewed ?? $this->readInput()),
                         $destination, $complete, $media, $mediaRoot, $bodyFields, $inline,
                     ),
                     'wordpress-direct', 'wordpress-wxr' => $wordPress->preview(
@@ -260,8 +277,20 @@ final class ImportDraftsCommand extends Command
     }
 
     /** @return array{sha256: string, blog: string, rows: list<WordPressSourceRow>} */
-    private function wordpressSource(string $format, Site $site, ?WordPressBodyRead $bodies): array
+    private function wordpressSource(string $format, Site $site, string $source, ?WordPressBodyRead $bodies): array
     {
+        if ($this->option('stored-wordpress-source')) {
+            try {
+                return ImportSourceOperator::run(app(Context::class), 'preview', $source,
+                    fn (ImportSourceOperator $operator): array => app(ImportSourceConfigurations::class)
+                        ->preview($operator, $source, app(WordPressDatabaseExport::class), $bodies));
+            } catch (ImportSourceRefused $failure) {
+                throw $failure;
+            } catch (Throwable) {
+                throw new ImportSourceRefused('The saved offline WordPress source could not be read.');
+            }
+        }
+
         $blog = $this->requiredOption('wordpress-blog');
         if ($format === 'wxr') {
             return app(WordPressWxrExport::class)->read((string) $this->argument('path'), $blog, $bodies);

@@ -203,7 +203,7 @@ final readonly class ImportPlan
         return $findings;
     }
 
-    private static function validSourceAddress(mixed $value): bool
+    public static function validSourceAddress(mixed $value): bool
     {
         if (! is_string($value) || filter_var($value, FILTER_VALIDATE_URL) === false) {
             return false;
@@ -326,7 +326,7 @@ final readonly class ImportPlan
         return is_string($field) && self::validKey($field) ? $field : null;
     }
 
-    private static function validKey(string $key): bool
+    public static function validKey(string $key): bool
     {
         return preg_match('/^[a-z0-9][a-z0-9._:-]{0,95}$/D', $key) === 1;
     }
