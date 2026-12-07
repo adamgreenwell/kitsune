@@ -11,7 +11,7 @@ declare(strict_types=1);
 use Illuminate\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
 
-it('checks the reviewed module and the Composer-installed copy before loading module code', function (): void {
+it('checks the reviewed module and the Composer-installed copy before loading module code', function (string $releaseVersion): void {
     $fixture = sys_get_temp_dir().'/kitsune-plugin-delivery-'.bin2hex(random_bytes(8));
     $source = $fixture.'/package';
     $consumer = $fixture.'/consumer';
@@ -43,7 +43,7 @@ it('checks the reviewed module and the Composer-installed copy before loading mo
             'name' => 'fixture/consumer',
             'require' => ['fixture/notes' => '1.2.0'],
             'repositories' => [
-                ['type' => 'path', 'url' => '../package', 'options' => ['symlink' => false, 'versions' => ['fixture/notes' => '1.2.0']]],
+                ['type' => 'path', 'url' => '../package', 'options' => ['symlink' => false, 'versions' => ['fixture/notes' => $releaseVersion]]],
                 ['packagist.org' => false],
             ],
         ], JSON_THROW_ON_ERROR));
@@ -51,7 +51,7 @@ it('checks the reviewed module and the Composer-installed copy before loading mo
         $command = static fn (string $tool, string ...$args): Process => new Process([PHP_BINARY, $tools.'/'.$tool, ...$args]);
         $scan = static fn (string $path): Process => $command('check-plugin.php', '--strict', $path)->mustRun();
         $sourceScan = $scan($source);
-        $review = $command('check-plugin-distribution.php', 'record', $source, '1.2.0')->mustRun();
+        $review = $command('check-plugin-distribution.php', 'record', $source, $releaseVersion)->mustRun();
         $fs->put($receipt, $review->getOutput());
         (new Process(
             ['composer', 'install', '--prefer-dist', '--no-plugins', '--no-scripts', '--no-interaction', '--no-progress'],
@@ -64,7 +64,7 @@ it('checks the reviewed module and the Composer-installed copy before loading mo
         $verify = static fn (): Process => $command('check-plugin-distribution.php', 'verify', $installed, $receipt, $metadata);
         $readback = $verify()->mustRun();
         expect(json_decode($readback->getOutput(), true, flags: JSON_THROW_ON_ERROR))->toBe([
-            'package' => 'fixture/notes', 'version' => '1.2.0', 'verified_files' => 3,
+            'package' => 'fixture/notes', 'version' => $releaseVersion, 'verified_files' => 3,
         ])->and($scan($installed)->getOutput())->toBe($sourceScan->getOutput());
 
         $fs->put($installed.'/resources/guide.txt', 'Changed after review.');
@@ -82,4 +82,4 @@ it('checks the reviewed module and the Composer-installed copy before loading mo
     } finally {
         $fs->deleteDirectory($fixture);
     }
-});
+})->with(['unprefixed' => '1.2.0', 'v-prefixed' => 'v1.2.0']);

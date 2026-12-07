@@ -329,11 +329,43 @@ php bin/check-plugin.php --strict "$installed"
 Use a disposable consumer and disable Composer plugins and scripts while installing the
 reviewed distribution. Use a consumer whose trusted Composer configuration selects that
 package. Pass its reviewed release version as the third `record` argument when the
-package manifest omits `version`. The receipt includes non-PHP files and the package metadata that
-influences Composer's installation. Keep the receipt from the review for the independent
+package manifest omits `version`, preserving a leading `v` when Composer records one.
+The receipt includes non-PHP files and the package metadata that influences
+Composer's installation. Keep the receipt from the review for the independent
 verification step. The service-free CI suite exercises this sequence and refuses changed
 files and changed resolver metadata. For runtime checks, use a trusted consumer and
 verify its generated autoloader and dependencies separately.
+
+### Rehearse a submitted package in CI
+
+The manual **Plugin source review** workflow on the trusted default branch
+accepts a same-repository Actions artifact, its archive SHA-256, and the commit
+SHA of the uploading workflow run. Upload the original Composer archive as a
+single file named `distribution.zip` in an artifact named `plugin-submission`.
+In a trusted workflow in this repository, the upload step can use the exact
+archive already downloaded and reviewed by the operator.
+
+```yaml
+- uses: actions/upload-artifact@v7
+  with:
+    name: plugin-submission
+    path: distribution.zip
+    if-no-files-found: error
+```
+
+Supply the artifact ID and SHA-256 from that upload and the commit SHA from its
+workflow run. Verify the Composer version against the release metadata,
+preserving the leading `v` when the tag has one (for example `v1.2.3` for tag
+`v1.2.3`), and compute the SHA-256 of the original distribution before uploading.
+The provenance report records the supplied version. When `composer.json` omits
+its version, the package receipt uses the supplied version for exact comparison
+with Composer's installed package metadata.
+
+The job checks both archives, inspects the package source, and retains the
+provenance, file receipt, and strict source report. Installation and runtime
+checks follow in a separate disposable consumer. The Composer archive and its
+expanded contents each have a 128 MiB budget, with up to 25,000 archive members
+and 64 path segments.
 
 ## Governance
 
