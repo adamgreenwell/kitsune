@@ -156,7 +156,7 @@ jobs:
           --health-interval 3s --health-timeout 3s --health-retries 20
 
       mariadb:
-        image: ${{ matrix.engine == 'mariadb' && 'mariadb:10.6' || '' }}
+        image: ${{ matrix.engine == 'mariadb' && 'mariadb:11.4' || '' }}
         env:
           MARIADB_DATABASE: kitsune
           MARIADB_USER: kitsune
@@ -187,6 +187,10 @@ jobs:
 
       - uses: ramsey/composer-install@4.0.0
 
+      - name: Record MariaDB server version
+        if: matrix.engine == 'mariadb'
+        run: php -r '$db = new PDO("mysql:host=127.0.0.1;port=3307;dbname=kitsune", "kitsune", "kitsune"); echo "server_version=".$db->query("select version()")->fetchColumn().PHP_EOL;'
+
       - name: Run the suite against ${{ matrix.engine }}
         env:
           DB_CONNECTION: ${{ matrix.engine == 'sqlite' && 'testing' || matrix.engine }}
@@ -215,7 +219,7 @@ jobs:
           - engine: mysql
             image: mysql:8.4
           - engine: mariadb
-            image: mariadb:10.6
+            image: mariadb:11.4
     steps:
       - uses: actions/checkout@v5
       - uses: shivammathur/setup-php@v2

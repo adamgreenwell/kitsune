@@ -926,7 +926,7 @@ it('tells a row\'s history, naming people only through the org\'s own members', 
     // A row naming a class of its own: named as one, and the class never built.
     $forged = 'Kitsune\\Nowhere\\ForgedActor';
     // `created_at` set to itself: MariaDB before 10.10 gives a table's first TIMESTAMP column ON UPDATE CURRENT_TIMESTAMP,
-    // which would move the record to the real clock (CI's 10.6).
+    // which moved the record to the real clock on the former 10.6 CI lane.
     AuditLog::query()->for($left)->toBase()->update(['actor_type' => $forged, 'created_at' => DB::raw('created_at')]);
 
     expect(pageEntitlementHistory($left))->toBe([['Granted', 'Oct 7, 2026 08:05:00', 'an account of another kind']])

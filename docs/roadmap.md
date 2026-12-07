@@ -24,7 +24,7 @@
 | Laravel | 13.x | Security to 2028-03-17 |
 | Admin | **Filament 5.12.3 through 5.12.5** | Bound to the reviewed editor, upload and Support assets ([ADR-008](decision-log.md#adr-008--build-on-full-filament-v5-panels)) |
 | Frontend (admin) | Livewire + Alpine | Via Filament |
-| Database | PostgreSQL primary, MySQL 8.0+ / MariaDB 10.6+, **SQLite** for small installs | SQLite needs VIRTUAL generated columns rather than STORED — it cannot add STORED via ALTER TABLE. Driver abstraction handles it |
+| Database | PostgreSQL primary, MySQL 8.4 LTS / MariaDB 11.4 LTS tested baselines, **SQLite** for small installs | SQLite needs VIRTUAL generated columns rather than STORED — it cannot add STORED via ALTER TABLE. Driver abstraction handles it |
 | Testing | **Pest**, plus **Playwright** for a narrow browser layer | Three layers per ADR-024. The Pest layer must stay runnable on a bare clone with SQLite — no Docker, no Node |
 | Local + CI environments | **Docker** | Backs the four-engine matrix — SQLite, PostgreSQL, MySQL and MariaDB — and the same image backs the self-host installer (ADR-026) |
 | Static analysis | PHPStan / Larastan, level 6+ from day one | Property hooks make this actually work |
