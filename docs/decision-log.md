@@ -1698,6 +1698,16 @@ admitting its engine upgrade. PostgreSQL and SQLite remain in the matrix. In par
 bare-clone suite and the 1 vCPU / 1 GB default install in ADR-027 gain no database service or container
 requirement from this amendment.
 
+**Retained-data rehearsal 2026-12-07.** The Kitsune skeleton at
+[`28b28904`](https://github.com/adamgreenwell/kitsune/commit/28b289044e925734246a32fcca70f9d1de4c26e4)
+seeded a MariaDB 10.6.28 database under Docker's Linux AMD64 emulation. The restored copy received an
+Org-leading index on a generated entry field. MariaDB 11.4.14 upgraded that data directory and preserved
+the application schema, data, migration ledger, and generated values. The [versioning guide](versioning-and-upgrades.md#platforms-declared-requirements-versus-qualified-combinations)
+records the fixture and the application checks. The [PHP 8.4](https://github.com/adamgreenwell/kitsune/actions/runs/47798856567/job/146559513244),
+[PHP 8.5](https://github.com/adamgreenwell/kitsune/actions/runs/47798856567/job/146559513154), and
+[Unicode custody](https://github.com/adamgreenwell/kitsune/actions/runs/47798856567/job/146559513012)
+jobs separately qualify fresh schemas on MariaDB 11.4.14.
+
 ---
 
 ## ADR-025 — Laravel Boost: a development dependency, and Kitsune ships guidelines rather than the runtime

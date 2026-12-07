@@ -85,10 +85,27 @@ upgrade: omitting that column from an update moved its 2001 value to the server 
 setting it to itself kept the 2001 value. The entrypoint logged old system-table layout errors before its
 automatic system-table upgrade finished; the subsequent full upgrade and table checks passed.
 
-These probes used hand-written tables, not a retained Kitsune installation or migration ledger. The dump
-was not restored, and the ARM64 result does not qualify the hosted x86 environment. No MySQL 8.0-to-8.4
-upgrade was rehearsed. There is no established upgrade path for an existing installation from either old
-baseline; the case-by-case origin, backup, restore and host checks below still apply.
+The ARM64 probes used hand-written tables and kept their logical dumps as evidence. A separate rehearsal seeded the Kitsune skeleton at
+[`28b28904`](https://github.com/adamgreenwell/kitsune/commit/28b289044e925734246a32fcca70f9d1de4c26e4)
+on MariaDB 10.6.28 using Linux AMD64 emulation in Docker Desktop. The seed produced 48 application tables
+and 41 migration records across three Orgs and seven Sites. The rehearsal restored a backup of the stopped
+data directory into a new disposable volume and verified that the logical data matched the origin. On that
+restored 10.6 server, Core's MySQL driver added a generated summary column and an Org-leading index. Eight
+entries had generated values, including Arabic text.
+
+After a clean shutdown, MariaDB 11.4.14 opened the retained data directory. Docker Desktop's emulation had
+created an empty cache directory that MariaDB treated as an invalid database. The rehearsal moved that
+directory out of the fixture before invoking
+[`mariadb-upgrade --force`](https://mariadb.com/docs/server/clients-and-utilities/deployment-tools/mariadb-upgrade).
+All eight upgrade phases completed, and the Kitsune tables passed the server checks. Data and schema dumps
+taken with the 11.4 client against both server versions matched byte for byte. Laravel reported no
+pending migrations. Scoped reads returned the expected rows for the selected Site, its sibling, and the
+foreign Org, and returned zero rows without context. An application write rolled back cleanly, and the
+generated field lookup used the retained index.
+
+This evidence covers the disposable fixture under CPU emulation. Existing installations still require the
+origin, backup, restore, and host checks below. Native hosted hardware and MySQL 8.0-to-8.4 upgrades require
+their own rehearsal.
 
 Current module constraints are not a released compatibility matrix: commerce requires core `self.version`,
 while person and svg-sanitizer require core `@dev`; the skeleton also requires core/person `@dev`.
