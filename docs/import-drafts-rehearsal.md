@@ -11,6 +11,9 @@ and `slug`. JSON accepts optional `values` and `links` objects. CSV accepts the 
 `source_type` and `source_id`. The command maps each input `entry_type` token to a destination
 handle supplied through a repeatable `--type` option.
 
+Each property must appear only once within a JSON object. This also applies to the
+objects embedded in CSV fields.
+
 ```sh
 php artisan kitsune:import-drafts preview drafts.csv --org=demo --site=catalogue \
   --source=demo-catalogue --format=csv --type=device=device --complete > review.json

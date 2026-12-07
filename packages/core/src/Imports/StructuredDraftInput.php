@@ -70,7 +70,7 @@ final readonly class StructuredDraftInput
                 $object = $row[$column];
                 if (is_string($object) && $format === 'csv') {
                     try {
-                        $object = $object === '' ? new stdClass : json_decode($object, depth: 64, flags: JSON_THROW_ON_ERROR);
+                        $object = $object === '' ? new stdClass : ImportJson::decode($object, depth: 64);
                     } catch (JsonException) {
                         $object = null;
                     }
@@ -105,9 +105,9 @@ final readonly class StructuredDraftInput
     private function json(string $bytes): array
     {
         try {
-            $records = json_decode($bytes, depth: 64, flags: JSON_THROW_ON_ERROR);
+            $records = ImportJson::decode($bytes, depth: 64);
         } catch (JsonException $failure) {
-            throw new InvalidArgumentException('The structured import contains invalid JSON.', previous: $failure);
+            throw new InvalidArgumentException('The structured import contains invalid JSON. '.$failure->getMessage(), previous: $failure);
         }
 
         if (! is_array($records) || ! array_is_list($records)) {

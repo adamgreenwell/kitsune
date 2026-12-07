@@ -455,6 +455,36 @@ it('holds malformed CSV rows and preserves JSON IDs only when their source suppl
         ->and(Entry::count())->toBe(0);
 });
 
+it('refuses repeated JSON members in structured documents and CSV field objects', function (): void {
+    $storage = FieldStorage::create([
+        'handle' => 'summary', 'type' => 'text', 'pii_class' => 'none', 'cardinality' => 1,
+    ]);
+    Field::create(['entry_type_id' => $this->type->id, 'field_storage_id' => $storage->id, 'label' => 'Summary']);
+
+    $input = app(StructuredDraftInput::class);
+    $types = ['catalogue' => $this->type->id];
+    $json = <<<'JSON'
+        [{"source_type":"article","source_id":"42","entry_type":"catalogue","title":"Reviewed","\u0074itle":"Unintended","slug":"first"}]
+        JSON;
+    expect(fn () => $input->preview('json', 'catalogue', $json, $types, true))
+        ->toThrow(InvalidArgumentException::class, 'repeats a member');
+
+    $csv = <<<'CSV'
+        source_type,source_id,entry_type,title,slug,values_json
+        article,first,catalogue,First,first,"{""summary"":""Reviewed"",""\u0073ummary"":""Unintended""}"
+        article,second,catalogue,Second,second,"{""summary"":""Braces { } are text""}"
+        CSV;
+    $plan = $input->preview('csv', 'catalogue', $csv, $types, true);
+    expect($plan->complete)->toBeFalse()
+        ->and($plan->findings)->toBe([['position' => 1, 'code' => 'invalid-record']])
+        ->and(array_column($plan->records, 'source_id'))->toBe(['second'])
+        ->and($plan->records[0]['values'])->toBe(['summary' => 'Braces { } are text'])
+        ->and(fn () => $this->journal->apply($plan->report(), $plan->digest()))
+        ->toThrow(DomainException::class, 'incomplete report')
+        ->and(Entry::count())->toBe(0)
+        ->and(ImportSource::count())->toBe(0);
+});
+
 it('recovers a partly applied plan from its durable action receipts', function (): void {
     $base = [
         'source_type' => 'article',
