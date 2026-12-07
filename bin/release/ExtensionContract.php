@@ -201,6 +201,6 @@ final readonly class ExtensionContract
     /** @param ReflectionClass<object>|ReflectionMethod $symbol */
     private static function isInternal(ReflectionClass|ReflectionMethod $symbol): bool
     {
-        return preg_match('~(?:^/\*\*|^\h*\*)\h*@internal(?=\s|\*/|$)~m', (string) $symbol->getDocComment()) === 1;
+        return preg_match('~(?:(?:^/\*\*|^\h*\*)\h*|\s)@internal(?=\s|\*/|$)~m', (string) $symbol->getDocComment()) === 1;
     }
 }

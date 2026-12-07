@@ -161,6 +161,7 @@ it('refuses runtime visibility or invocation regressions while the inventory is 
     ['public function title', 'public function removed', 'does not expose'],
     ['public function title', 'protected function title', 'does not expose'],
     ['public function title', '/** @internal */ public function title', 'does not expose'],
+    ['public function title', '/** A host-private helper. @internal */ public function title', 'does not expose'],
     ['public function title(string $locale)', 'public function title(string $language)', 'Failed php'],
     ['protected function line(string $locale)', 'protected function line(string $locale, int $scale = 1)', 'Failed php'],
     ["'children' => ['archive']", "'children' => ['renamed']", 'Failed theme'],
