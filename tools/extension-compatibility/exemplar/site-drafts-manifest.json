@@ -1,0 +1,26 @@
+{
+  "probe": "site-drafts",
+  "consumer_sha256": "b9aea15802dcae79c64092f14f7afa16f65f07909f3f67cdb7b9b359d2d3f3aa",
+  "allowed_core_types": [
+    "Kitsune\\Core\\Blueprints\\BlueprintDefinition",
+    "Kitsune\\Core\\Blueprints\\BlueprintRegistrar",
+    "Kitsune\\Core\\Blueprints\\Declarations\\EntryTypeDeclaration",
+    "Kitsune\\Core\\Blueprints\\Declarations\\FieldDeclaration",
+    "Kitsune\\Core\\Blueprints\\Declarations\\RoleDeclaration",
+    "Kitsune\\Core\\Blueprints\\OnCollision",
+    "Kitsune\\Core\\Content\\SiteDraftFields",
+    "Kitsune\\Core\\Content\\SiteDraftSnapshot",
+    "Kitsune\\Core\\Content\\SiteDraftWriter"
+  ],
+  "named_arguments": {
+    "Kitsune\\Core\\Blueprints\\BlueprintRegistrar::register": ["definition"],
+    "Kitsune\\Core\\Blueprints\\Declarations\\EntryTypeDeclaration::__construct": ["handle", "name", "pluralName", "fields", "icon", "description", "ordering", "onCollision", "isMedia", "accepts"],
+    "Kitsune\\Core\\Blueprints\\Declarations\\FieldDeclaration::__construct": ["handle", "type", "label", "piiClass", "cardinality", "settings", "isIndexed", "isRequired", "helpText", "ordering", "group"],
+    "Kitsune\\Core\\Blueprints\\Declarations\\RoleDeclaration::__construct": ["handle", "name", "grants", "onCollision"],
+    "Kitsune\\Core\\Content\\SiteDraftFields::describe": ["siteId", "typeHandle", "actor", "expected"],
+    "Kitsune\\Core\\Content\\SiteDraftFields::validate": ["siteId", "typeHandle", "actor", "fingerprint", "values", "entryId"],
+    "Kitsune\\Core\\Content\\SiteDraftWriter::save": ["siteId", "typeHandle", "actor", "fingerprint", "input", "entryId", "expectedRevision"],
+    "Kitsune\\Core\\Content\\SiteDraftSnapshot::read": ["siteId", "typeHandle", "actor", "entryId", "relationHandles"]
+  },
+  "cross_probe_member": "Kitsune\\Core\\Blueprints\\BlueprintDefinition::version"
+}

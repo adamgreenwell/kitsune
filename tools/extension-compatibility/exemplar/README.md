@@ -78,5 +78,69 @@ a fabricated fixture result, and a swapped validator. These checks
 are draft evidence for reviewing the `model-scope` inventory entries. The
 current 62-export inventory and original mixed probe remain unchanged; in
 particular, their three `Context` method entries still require an explicit
-freeze decision. The split does not qualify the other six probes, the SDK
+freeze decision. The split does not qualify the other five probes, the SDK
 package, or a production archive.
+
+## Site draft authoring draft
+
+The third rehearsal splits the `site-drafts` probe's authored blueprint,
+provider, field review, draft writes, snapshots, and assertions from its host
+setup. The retained consumer imports only these nine Core types:
+`BlueprintDefinition`, `BlueprintRegistrar`, `EntryTypeDeclaration`,
+`FieldDeclaration`, `RoleDeclaration`, `OnCollision`, `SiteDraftFields`,
+`SiteDraftWriter`, and `SiteDraftSnapshot`. Its used public members are the
+blueprint's `handle()`, `version()`, `entryTypes()`, and `roles()`; registration;
+the three declaration constructors; `EntryTypeDeclaration::$fields`; field `describe()`
+and `validate()`; draft `save()` and `read()`; and the `OnCollision::Fail` and
+`OnCollision::Skip` cases. The manifest records the full named-argument
+signature for each called constructor and service method. The consumer uses
+both named and positional calls and checks the returned field shapes, refusal
+reasons, the existing role's `Skip` collision outcome, revision and relation
+order, partial edits, Site separation, and blueprint reapplication.
+
+The candidate fixture owns `MediaLibrary`, `EntryType`, `Org`, `Role`, `Site`,
+`OrgScopedThroughPivot`, `EnforcesScope`, and `Context` imports, along with its
+account table, memberships, roles, asset, and Org/Site context setup. The
+checker creates the Laravel host, applies the built-in CMS and DAM blueprints,
+checks persisted fixture identities, exact role assignments and row counts,
+rejects preseeded authored drafts, and supplies only IDs, authenticated actors,
+fixed scope switches, and the observed role name before and after blueprint
+application to the consumer. It verifies the installed Core package and every
+loaded Core type against the candidate Git tree. It checks concrete draft and
+relation services, Gate callbacks and policies, Core `Role` and `Entry` model
+listeners and scopes, validator extensions and resolver, and container bindings
+and callbacks around each fixture phase and after the consumer. The trusted checker still invokes
+`Context::forget()`, `setOrg()` and `setSite()` itself. This supports keeping
+`Context` first-party in this rehearsal; future changes to those calls need a
+reviewed checker update. The candidate fixture is reviewed source, not
+sandboxed code.
+
+For a staged draft tree, run:
+
+```sh
+source_tree=$(git write-tree)
+php bin/rehearse-site-drafts-exemplar.php "$source_tree" "$source_tree" \
+  /path/to/candidate/vendor/autoload.php /path/to/candidate/packages/core/src
+php bin/negative-site-drafts-exemplar.php "$source_tree" \
+  /path/to/candidate/vendor/autoload.php /path/to/candidate/packages/core/src
+```
+
+The negative control accepts a changed candidate fixture, including a revised
+context call, and observes its changed account row. It refuses an extra
+fixture result, a swapped validator, a fake draft writer, a Gate override,
+model-event, model-scope, validator, and container hook changes, a different role
+assignment, a preseeded authored draft, changed consumer bytes,
+an unselected Core import, a mismatched Core package, removed
+public draft methods, renamed named arguments, disabled required-field
+validation, ignored relation selection, disabled active-actor enforcement, and
+an existing role overwritten under `Skip`.
+
+One authored method sits outside the 25 `site-drafts` entries:
+`BlueprintDefinition::version()` is required by the current interface and is
+listed under `blueprint-upgrade` in the same pre-freeze inventory. This checker
+also reflects it and the retained blueprint implements it. The original
+whole-script probe remains at SHA-256
+`327cf4feb74610ac1ce10f444ce9d1601d93bf4ed7964e8dd782afc0c9f36cdd`.
+That hash and the unchanged 62-export inventory are **pre-freeze evidence**,
+not a stable SDK or Core export decision. This split also does not qualify the
+remaining probes, an SDK package, or a production archive.
