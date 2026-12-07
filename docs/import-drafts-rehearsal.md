@@ -192,6 +192,20 @@ copy or reviewed WXR rather than guessing the original encoding in the adapter.
 
 ## Plan former addresses
 
+For WXR, generate the inventory from the same local export used for preview. Pass the
+same source key, confirmed blog URL and destination type mapping.
+
+```bash
+php artisan kitsune:import-drafts wordpress-addresses wordpress.xml \
+  --org=ORG --site=SITE --source=SOURCE --wordpress-blog=https://old.example/blog \
+  --type=post=article > former-addresses.json
+```
+
+This read-only action copies the item links of published records in the mapped post
+types. A missing, repeated per-item or invalid link stops the inventory export. Review the
+addresses against the source before using them. For offline database copies, supply an
+inventory from the source operator because custom permalink rules can change the paths.
+
 Once an approved draft import is complete, use `plan-redirects` with the same report,
 approval digest, Org and Site. Provide `--redirect-inventory=PATH` with a local JSON
 object containing `source_key`, `source_blog`, and an `addresses` list. Each address

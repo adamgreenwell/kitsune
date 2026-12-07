@@ -49,11 +49,11 @@ use Throwable;
 final class ImportDraftsCommand extends Command
 {
     protected $signature = 'kitsune:import-drafts
-        {action : preview, digest, stage-media, apply, status, purge-staged-media, abandon, plan-redirects, redirect-digest or apply-redirects}
+        {action : preview, digest, stage-media, apply, status, purge-staged-media, abandon, wordpress-addresses, plan-redirects, redirect-digest or apply-redirects}
         {path : Local draft input, WordPress export, reviewed ACF report or exact approval report}
         {--org= : Destination Org slug}
         {--site= : Destination Site handle}
-        {--source= : Stable source identity for preview}
+        {--source= : Stable source identity for preview or WordPress address inventory}
         {--format= : csv, json, wxr, wordpress-database, wordpress-direct or wordpress-wxr for preview}
         {--wordpress-blog= : Confirmed blog address for WordPress preview}
         {--wordpress-connection= : A separate Laravel source connection for the offline WordPress database}
@@ -110,8 +110,8 @@ final class ImportDraftsCommand extends Command
 
         try {
             $action = $this->argument('action');
-            if (! in_array($action, ['preview', 'digest', 'stage-media', 'apply', 'status', 'purge-staged-media', 'abandon', 'plan-redirects', 'redirect-digest', 'apply-redirects'], true)) {
-                throw new InvalidArgumentException('Choose preview, digest, stage-media, apply, status, purge-staged-media, abandon, plan-redirects, redirect-digest or apply-redirects.');
+            if (! in_array($action, ['preview', 'digest', 'stage-media', 'apply', 'status', 'purge-staged-media', 'abandon', 'wordpress-addresses', 'plan-redirects', 'redirect-digest', 'apply-redirects'], true)) {
+                throw new InvalidArgumentException('Choose preview, digest, stage-media, apply, status, purge-staged-media, abandon, wordpress-addresses, plan-redirects, redirect-digest or apply-redirects.');
             }
 
             $org = Org::query()->useWritePdo()->where('slug', $this->requiredOption('org'))->first();
@@ -152,6 +152,16 @@ final class ImportDraftsCommand extends Command
                 $this->output->write($plan->report(), false, OutputInterface::OUTPUT_RAW);
 
                 return $plan->complete ? self::SUCCESS : self::FAILURE;
+            }
+
+            if ($action === 'wordpress-addresses') {
+                $inventory = app(WordPressWxrExport::class)->addressInventory(
+                    (string) $this->argument('path'), $this->requiredOption('wordpress-blog'), $this->requiredOption('source'),
+                    array_map(strval(...), array_keys($this->destinationTypes($site))),
+                );
+                $this->output->writeln(json_encode($inventory, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), OutputInterface::OUTPUT_RAW);
+
+                return self::SUCCESS;
             }
 
             $bytes = $this->readInput();
