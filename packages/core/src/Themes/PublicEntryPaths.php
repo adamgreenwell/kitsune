@@ -52,11 +52,27 @@ final class PublicEntryPaths
     {
         $owner = $this->addresses->resolvePaths($request->getHost(), [$path])[0];
 
-        return $owner?->id === $site->id && $this->usesRoute(
+        return $owner?->id === $site->id && $this->routesThrough($request, $path, $fallback);
+    }
+
+    public function routesThrough(Request $request, string $path, string $name): bool
+    {
+        return $this->usesRoute(
             Request::create($request->getSchemeAndHttpHost().$path),
             $this->router->getRoutes()->get('GET'),
-            $fallback,
+            $name,
         );
+    }
+
+    /** Null means no matching route is bound to this host; false means a different route serves it. */
+    public function boundHostRouteUses(Request $request, string $path, string $name): ?bool
+    {
+        $matched = $this->matchingRoute(
+            Request::create($request->getSchemeAndHttpHost().$path),
+            $this->router->getRoutes()->get('GET'),
+        );
+
+        return $matched?->getDomain() === null ? null : $matched->getName() === $name;
     }
 
     /**
@@ -97,6 +113,12 @@ final class PublicEntryPaths
     /** @param array<array-key, Route> $routes */
     private function usesRoute(Request $request, array $routes, string $name): bool
     {
+        return $this->matchingRoute($request, $routes)?->getName() === $name;
+    }
+
+    /** @param array<array-key, Route> $routes */
+    private function matchingRoute(Request $request, array $routes): ?Route
+    {
         $firstFallback = null;
         foreach ($routes as $route) {
             if (! $route->matches($request)) {
@@ -104,12 +126,12 @@ final class PublicEntryPaths
             }
 
             if (! $route->isFallback) {
-                return $route->getName() === $name;
+                return $route;
             }
 
             $firstFallback ??= $route;
         }
 
-        return $firstFallback?->getName() === $name;
+        return $firstFallback;
     }
 }

@@ -82,8 +82,8 @@ php artisan kitsune:site address https://rehearsal.example/edition --org=ORG --s
 Verify the new entry URLs and their saved redirects, and confirm that drafts remain private.
 Generate a fresh [former-address report](import-drafts-rehearsal.md#plan-former-addresses)
 when the address or route ownership changes. Keep any former address claimed by another Site
-on hold for hosting review. Use the verified recovery set below when the stored data itself
-needs to return to an earlier state.
+or a host application route on hold for hosting review. Use the verified recovery set below
+when the stored data itself needs to return to an earlier state.
 
 ## Recover the target or review an authorized cutover
 
