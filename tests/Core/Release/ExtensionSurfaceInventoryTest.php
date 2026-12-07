@@ -21,6 +21,7 @@ it('surveys declared symbols, command signatures, configuration and host imports
     $scopedUnique = array_column($rules['members'], null, 'name')['scopedUnique'];
     expect($fieldContract['classification'])->toBe('internal')
         ->and($fieldContract['members'][0]['classification'])->toBe('internal')
+        ->and($report['symbols']['Kitsune\\Core\\Http\\Controllers\\CredentialMutationRequest']['classification'])->toBe('internal')
         ->and($rules['classification'])->toBe('unclassified')
         ->and($scopedUnique['visibility'])->toBe('public')
         ->and($scopedUnique['parameters'])->toContain('model', 'column')
@@ -38,6 +39,13 @@ it('surveys declared symbols, command signatures, configuration and host imports
         ->and($withdrawal['__construct']['parameters'])->toContain('operation', 'entryId')
         ->and($withdrawal)->not->toHaveKey('operation');
 
+    $exportPage = $report['symbols']['Kitsune\\Commerce\\Exports\\ExportPage'];
+    $exportMembers = array_column($exportPage['members'], null, 'name');
+    $personMethods = array_column($report['symbols']['Kitsune\\Person\\PersonServiceProvider']['members'], null, 'name');
+    expect($exportPage['classification'])->toBe('internal')
+        ->and($exportMembers['MAX_BYTES']['classification'])->toBe('internal')
+        ->and($personMethods['registerModule']['classification'])->toBe('unclassified');
+
     $imports = array_values(array_filter($report['core_imports'], fn (array $row): bool => $row['path'] === 'skeleton/app/Models/Reader.php'));
     expect(array_column($imports, 'symbol'))->toContain(
         'Kitsune\Core\Readers\Contracts\ReaderAccount',
@@ -53,4 +61,81 @@ it('surveys declared symbols, command signatures, configuration and host imports
         'path' => 'skeleton/database/seeders/DatabaseSeeder.php',
         'classification' => 'internal',
     ]);
+});
+
+it('distinguishes an inline internal tag from a prose mention', function (): void {
+    $sourceRoot = dirname(__DIR__, 3);
+    $root = sys_get_temp_dir().'/kitsune-extension-surface-'.bin2hex(random_bytes(8));
+    $package = $root.'/packages/sample/src';
+    mkdir($package, 0777, true);
+    mkdir($root.'/bin');
+    mkdir($root.'/vendor');
+
+    try {
+        copy($sourceRoot.'/bin/inventory-extension-surface.php', $root.'/bin/inventory-extension-surface.php');
+        file_put_contents($root.'/vendor/autoload.php', '<?php require '.var_export($sourceRoot.'/vendor/autoload.php', true).';');
+        file_put_contents($package.'/Surface.php', <<<'PHP'
+<?php
+
+/*
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
+namespace Example;
+
+/** A host-private helper. @internal */
+class InlineTag
+{
+    public function run(): void {}
+}
+
+/**
+ * A host-private boundary. @internal
+ */
+class MultilineTag
+{
+    public function run(): void {}
+}
+
+/** This prose mentions @internal before saying more. */
+class ProseMention
+{
+    public function run(): void {}
+
+    /** Not @internal */
+    public function short(): void {}
+}
+
+/** Not @internal */
+class ShortMention
+{
+    public function run(): void {}
+}
+PHP);
+
+        $process = new Process([PHP_BINARY, $root.'/bin/inventory-extension-surface.php']);
+        $process->mustRun();
+        $report = json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+
+        expect($report['symbols']['Example\\InlineTag']['classification'])->toBe('internal')
+            ->and($report['symbols']['Example\\InlineTag']['members'][0]['classification'])->toBe('internal')
+            ->and($report['symbols']['Example\\MultilineTag']['classification'])->toBe('internal')
+            ->and($report['symbols']['Example\\MultilineTag']['members'][0]['classification'])->toBe('internal')
+            ->and($report['symbols']['Example\\ProseMention']['classification'])->toBe('unclassified')
+            ->and($report['symbols']['Example\\ProseMention']['members'][0]['classification'])->toBe('unclassified')
+            ->and($report['symbols']['Example\\ProseMention']['members'][1]['classification'])->toBe('unclassified')
+            ->and($report['symbols']['Example\\ShortMention']['classification'])->toBe('unclassified');
+    } finally {
+        unlink($package.'/Surface.php');
+        unlink($root.'/vendor/autoload.php');
+        unlink($root.'/bin/inventory-extension-surface.php');
+        rmdir($package);
+        rmdir($root.'/packages/sample');
+        rmdir($root.'/packages');
+        rmdir($root.'/vendor');
+        rmdir($root.'/bin');
+        rmdir($root);
+    }
 });

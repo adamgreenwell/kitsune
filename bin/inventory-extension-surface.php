@@ -162,7 +162,7 @@ function extensionSource(string $path): string
 
 function extensionInternal(Node $node): bool
 {
-    return preg_match('/(?:^\/\*\*|^\h*\*)\h*@internal(?=\s|\*\/|$)/m', $node->getDocComment()?->getText() ?? '') === 1;
+    return preg_match('~(?:^/\*\*|^\h*\*)\h*@internal(?=\s|\*/|$)|^(?:/\*\*|\h*\*)[^\r\n]*[.!?]\h+@internal\h*(?:\*/)?$~m', $node->getDocComment()?->getText() ?? '') === 1;
 }
 
 /** @return array{kind:string, name:string, line:int, visibility:string, classification:string} */
