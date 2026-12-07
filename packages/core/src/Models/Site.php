@@ -273,7 +273,8 @@ class Site extends Model implements RefusesCascadingDeletes, RequiresModelSave
     }
 
     /**
-     * @internal Candidate for the v1.2 extension contract.
+     * Candidate for the v1.2 extension contract. Its supported surface is not
+     * selected until the stable release publishes the extension inventory.
      *
      * Saves prepared Sites in input order and returns the saved models in that order.
      * The input models are left untouched, including when a later save rolls back.

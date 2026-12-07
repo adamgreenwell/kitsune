@@ -21,6 +21,12 @@ For draft authoring, pass the current authenticated staff actor to `SiteDraftFie
 
 `Site::saveAllInHostOrder()` is a model-level lock and transaction primitive, not an address-management permission or audit gate. A host-facing workflow must authenticate an Org owner, or enforce an explicit address-management policy for the current Org and every Site. It must confirm any move or withdrawal of a live address and record each effective change inside the batch's transaction, aborting if the audit cannot be written. The batch refuses a caller-owned outer transaction; a host that cannot provide these controls must not expose it as a route. The single-Site `kitsune:site` operator command has its own confirmation and audit path.
 
+The proposed inventory names both the batch behavior and the callable
+`Site::saveAllInHostOrder(array $sites): array`. Its retained probe calls the
+`sites` named argument and checks the returned order. This selects no other
+`Site` methods. The proposal does not publish a compatibility promise before
+the v1.2 freeze.
+
 ### Candidate Blade contract
 
 A theme uses a handle of up to 48 characters. Its manifest declares

@@ -97,7 +97,7 @@ digest is deliberately updated during review. The `stable` status describes
 the proposed v1.2 contract. The promise starts with the stable release that
 publishes the selected inventory and probes.
 
-The proposal lists 62 exports across seven probes. It covers scoped model
+The proposal lists 63 exports across seven probes. It covers scoped model
 validation, module boot and lifecycle, Blueprint registration and additive
 upgrades, scoped draft authoring, batched Site address changes, and both Blade
 theme contracts. For PHP consumers, use the classes and members listed in the

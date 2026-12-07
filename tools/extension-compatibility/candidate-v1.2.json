@@ -37,6 +37,13 @@
       "probe_sha256": "d7d7308c57ed7f7a1fe6bb485951704b6a3eb641cf73222960b3fdfa8a205cda"
     },
     {
+      "name": "Kitsune\\Core\\Models\\Site::saveAllInHostOrder",
+      "kind": "method",
+      "status": "stable",
+      "probe": "site-address-batch",
+      "probe_sha256": "d7d7308c57ed7f7a1fe6bb485951704b6a3eb641cf73222960b3fdfa8a205cda"
+    },
+    {
       "name": "module.lifecycle",
       "kind": "behavior",
       "status": "stable",
