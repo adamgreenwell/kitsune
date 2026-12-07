@@ -35,16 +35,21 @@ final class ReaderErasureReceipts
         return is_string($anchor) && preg_match('/\A[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z/', $anchor) === 1;
     }
 
-    public static function anchor((Model&ReaderAccount)|null $account): ?string
+    /** @return array{column: string, value: string}|null */
+    public static function accountAnchor((Model&ReaderAccount)|null $account): ?array
     {
         if (! $account instanceof AnchorsReaderErasure) {
             return null;
         }
 
         $column = self::column($account::class);
-        $anchor = $column === null ? null : $account->getRawOriginal($column);
+        if ($column === null) {
+            return null;
+        }
 
-        return is_string($anchor) && self::validAnchor($anchor) ? $anchor : null;
+        $anchor = $account->getRawOriginal($column);
+
+        return is_string($anchor) && self::validAnchor($anchor) ? ['column' => $column, 'value' => $anchor] : null;
     }
 
     public function readerFor(string $anchor, int $org, ReaderAccounts $accounts, ?Connection $expectedStore = null): int|string|null
@@ -152,17 +157,6 @@ final class ReaderErasureReceipts
     public function completed(Connection $connection, int $org, string $anchor, string $kind = self::ACCOUNT, bool $lock = false): bool
     {
         return $connection->table('reader_erasure_receipts')->useWritePdo()->where('org_id', $org)->where('kind', $kind)->where('anchor', $anchor)->whereNotNull('erased_at')->where('host_pending', false)->when($lock, static fn ($query) => $query->lockForUpdate())->first(['anchor']) !== null;
-    }
-
-    /** @param class-string<Model> $model */
-    public function retainsAccountAnchor(Connection $connection, string $table, string $model, int $org, string $anchor): bool
-    {
-        if (! is_subclass_of($model, AnchorsReaderErasure::class) || ($column = self::column($model)) === null) {
-            return true;
-        }
-
-        return $connection->table($table)->useWritePdo()
-            ->where('org_id', $org)->where($column, $anchor)->exists();
     }
 
     private function assertCanRecord(Connection $connection, string $anchor): void

@@ -32,12 +32,14 @@ use Kitsune\Core\Imports\InlineMediaPlacement;
 use Kitsune\Core\Imports\StructuredDraftInput;
 use Kitsune\Core\Imports\WordPressInlineImages;
 use Kitsune\Core\Imports\WordPressSourceInput;
+use Kitsune\Core\Imports\WordPressWxrExport;
 use Kitsune\Core\Media\InlineMediaPresentation;
 use Kitsune\Core\Media\MediaDelivery;
 use Kitsune\Core\Media\MediaDisks;
 use Kitsune\Core\Models\AuditLog;
 use Kitsune\Core\Models\Entry;
 use Kitsune\Core\Models\EntryType;
+use Kitsune\Core\Models\EntryTypeAvailability;
 use Kitsune\Core\Models\Field;
 use Kitsune\Core\Models\FieldStorage;
 use Kitsune\Core\Models\ImportActionReceipt;
@@ -506,12 +508,18 @@ it('holds malformed CSV rows and preserves JSON IDs only when their source suppl
         true
     );
 
-    expect($plan->findings)->toBe([['position' => 2, 'code' => 'invalid-record']])
+    $badDocument = $input->preview('json', 'catalogue', '{"incomplete":', $types, true);
+    $badHeader = $input->preview('csv', 'catalogue', "source_type,source_id,entry_type,title,title\n", $types, true);
+    $badEncoding = $input->preview('json', 'catalogue', "\xFF", $types, true);
+
+    expect($plan->findings)->toBe([['position' => 2, 'code' => 'structured-invalid-csv-row']])
         ->and($plan->records[0]['source_id'])->toBe('good')
-        ->and($truncatedPlan->findings)->toBe([['position' => 1, 'code' => 'invalid-record']])
-        ->and($jsonPlan->findings)->toBe([['position' => 1, 'code' => 'invalid-record']])
-        ->and(fn () => $input->preview('json', 'catalogue', '{"incomplete":', $types, true))
-        ->toThrow(InvalidArgumentException::class, 'invalid JSON')
+        ->and($truncatedPlan->findings)->toBe([['position' => 1, 'code' => 'structured-invalid-csv-row']])
+        ->and($jsonPlan->findings)->toBe([['position' => 1, 'code' => 'structured-invalid-field-type', 'field' => 'source_id']])
+        ->and($badDocument->findings)->toBe([['position' => 0, 'code' => 'structured-invalid-json-document']])
+        ->and($badHeader->findings)->toBe([['position' => 0, 'code' => 'structured-invalid-csv-header']])
+        ->and($badEncoding->findings)->toBe([['position' => 0, 'code' => 'structured-invalid-utf8']])
+        ->and(ImportPlan::restore($badEncoding->report())->digest())->toBe($badEncoding->digest())
         ->and(fn () => $this->journal->apply($plan->report(), $plan->digest()))
         ->toThrow(DomainException::class, 'incomplete report')
         ->and(ImportSource::count())->toBe(0)
@@ -529,8 +537,9 @@ it('refuses repeated JSON members in structured documents and CSV field objects'
     $json = <<<'JSON'
         [{"source_type":"article","source_id":"42","entry_type":"catalogue","title":"Reviewed","\u0074itle":"Unintended","slug":"first"}]
         JSON;
-    expect(fn () => $input->preview('json', 'catalogue', $json, $types, true))
-        ->toThrow(InvalidArgumentException::class, 'repeats a member');
+    $heldJson = $input->preview('json', 'catalogue', $json, $types, true);
+    expect($heldJson->complete)->toBeFalse()
+        ->and($heldJson->findings)->toBe([['position' => 0, 'code' => 'structured-invalid-json-document']]);
 
     $csv = <<<'CSV'
         source_type,source_id,entry_type,title,slug,values_json
@@ -539,13 +548,66 @@ it('refuses repeated JSON members in structured documents and CSV field objects'
         CSV;
     $plan = $input->preview('csv', 'catalogue', $csv, $types, true);
     expect($plan->complete)->toBeFalse()
-        ->and($plan->findings)->toBe([['position' => 1, 'code' => 'invalid-record']])
+        ->and($plan->findings)->toBe([['position' => 1, 'code' => 'structured-invalid-object', 'field' => 'values_json']])
         ->and(array_column($plan->records, 'source_id'))->toBe(['second'])
         ->and($plan->records[0]['values'])->toBe(['summary' => 'Braces { } are text'])
         ->and(fn () => $this->journal->apply($plan->report(), $plan->digest()))
         ->toThrow(DomainException::class, 'incomplete report')
         ->and(Entry::count())->toBe(0)
         ->and(ImportSource::count())->toBe(0);
+});
+
+it('reports source and destination failures at their original structured row positions', function (): void {
+    $rows = <<<'JSON'
+        [
+            {"source_type":"article","source_id":"accepted","entry_type":"catalogue","title":"Retained","slug":"first"},
+            false,
+            {"source_type":"article","source_id":"duplicate","entry_type":"catalogue","title":"Conflict","slug":"first"},
+            {"source_type":"article","source_id":"bad","entry_type":"unmapped","title":[],"private_key":"private value","values":null,"links":[]}
+        ]
+        JSON;
+    $input = app(StructuredDraftInput::class);
+    $types = ['catalogue' => $this->type->id];
+    $plan = $input->preview('json', 'catalogue', $rows, $types, true);
+
+    expect($plan->complete)->toBeFalse()
+        ->and(array_column($plan->records, 'source_id'))->toBe(['accepted'])
+        ->and($plan->findings)->toBe([
+            ['position' => 2, 'code' => 'structured-invalid-json-row'],
+            ['position' => 3, 'code' => 'repeated-destination-slug'],
+            ['position' => 4, 'code' => 'structured-invalid-field-type', 'field' => 'title'],
+            ['position' => 4, 'code' => 'structured-missing-field', 'field' => 'slug'],
+            ['position' => 4, 'code' => 'structured-unsupported-field'],
+            ['position' => 4, 'code' => 'structured-unmapped-entry-type', 'field' => 'entry_type'],
+            ['position' => 4, 'code' => 'structured-invalid-object', 'field' => 'values'],
+            ['position' => 4, 'code' => 'structured-invalid-object', 'field' => 'links'],
+        ])
+        ->and($plan->report())->not->toContain('private_key', 'private value')
+        ->and(ImportSource::count())->toBe(0);
+
+    $csv = "\xEF\xBB\xBFsource_type,source_id,entry_type,title,slug,values_json,links_json\r\n"
+        ."article,first,catalogue,First,first,,\r\n\r\narticle,second,catalogue,Second,second,not-json,[]\r\n";
+    $csvPlan = $input->preview('csv', 'catalogue', $csv, $types, true);
+
+    expect($csvPlan->findings)->toBe([
+        ['position' => 2, 'code' => 'structured-invalid-csv-row'],
+        ['position' => 3, 'code' => 'structured-invalid-object', 'field' => 'values_json'],
+        ['position' => 3, 'code' => 'structured-invalid-object', 'field' => 'links_json'],
+    ])->and(json_decode($csvPlan->report(), true)['snapshot_sha256'])->toBe(hash('sha256', $csv));
+});
+
+it('keeps valid structured approval bytes identical to the shared journal', function (): void {
+    $draft = journalFixtureDraft($this->type, 'first');
+    foreach ([
+        'json' => '[{"source_type":"article","source_id":"42","entry_type":"catalogue","title":"First","slug":"first"}]',
+        'csv' => "source_type,source_id,entry_type,title,slug\narticle,42,catalogue,First,first\n",
+    ] as $format => $bytes) {
+        $sourceKey = 'catalogue-'.$format;
+        $parsed = app(StructuredDraftInput::class)->preview($format, $sourceKey, $bytes, ['catalogue' => $this->type->id], true);
+        $direct = $this->journal->preview($sourceKey, $format.':v1', hash('sha256', $bytes), [$draft], true);
+        expect($parsed->report())->toBe($direct->report())
+            ->and($parsed->digest())->toBe($direct->digest());
+    }
 });
 
 it('recovers a partly applied plan from its durable action receipts', function (): void {
@@ -662,6 +724,18 @@ it('uses the registered operator command for an exact preview, apply and status'
     $mediaPath = null;
 
     try {
+        $previewOptions = ['--source' => 'catalogue', '--format' => 'json', '--type' => ['stock=catalogue'], '--complete' => true];
+        file_put_contents($path, '{"incomplete":');
+        [$exit, $heldBytes] = $run('preview', $previewOptions);
+        $held = ImportPlan::restore($heldBytes);
+        expect($exit)->toBe(1)
+            ->and($held->siteId)->toBe($this->home->id)
+            ->and($held->findings)->toBe([['position' => 0, 'code' => 'structured-invalid-json-document']])
+            ->and($this->context->siteId())->toBe($this->sibling->id);
+        file_put_contents($path, $heldBytes);
+        expect($run('digest')[0])->toBe(1)
+            ->and($run('apply', ['--approval' => $held->digest()])[0])->toBe(1);
+
         file_put_contents($path, '[{"entry_type":"stock","source_type":"article","source_id":"code","title":"Draft","slug":"draft"}]');
         $preview = ['--source' => 'catalogue', '--format' => 'json', '--type' => ['stock=catalogue'], '--complete' => true];
         [$exit, $bytes] = $run('preview', $preview);
@@ -961,7 +1035,7 @@ it('approves a local WordPress projection through the command and refuses its so
     };
     $projection = [
         'format' => 1, 'blocked' => false, 'records' => [[
-            'source' => ['type' => 'post', 'id' => '17'],
+            'source' => ['type' => 'post', 'id' => '17'], 'parent_source_id' => '1',
             'title' => 'Fixture article', 'slug' => 'fixture-article', 'values' => (object) [], 'media_references' => [],
         ]], 'media' => [], 'findings' => [],
     ];
@@ -991,7 +1065,7 @@ it('approves a local WordPress projection through the command and refuses its so
                 ['position' => 1, 'code' => 'wordpress-finding-ambiguous-acf-value', 'source_id' => '17'],
                 ['position' => 1, 'code' => 'wordpress-finding-unsupported-acf-value', 'source_id' => '17'],
             ])
-            ->and($blocked->sourceNotices)->toHaveCount(4);
+            ->and($blocked->sourceNotices)->toHaveCount(5);
         file_put_contents($path, $bytes);
         expect($run('digest')[0])->toBe(1)->and(Entry::count())->toBe(0);
 
@@ -1003,7 +1077,8 @@ it('approves a local WordPress projection through the command and refuses its so
         $wxr = ImportPlan::restore($bytes);
         expect($exit)->toBe(0)
             ->and($wxr->coverage)->toBe(['content', 'media'])
-            ->and($wxr->sourceNotices)->toHaveCount(4);
+            ->and($wxr->sourceNotices)->toHaveCount(5)
+            ->toContain(['position' => 1, 'code' => 'wordpress-parent-link-not-imported', 'source_id' => '17']);
         file_put_contents($path, $bytes);
         expect($run('apply', ['--approval' => $wxr->digest()])[0])->toBe(0);
         $destinationId = Entry::query()->sole()->id;
@@ -1011,7 +1086,8 @@ it('approves a local WordPress projection through the command and refuses its so
         file_put_contents($path, json_encode($projection, JSON_THROW_ON_ERROR));
         [$exit, $bytes] = $run('preview', array_replace($options, ['--format' => 'wordpress-direct']));
         $direct = ImportPlan::restore($bytes);
-        expect($exit)->toBe(0)->and($direct->sourceNotices)->toHaveCount(1)
+        expect($exit)->toBe(0)->and($direct->sourceNotices)->toHaveCount(2)
+            ->toContain(['position' => 1, 'code' => 'wordpress-parent-link-not-imported', 'source_id' => '17'])
             ->and($direct->digest())->not->toBe($wxr->digest());
         file_put_contents($path, $bytes);
         expect($run('apply', ['--approval' => $direct->digest()])[0])->toBe(0)
@@ -1089,6 +1165,54 @@ it('streams a local WXR export through the operator command for the confirmed bl
             ->and($plan->records[0]['source_id'])->toBe('17')
             ->and($plan->sourceAddress)->toBe($blog)
             ->and($bytes)->not->toContain('Original body')
+            ->and(Entry::count())->toBe(0);
+
+        file_put_contents($xml, str_replace('<wp:post_parent>0', '<wp:post_parent>1', $fixture));
+        [$exit, $bytes] = $run($blog);
+        $child = ImportPlan::restore($bytes);
+        expect($exit)->toBe(0)
+            ->and($child->sourceNotices)->toContain(['position' => 1, 'code' => 'wordpress-parent-link-not-imported', 'source_id' => '17'])
+            ->and($child->digest())->not->toBe($plan->digest())
+            ->and(Entry::count())->toBe(0);
+
+        $taggedItem = <<<'XML'
+            <item><title>Taxonomy article</title><wp:post_id>18</wp:post_id><wp:post_type>post</wp:post_type>
+              <wp:status>publish</wp:status><wp:post_parent>0</wp:post_parent><wp:post_name>taxonomy-article</wp:post_name>
+              <link>https://fixture.example.test/blog/2025/01/taxonomy-article/</link>
+              <wp:post_date_gmt>2025-01-01 12:00:00</wp:post_date_gmt><content:encoded>Second body</content:encoded>
+              <category domain="category" nicename="operations">Operations desk</category>
+              <category domain="post_tag" nicename="route-review">Route review</category>
+            </item>
+            XML;
+        $withTaxonomy = str_replace('</channel>', $taggedItem.'</channel>', $fixture);
+        file_put_contents($xml, $withTaxonomy);
+        $taggedRow = (new WordPressWxrExport)->read($xml, $blog, null, ['post'])['rows'][1];
+        expect($taggedRow['permalink'])->toBe('https://fixture.example.test/blog/2025/01/taxonomy-article/')
+            ->and($taggedRow['has_taxonomy_links'])->toBeTrue();
+        [$exit, $bytes] = $run($blog);
+        $taxonomy = ImportPlan::restore($bytes);
+        expect($exit)->toBe(0)
+            ->and($taxonomy->sourceNotices)->toHaveCount(5)
+            ->toContain(['position' => 2, 'code' => 'wordpress-taxonomy-links-not-imported', 'source_id' => '18'])
+            ->and($taxonomy->records[0])->toBe($plan->records[0])
+            ->and($bytes)->not->toContain('Route review', 'route-review', 'Operations desk', 'post_tag');
+
+        file_put_contents($xml, str_replace('route-review', 'writing', $withTaxonomy));
+        [$exit, $bytes] = $run($blog);
+        $changed = ImportPlan::restore($bytes);
+        file_put_contents($xml, $bytes);
+        $output = new BufferedOutput;
+        $applied = $kernel->call('kitsune:import-drafts', [
+            'action' => 'apply', 'path' => $xml, '--org' => 'home', '--site' => 'home',
+            '--approval' => $taxonomy->digest(),
+        ], $output);
+        expect($exit)->toBe(0)
+            ->and($changed->records)->toBe($taxonomy->records)
+            ->and($changed->sourceNotices)->toBe($taxonomy->sourceNotices)
+            ->and($changed->digest())->not->toBe($taxonomy->digest())
+            ->and($bytes)->not->toContain('writing')
+            ->and($applied)->toBe(1)
+            ->and($output->fetch())->toContain('The import report differs from the approved report.')
             ->and(Entry::count())->toBe(0);
 
         file_put_contents($xml, str_replace('Original body', 'Changed body', $fixture));
@@ -1238,7 +1362,7 @@ it('validates custom fields through the same contract as the Site API in both fo
     ]), $types, true);
     expect($incorrect->findings)->toBe([['position' => 1, 'code' => 'invalid-field-values', 'field' => 'permalink']])
         ->and($missing->findings)->toBe([['position' => 1, 'code' => 'invalid-field-values', 'field' => 'summary']])
-        ->and($invalid->findings)->toBe([['position' => 1, 'code' => 'invalid-record']])
+        ->and($invalid->findings)->toBe([['position' => 1, 'code' => 'structured-invalid-object', 'field' => 'values']])
         ->and($multiple->findings)->toBe([
             ['position' => 1, 'code' => 'invalid-field-values'],
             ['position' => 1, 'code' => 'invalid-field-values', 'field' => 'summary'],
@@ -1536,6 +1660,62 @@ it('keeps committed receipts and holds pending actions after a schema edit', fun
 })->with([
     'before the next draft' => [['first'], ['created', 'pending', 'pending']],
     'before linking drafts' => [['first', 'second'], ['created', 'created', 'pending']],
+]);
+
+it('keeps committed receipts and holds pending actions when Site availability changes', function (
+    int $afterPosition, bool $disableTarget, array $slugs, array $outcomes, string $refusal,
+): void {
+    $targetType = EntryType::create([
+        'org_id' => $this->home->org_id, 'handle' => 'report', 'name' => 'Report', 'plural_name' => 'Reports',
+    ]);
+    $relation = FieldStorage::create([
+        'handle' => 'related_drafts', 'type' => 'relation', 'cardinality' => 1, 'pii_class' => 'none',
+    ]);
+    Field::create(['entry_type_id' => $this->type->id, 'field_storage_id' => $relation->id, 'label' => 'Related drafts']);
+    $first = journalFixtureDraft($this->type, 'first', sourceId: '1') + [
+        'links' => (object) ['related_drafts' => [(object) ['source_type' => 'article', 'source_id' => '2']]],
+    ];
+    $second = journalFixtureDraft($disableTarget ? $targetType : $this->type, 'second', sourceId: '2');
+    $plan = $this->journal->preview('catalogue', 'json:v1', hash('sha256', 'snapshot'), [$first, $second], true);
+    expect($plan->complete)->toBeTrue();
+
+    $disabledType = $disableTarget ? $targetType : $this->type;
+    $siteId = $this->home->id;
+    ImportActionReceipt::created(static function (ImportActionReceipt $receipt) use ($afterPosition, $disabledType, $siteId): void {
+        if ($receipt->position === $afterPosition) {
+            EntryTypeAvailability::create([
+                'entry_type_id' => $disabledType->id, 'scope_type' => 'site', 'scope_id' => $siteId, 'is_enabled' => false,
+            ]);
+        }
+    });
+
+    expect(fn () => $this->journal->apply($plan->report(), $plan->digest()))
+        ->toThrow(DomainException::class, $refusal)
+        ->and(EntryTypeAvailability::isEnabledFor($disabledType, $this->sibling))->toBeTrue()
+        ->and(Entry::orderBy('id')->pluck('slug')->all())->toBe($slugs)
+        ->and(Entry::where('slug', 'first')->firstOrFail()->relationState())->toBe([])
+        ->and(ImportMapping::count())->toBe($afterPosition)
+        ->and(ImportActionReceipt::count())->toBe($afterPosition);
+
+    $status = $this->journal->executionReport($plan->report(), $plan->digest());
+    expect($status['state'])->toBe('active')
+        ->and(array_column($status['records'], 'outcome'))->toBe($outcomes);
+
+    $committed = ImportActionReceipt::orderBy('position')->pluck('id')->all();
+    EntryTypeAvailability::query()->where('entry_type_id', $disabledType->id)
+        ->where('scope_type', 'site')->where('scope_id', $siteId)->firstOrFail()->update(['is_enabled' => true]);
+
+    [$firstId, $secondId] = $this->journal->apply($plan->report(), $plan->digest());
+    $status = $this->journal->executionReport($plan->report(), $plan->digest());
+    expect($status['state'])->toBe('completed')
+        ->and(array_column($status['records'], 'outcome'))->toBe(['created', 'created', 'linked'])
+        ->and(Entry::findOrFail($firstId)->relationState())->toBe([$relation->id => [$secondId]])
+        ->and(ImportActionReceipt::orderBy('position')->limit($afterPosition)->pluck('id')->all())->toBe($committed)
+        ->and($this->journal->apply($plan->report(), $plan->digest()))->toBe([$firstId, $secondId]);
+})->with([
+    'before the next draft' => [1, false, ['first'], ['created', 'pending', 'pending'], 'A destination entry type is no longer available.'],
+    'before linking from a disabled type' => [2, false, ['first', 'second'], ['created', 'created', 'pending'], 'A destination entry type is no longer available.'],
+    'before linking to a disabled type' => [2, true, ['first', 'second'], ['created', 'created', 'pending'], 'An approved relation target entry type is no longer available.'],
 ]);
 
 it('plans former addresses from committed import identities and holds unroutable paths', function (): void {
@@ -2021,12 +2201,16 @@ it('plans the selected WordPress rich text field and writes only reviewed draft 
             ->and(ImportPlan::restore($classicReport)->records[0]['values']['source_body'])
             ->toBe('<p>First &amp; second.</p><p>Next paragraph.<br>New line.</p>');
         $classicMarkup = "<p>Opening.</p>\n\n<!-- Editorial marker --><p>Closing.</p>";
-        [$classicMarkupStatus, $classicMarkupBytes] = $preview($classicMarkup);
-        expect($classicMarkupStatus)->toBe(0)
+        [$classicMarkupStatus, $classicMarkupBytes] = $preview(
+            $classicMarkup,
+            postMeta: '<category domain="category" nicename="review-fixture">Review fixture term</category>',
+        );
+        expect($classicMarkupStatus)->toBe(0)->and(Entry::count())->toBe(0)
             ->and(ImportPlan::restore($classicMarkupBytes)->sourceNotices)->toContain(
                 ['position' => 1, 'code' => 'wordpress-body-markup-normalized', 'source_id' => '17', 'field' => 'source_body'],
                 ['position' => 1, 'code' => 'wordpress-body-classic-layout-needs-review', 'source_id' => '17', 'field' => 'source_body'],
-            );
+                ['position' => 1, 'code' => 'wordpress-taxonomy-links-not-imported', 'source_id' => '17'],
+            )->and($classicMarkupBytes)->not->toContain('Review fixture term', 'review-fixture');
 
         foreach ([
             "<p>First\nSecond</p>", "<strong>First</strong>\nSecond",
@@ -2364,6 +2548,19 @@ it('plans the selected WordPress rich text field and writes only reviewed draft 
                 'position' => 1, 'code' => 'wordpress-inline-pairing-needs-review',
                 'source_id' => '17', 'field' => 'source_body',
             ]);
+        [$combinedStatus, $combinedReport] = $preview(
+            $inlineBody,
+            override: $inlineOptions,
+            postMeta: '<category domain="category" nicename="review-fixture">Review fixture term</category>',
+            attachment: $attachment,
+        );
+        $combined = ImportPlan::restore($combinedReport);
+        expect($combinedStatus)->toBe(0)
+            ->and($combined->sourceNotices)->toContain(
+                ['position' => 1, 'code' => 'wordpress-inline-pairing-needs-review', 'source_id' => '17', 'field' => 'source_body'],
+                ['position' => 1, 'code' => 'wordpress-taxonomy-links-not-imported', 'source_id' => '17'],
+            )
+            ->and($combined->digest())->not->toBe(ImportPlan::restore($manualReport)->digest());
         file_put_contents($inventory, json_encode([$reviewed], JSON_THROW_ON_ERROR));
         [$inlineStatus, $inlineReport] = $preview($inlineBody, override: $inlineOptions, attachment: $attachment);
         $inlinePlan = ImportPlan::restore($inlineReport);

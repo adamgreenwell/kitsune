@@ -20,6 +20,7 @@ use Kitsune\Core\Privacy\ErasureJournalCipher;
 use Kitsune\Core\Readers\ReaderErasure;
 use Kitsune\Core\Readers\ReaderErasureReceipts;
 use Kitsune\Core\Readers\ReaderTokens;
+use Kitsune\Core\Tenancy\Attributes\OrgScoped;
 use Kitsune\Core\Tenancy\Context;
 use Kitsune\Core\Tests\Fixtures\ElsewhereReader;
 use Kitsune\Core\Tests\Fixtures\EntitlementFixture as Fx;
@@ -67,6 +68,39 @@ it('commits the entitlements\' erasure, the links\' and the account\'s together'
     expect(app(ReaderErasure::class)->erase((string) $this->reader->getKey()))->toBe(['grants' => 2, 'links' => 1, 'account' => true])
         ->and(readerZeroSeen($this->custodyFile))->toBe(['readers' => 0, 'entitlements' => 0, 'links' => 0])
         ->and(DB::connection()->transactionLevel())->toBe(0);
+});
+
+it('finishes a recorded same-store erasure without rereading the anchor declaration after deletion begins', function (): void {
+    $reader = new #[OrgScoped] class extends Reader
+    {
+        protected $table = 'readers';
+
+        public static int $declarationReads = 0;
+
+        public static function readerColumnPrivacy(): array
+        {
+            self::$declarationReads++;
+
+            return parent::readerColumnPrivacy();
+        }
+    };
+    $readerClass = $reader::class;
+    $readerClass::$declarationReads = 0;
+    config(['auth.providers.readers.model' => $readerClass]);
+
+    $readsAtDeletion = null;
+    $readerClass::deleting(static function () use ($readerClass, &$readsAtDeletion): void {
+        $readsAtDeletion = $readerClass::$declarationReads;
+    });
+    $anchor = $this->reader->getRawOriginal('erasure_anchor');
+
+    expect(app(ReaderErasure::class)->erase((string) $this->reader->getKey(), requireReceipt: true))
+        ->toBe(['grants' => 2, 'links' => 1, 'account' => true])
+        ->and($readsAtDeletion)->toBeGreaterThan(0)
+        ->and($readerClass::$declarationReads)->toBe($readsAtDeletion)
+        ->and(readerZeroSeen($this->custodyFile))->toBe(['readers' => 0, 'entitlements' => 0, 'links' => 0])
+        ->and(DB::table('reader_erasure_receipts')->where('org_id', $this->org->id)
+            ->where('kind', ReaderErasureReceipts::ACCOUNT)->whereNotNull('erased_at')->value('anchor'))->toBe($anchor);
 });
 
 it('allows an ordinary account erase with no anchor and refuses a requested replay receipt', function (): void {

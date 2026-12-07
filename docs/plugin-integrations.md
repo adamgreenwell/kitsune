@@ -58,6 +58,108 @@ the built-in content list cannot use the note Resource without its grant. Remove
 plugin from the host’s panel provider, rebuild the route cache, and verify that
 the Resource routes disappear while the selected Blade theme still renders.
 
+### Private attachments in standalone Resources
+
+An attachment replacement affects both the database and file storage. The host
+supplies the write, delivery, and recovery paths for its Resource. The stock
+Spatie upload component deletes removed attachments from deletable fields when it
+saves the relationship. If the database rolls back after that removal, the
+previous row can point to a missing file. Preserve the previous attachment
+through commit.
+
+Keep the shared intake disk private and the Core upload gate in place. In the
+Kitsune panel, the gate requires access to a Site with an available media type
+the uploader can view, create, and publish. The standalone Resource separately
+authorizes its own edits and file delivery.
+[Media staging decision](decision-log.md#adr-042--the-media-admin-shared-by-default-uploaded-through-one-path-and-withdrawn-from-the-web-when-deleted)
+
+Kitsune leaves the temporary preview MIME list empty. In Filament Forms
+v5.12.5, the stock Rich Editor dialog requests a temporary URL after staging
+and before saving the file. Local image paste and drop request the same URL
+before inserting the image. Livewire v4.4.11 raises
+`FileNotPreviewableException` with this configuration. The dialog errors and
+paste and drop skip the image.
+
+A disposable host with Filament and its Spatie add-on v5.12.5, Livewire
+v4.4.11, and Spatie Media Library 11.23.15 exercised the normal picker, local
+file drop, and clipboard paste. Its uploader held Core's normal permissions
+on a media type available at the selected Site. The host subclassed the Rich
+Editor and kept the preview list empty. Its
+`getUploadedFileAttachmentTemporaryUrl()` override returned a fixed placeholder
+after resolving the staged upload and retained the `attachment` parameter and
+the `Exposed` and `Renderless` attributes. Each image saved under its own
+attachment UUID on a private disk. The saved content contained the UUIDs and
+omitted staged URLs, placeholders, and signed delivery URLs. The stock picker
+in a separate record staged the upload, failed at URL generation, and left the
+record unchanged.
+
+The owner reopened all three images, and a same-Site viewer retrieved the
+picker image. Both received the exact saved bytes with `private` and
+`no-store` cache directives. The viewer received HTTP 403 on edit. The host's
+picker image route returned HTTP 404 to staff on a sibling Site or in another
+Org and HTTP 401 to a guest. Exercise every enabled entry point against the
+host's own policy and storage backend. A host that only edits content with
+existing images can [disable new attachments](#editing-content-with-stored-private-images).
+
+A separate local browser rehearsal used a replacement action for the picker.
+It saved and reopened the file, then removed it and verified the retired URL
+returned HTTP 404.
+[Host rehearsals](https://github.com/adamgreenwell/kitsune/pull/578)
+
+Give each new upload a unique private storage prefix independent of a database
+row ID. Commit an attempt record with the disk and prefix before copying the file
+out of staging. With Spatie, use a host path generator to derive the prefix from
+the attempt identifier. Commit the new active attachment and a retirement receipt
+for the previous attachment in the same database transaction. Schedule conversions
+for the new attachment after that transaction commits. Keep the old attachment's
+disk and prefix in the receipt so it can be processed after a restart.
+
+Resolve the active attachment through the scoped parent record and apply the
+Resource policy on every request, including when the URL is signed. The stock
+Spatie provider tries a temporary URL for private media and falls back to the disk
+URL. Set attachment visibility to private, configure generated links to use the
+authorized route, and keep originals and derived files on private disks. The
+[stored-image rehearsal](#editing-content-with-stored-private-images) shows one
+way to route delivery through the host's policy.
+
+After commit, process the scoped retirement receipt and verify on the primary
+database that the old attachment is inactive before removing its files. Prevent
+reactivation once retirement starts. Confirm removal from the owned prefixes on
+the original and any separate derived-file disk before consuming the receipt.
+Spatie's default file remover can report a storage error without throwing it to
+the caller. Deleting a Spatie media row inside an open transaction removes its
+files immediately, before the database commits.
+
+Coordinate retirement with every path that writes derived files, including
+queued, deferred, and inline conversions, responsive images, and regeneration.
+The host must supply this coordination for its Spatie jobs. Have conversion and
+retirement workers acquire mutually exclusive claims on the same attachment record
+in the primary database. Check eligibility and acquire the claim in one atomic
+operation. Hold a conversion claim from before reading the original through the
+final file write and conversion metadata update. Leave retirement pending while a
+conversion worker holds the claim. Once retirement starts, workers skip that
+attachment. Recover an abandoned claim only after establishing that the original
+worker and any storage write it started have stopped. A timeout or a disconnected
+database session leaves the storage write's status unknown.
+
+For a confirmed rollback, the host's `afterRollBack()` callback can run the
+same reconciliation as the recovery worker. Use the upload attempt's shared
+database claim. Before deleting the owned prefix, verify on the primary database
+that no committed attachment uses it. Confirm removal of the attempt's files
+before closing its record, and keep the attempt pending if cleanup fails.
+
+If the transaction outcome is unknown, retain the bytes under the attempt's
+private prefix until the worker can establish the committed state. Apply the
+same stopped-writer check to any abandoned upload claim before recovery.
+
+Exercise a cancelled replacement, an interrupted retirement, and a writer crash
+after the private file is written. Pause a conversion after it copies its input,
+then attempt retirement and confirm it waits. Verify that the completed
+retirement leaves no files when the conversion starts first or when retirement
+starts first. Repeat recovery in a fresh process and verify that the active
+attachment and its conversions are intact. Run these checks on the storage
+backend and queue configuration the host will use.
+
 ## Validate and review
 
 - Use the [plugin SDK candidate](../packages/plugin-sdk/README.md) to test Site and
@@ -120,22 +222,46 @@ uploads, the plugin's other Filament surfaces, and additional disks outside the
 verified configuration. The candidate remains outside Kitsune's supported allowlist.
 [Filament Media Library](https://filamentphp.com/plugins/filament-spatie-media-library) · [Reviewed Spatie migration](https://github.com/spatie/laravel-medialibrary/blob/1a38ea7eeb6dc089eec575eaaf04e43f37284839/database/migrations/create_media_table.php.stub)
 
+A separate v5.12.5 add-on rehearsal with Media Library 11.23.15 checked the
+`SpatieMediaLibraryFileUpload` field and scoped Resource binding in PHP and
+SQLite. The field retained existing private attachments when disabled and
+counted kept media toward the upload limit.
+[v5.12.5 review record](https://github.com/adamgreenwell/kitsune/issues/240)
+
+A browser rehearsal with the same package versions used Core's media admission,
+a private local disk, and a temporary URL builder that sent the stock field's
+preview through the host's Site-scoped delivery route. The owner staged a PNG,
+saved it in the note's private collection, and reopened the field. The preview
+returned the original bytes with private, no-store cache directives. A same-Site
+viewer could read the image and received HTTP 403 on edit. Staff on a sibling
+Site or in another Org could open their own lists and received HTTP 404 for the
+edit page and preview. The guest preview returned HTTP 401.
+
+#### Editing content with stored private images
+
+A separate browser rehearsal on Filament v5.12.4 and Media Library 11.23.15 used
+a dedicated collection on a private disk. The stock picker received HTTP 403
+from Core's staging gate until the uploader had permission on an available
+media type. After admission, it staged the image and failed at preview URL
+generation. For stored images, the disk's temporary URL builder pointed
+to a Site-scoped host route. The route checked the parent record, its view policy,
+and the attachment collection before serving bytes with `Cache-Control: private,
+no-store`. The host disabled new attachments in the editor and hid its `attachFiles`
+action with an empty schema.
+
+The owner saved edits to the surrounding text and reopened the same image. A
+same-Site viewer could open the image and was refused editing. A signed-out request
+redirected to sign-in. Staff on a sibling Site or in another Org received HTTP 404
+for the signed image URL. The attachment UUID and file bytes were preserved.
+[Stored-image rehearsal](https://github.com/adamgreenwell/kitsune/pull/554)
+
 #### Clean up cancelled private attachments
 
-An attachment write can leave a private original when its database transaction rolls
-back. Give each upload attempt a fresh identifier and derive a directory from it on
-the configured private disk. Persist the identifier with the media row so a worker can
-resolve the same path. A retry receives a distinct directory even if the database
-reuses a rolled-back row ID.
-
-On Laravel 13, register an `afterRollBack()` callback on the host-owned transaction
-before copying the file. Remove only that attempt's directory on rollback and run
-conversions after commit. A replacement flow needs to preserve the previous
-attachment through commit and clean it up afterward. Record cleanup failures for
-retry against the same attempt directory.
-
-The local rehearsal exercised a savepoint rollback, an outer rollback after an inner
-transaction returned successfully, and a committed retry with a fresh worker. Both cancelled
-attempts left the previously committed originals and thumbnails intact and queued
-no work. Repeat the check for each storage and queue configuration the host supports.
-[Review evidence](https://github.com/adamgreenwell/kitsune/issues/240)
+The earlier Laravel 13 fixture derived a fresh private directory for each
+attempt and used an `afterRollBack()` callback on the host-owned transaction.
+It exercised a savepoint rollback, an outer rollback after an inner
+transaction returned successfully, and a committed retry with a fresh worker.
+Both cancelled attempts left the previously committed originals and thumbnails
+intact and queued no conversion jobs. For durable recovery, use the same
+attempt reconciliation from a rollback callback or a recovery worker.
+[Review evidence](https://github.com/adamgreenwell/kitsune/issues/240) · [Durable attachment workflow](#private-attachments-in-standalone-resources)
