@@ -15,10 +15,12 @@ use Illuminate\Console\Command;
 use Illuminate\Contracts\Database\ConcurrencyErrorDetector;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use JsonException;
 use Kitsune\Core\Fields\StorageStrategy;
 use Kitsune\Core\Fields\Types\RichTextType;
 use Kitsune\Core\Http\Api\EntryFieldContract;
 use Kitsune\Core\Imports\ImportJournal;
+use Kitsune\Core\Imports\ImportJson;
 use Kitsune\Core\Imports\ImportMediaAsset;
 use Kitsune\Core\Imports\ImportPlan;
 use Kitsune\Core\Imports\ImportRedirectPlan;
@@ -292,7 +294,12 @@ final class ImportDraftsCommand extends Command
             return [];
         }
 
-        $items = json_decode($this->readLocalFile($path), flags: JSON_THROW_ON_ERROR);
+        try {
+            $items = ImportJson::decode($this->readLocalFile($path));
+        } catch (JsonException $failure) {
+            throw new InvalidArgumentException('The import media manifest must be valid JSON with unique object keys.', previous: $failure);
+        }
+
         if (! is_array($items) || ! array_is_list($items)) {
             throw new InvalidArgumentException('The import media manifest must be a list.');
         }

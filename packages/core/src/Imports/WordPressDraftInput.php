@@ -47,9 +47,9 @@ final readonly class WordPressDraftInput
         }
 
         try {
-            $report = json_decode($projection, depth: 64, flags: JSON_THROW_ON_ERROR);
+            $report = ImportJson::decode($projection, depth: 64);
         } catch (JsonException $failure) {
-            throw new InvalidArgumentException('The WordPress projection is not valid JSON.', previous: $failure);
+            throw new InvalidArgumentException('The WordPress projection must be valid JSON with unique object keys.', previous: $failure);
         }
 
         if (! $report instanceof stdClass || ($report->format ?? null) !== 1 || ! is_bool($report->blocked ?? null)
