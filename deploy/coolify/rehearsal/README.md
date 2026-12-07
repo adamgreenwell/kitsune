@@ -40,15 +40,21 @@ php artisan kitsune:blueprint apply marketing-site --org=migration --owner=owner
 php artisan kitsune:site address https://migration.example.test --org=migration --site=migration
 ```
 
+The app registers the host-shell draft import command for this rehearsal profile.
+Run its read-only preview before approving any draft writes, and keep the exact
+report and approval digest. Follow the [draft import guide](../../../docs/import-drafts-rehearsal.md).
+
 Use fixture or approved offline source data. Use your chosen private transfer
 method to place an offline fixture file in the app's dedicated storage before
 running a rehearsal. Import plans and approval records belong with the operator.
 
 ## Qualify a profile change
 
-When refreshing the application pin, update the Compose image tag and
-fixture lock together. Resolve the lock against the pinned checkout's skeleton,
-local Core and Person packages, and the explicit Sanctum requirement.
+When refreshing the application pin, update both Compose image tags with the
+first 12 characters of the source commit and the locked Filament version.
+Regenerate the fixture lock with the profile's PHP base and Composer against
+the pinned checkout's skeleton, local Core and Person packages, and the
+explicit Sanctum requirement.
 
 Run both variants on a Docker host with Compose v2, OpenSSL and jq:
 

@@ -11,7 +11,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* /etc/nginx/sites-enabled/default
 COPY --from=composer /usr/bin/composer /usr/local/bin/composer
 
-ARG KITSUNE_SOURCE_SHA=6d14c7e6681d9318a06c7415bd1f30e641cf5dcb
+ARG KITSUNE_SOURCE_SHA=deda2bcd6bd2d9f0ae354faf62af7a972547db34
 LABEL org.opencontainers.image.base.revision="$KITSUNE_SOURCE_SHA"
 ENV COMPOSER_ALLOW_SUPERUSER=1 GIT_TERMINAL_PROMPT=0
 WORKDIR /srv/kitsune
@@ -23,6 +23,23 @@ RUN git init -q /tmp/source \
     && rm -rf /tmp/source
 WORKDIR /srv/kitsune/app
 COPY app-dependencies/ ./
+RUN <<'REGISTER_REHEARSAL_IMPORT'
+set -eu
+php <<'PHP'
+<?php
+$file = 'bootstrap/app.php';
+$bootstrap = file_get_contents($file);
+$routing = '    ->withRouting(';
+if ($bootstrap === false || substr_count($bootstrap, $routing) !== 1) {
+    fwrite(STDERR, 'The rehearsal importer cannot be registered in this bootstrap.'.PHP_EOL);
+    exit(1);
+}
+$command = '    ->withCommands([\Kitsune\Core\Console\ImportDraftsCommand::class])';
+if (file_put_contents($file, str_replace($routing, $command.PHP_EOL.$routing, $bootstrap)) === false) {
+    exit(1);
+}
+PHP
+REGISTER_REHEARSAL_IMPORT
 RUN composer install --no-interaction --prefer-dist --optimize-autoloader --no-dev --no-scripts \
     && php artisan package:discover --ansi \
     && php artisan filament:assets --ansi \
