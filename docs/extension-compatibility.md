@@ -54,10 +54,14 @@ An inventory is a JSON object with a stable `release` such as `1.2.0` and an
 | Field | Value |
 | --- | --- |
 | `name` | A Kitsune PHP class or member name, or a lowercase dotted behavior identifier such as `blade.menu-children`. |
-| `kind` | `class`, `interface`, `trait`, `enum`, `enum_case`, `method`, `protected_method`, or `behavior`. |
+| `kind` | `class`, `interface`, `trait`, `enum`, `enum_case`, `method`, `protected_method`, `property`, or `behavior`. |
 | `status` | `stable` or `deprecated`. A deprecated export also has `since`, `replacement`, and `migration_guide`. |
 | `probe` | The name of a PHP script in the relevant probe directory, without `.php`. |
 | `probe_sha256` | The SHA-256 of the complete probe script. Keep its consumer source and fixture input in that script. |
+
+A `property` entry uses a name such as `Kitsune\Example\View::$title`
+and describes a publicly readable instance property. The retained consumer
+checks the value and shape it relies on.
 
 Each probe receives the candidate’s Composer autoloader as its first argument. It
 exercises the actual API or rendered behavior. It exits successfully and prints one
