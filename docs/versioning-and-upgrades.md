@@ -31,10 +31,13 @@ first-party exceptions in [CONTRIBUTING](../CONTRIBUTING.md#things-that-wont-be-
 limits; the host-owned reader-model contract does not gain mandatory methods during an upgrade.
 
 The v1.2 audit must name the supported surface and resolve accidental exposure before declaring it stable
-([#235](https://github.com/adamgreenwell/kitsune/issues/235)). Once frozen, announce a deprecation with its
-replacement and migration instructions in release notes and the relevant documentation. **Never remove
-deprecated public extension surface within the same major.** The SDK and enforcement work in
-[#238](https://github.com/adamgreenwell/kitsune/issues/238) remain open; this policy does not claim they exist.
+([#235](https://github.com/adamgreenwell/kitsune/issues/235)). The compatibility promise starts with the first
+stable release that publishes the selected inventory; it covers only the declarations and behaviors named there.
+Once frozen, announce a deprecation with its replacement and migration instructions in release notes and the
+relevant documentation. **Never remove deprecated public extension surface within the same major.**
+The SDK and enforcement work in [#238](https://github.com/adamgreenwell/kitsune/issues/238) remain open; this
+policy does not claim they exist. The [candidate extension compatibility guide](extension-compatibility.md)
+describes the proposed release check without selecting exports or making it a release admission gate.
 
 ## Security maintenance
 
