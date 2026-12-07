@@ -79,7 +79,10 @@ manifest. Templates in that theme receive `$kitsune` with the Site name, canonic
 path, locale, direction, current published entry, and authored menus. Published content
 links and inline fields require an explicit host allowlist for the resolved Org, Site and
 entry type. The default supplies no fields or relations. Use normal Blade escaping for
-plain values and the view's `richText()` method for sanitized rich text.
+plain values and the view's `richText()` method for sanitized rich text. The formatted
+view resolves inline images through the entry's attached, publicly served Site media.
+Unavailable images leave their caption or alternative text. The plain field value
+omits internal image references.
 
 Prepare the replacement templates and host selection together. Rebuild the compiled view
 cache and start a fresh PHP runtime before switching traffic. For a Core rollback, restore
