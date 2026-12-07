@@ -38,6 +38,7 @@ use Kitsune\Core\Media\MediaDisks;
 use Kitsune\Core\Models\AuditLog;
 use Kitsune\Core\Models\Entry;
 use Kitsune\Core\Models\EntryType;
+use Kitsune\Core\Models\EntryTypeAvailability;
 use Kitsune\Core\Models\Field;
 use Kitsune\Core\Models\FieldStorage;
 use Kitsune\Core\Models\ImportActionReceipt;
@@ -1523,6 +1524,62 @@ it('keeps committed receipts and holds pending actions after a schema edit', fun
 })->with([
     'before the next draft' => [['first'], ['created', 'pending', 'pending']],
     'before linking drafts' => [['first', 'second'], ['created', 'created', 'pending']],
+]);
+
+it('keeps committed receipts and holds pending actions when Site availability changes', function (
+    int $afterPosition, bool $disableTarget, array $slugs, array $outcomes, string $refusal,
+): void {
+    $targetType = EntryType::create([
+        'org_id' => $this->home->org_id, 'handle' => 'report', 'name' => 'Report', 'plural_name' => 'Reports',
+    ]);
+    $relation = FieldStorage::create([
+        'handle' => 'related_drafts', 'type' => 'relation', 'cardinality' => 1, 'pii_class' => 'none',
+    ]);
+    Field::create(['entry_type_id' => $this->type->id, 'field_storage_id' => $relation->id, 'label' => 'Related drafts']);
+    $first = journalFixtureDraft($this->type, 'first', sourceId: '1') + [
+        'links' => (object) ['related_drafts' => [(object) ['source_type' => 'article', 'source_id' => '2']]],
+    ];
+    $second = journalFixtureDraft($disableTarget ? $targetType : $this->type, 'second', sourceId: '2');
+    $plan = $this->journal->preview('catalogue', 'json:v1', hash('sha256', 'snapshot'), [$first, $second], true);
+    expect($plan->complete)->toBeTrue();
+
+    $disabledType = $disableTarget ? $targetType : $this->type;
+    $siteId = $this->home->id;
+    ImportActionReceipt::created(static function (ImportActionReceipt $receipt) use ($afterPosition, $disabledType, $siteId): void {
+        if ($receipt->position === $afterPosition) {
+            EntryTypeAvailability::create([
+                'entry_type_id' => $disabledType->id, 'scope_type' => 'site', 'scope_id' => $siteId, 'is_enabled' => false,
+            ]);
+        }
+    });
+
+    expect(fn () => $this->journal->apply($plan->report(), $plan->digest()))
+        ->toThrow(DomainException::class, $refusal)
+        ->and(EntryTypeAvailability::isEnabledFor($disabledType, $this->sibling))->toBeTrue()
+        ->and(Entry::orderBy('id')->pluck('slug')->all())->toBe($slugs)
+        ->and(Entry::where('slug', 'first')->firstOrFail()->relationState())->toBe([])
+        ->and(ImportMapping::count())->toBe($afterPosition)
+        ->and(ImportActionReceipt::count())->toBe($afterPosition);
+
+    $status = $this->journal->executionReport($plan->report(), $plan->digest());
+    expect($status['state'])->toBe('active')
+        ->and(array_column($status['records'], 'outcome'))->toBe($outcomes);
+
+    $committed = ImportActionReceipt::orderBy('position')->pluck('id')->all();
+    EntryTypeAvailability::query()->where('entry_type_id', $disabledType->id)
+        ->where('scope_type', 'site')->where('scope_id', $siteId)->firstOrFail()->update(['is_enabled' => true]);
+
+    [$firstId, $secondId] = $this->journal->apply($plan->report(), $plan->digest());
+    $status = $this->journal->executionReport($plan->report(), $plan->digest());
+    expect($status['state'])->toBe('completed')
+        ->and(array_column($status['records'], 'outcome'))->toBe(['created', 'created', 'linked'])
+        ->and(Entry::findOrFail($firstId)->relationState())->toBe([$relation->id => [$secondId]])
+        ->and(ImportActionReceipt::orderBy('position')->limit($afterPosition)->pluck('id')->all())->toBe($committed)
+        ->and($this->journal->apply($plan->report(), $plan->digest()))->toBe([$firstId, $secondId]);
+})->with([
+    'before the next draft' => [1, false, ['first'], ['created', 'pending', 'pending'], 'A destination entry type is no longer available.'],
+    'before linking from a disabled type' => [2, false, ['first', 'second'], ['created', 'created', 'pending'], 'A destination entry type is no longer available.'],
+    'before linking to a disabled type' => [2, true, ['first', 'second'], ['created', 'created', 'pending'], 'An approved relation target entry type is no longer available.'],
 ]);
 
 it('plans former addresses from committed import identities and holds unroutable paths', function (): void {

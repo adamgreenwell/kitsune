@@ -22,11 +22,13 @@ use Kitsune\Core\Media\MediaFormats;
 use Kitsune\Core\Media\MediaIntake;
 use Kitsune\Core\Models\Entry;
 use Kitsune\Core\Models\EntryType;
+use Kitsune\Core\Models\EntryTypeAvailability;
 use Kitsune\Core\Models\ImportActionReceipt;
 use Kitsune\Core\Models\ImportExecution;
 use Kitsune\Core\Models\ImportMapping;
 use Kitsune\Core\Models\ImportMediaReservation;
 use Kitsune\Core\Models\ImportSource;
+use Kitsune\Core\Models\Site;
 use Kitsune\Core\Relations\EntryRelationWriter;
 use Kitsune\Core\Tenancy\Context;
 use LogicException;
@@ -430,11 +432,18 @@ final readonly class ImportJournal
             $links = $action['links'] ?? [];
             $resolved = [];
             $type = $schema->currentType($types->get($action['entry_type_id']));
+            $site = $this->siteForAvailableType($siteId, $type);
+            $availability = [$type->id => true];
             $fields = DraftRelations::validate($type, $links, false,
-                function (string $kind, string $id) use ($siteId, $execution, $types, &$resolved): ?string {
+                function (string $kind, string $id) use ($siteId, $execution, $types, $site, &$resolved, &$availability): ?string {
                     $target = $this->mappedEntry($siteId, $execution->import_source_id, $kind, $id);
-                    if ($target === null || ! $types->has($target->entry_type_id)) {
+                    $targetType = $target === null ? null : $types->get($target->entry_type_id);
+                    if ($target === null || $targetType === null) {
                         return null;
+                    }
+                    $availability[$targetType->id] ??= EntryTypeAvailability::isEnabledFor($targetType, $site);
+                    if (! $availability[$targetType->id]) {
+                        throw new DomainException('An approved relation target entry type is no longer available.');
                     }
                     $resolved[DraftRelations::identity($kind, $id)] = $target->id;
 
@@ -724,8 +733,10 @@ final readonly class ImportJournal
                 }
             }
 
+            $type = $schema->currentType($type);
+            $this->siteForAvailableType($siteId, $type);
             $entry->fill(DraftFieldValues::attributes(
-                $schema->currentType($type), $creating ? null : $entry, ['title' => $attributes['title'], 'slug' => $attributes['slug']],
+                $type, $creating ? null : $entry, ['title' => $attributes['title'], 'slug' => $attributes['slug']],
                 $this->resolveInlineMedia($siteId, $execution->import_source_id, $attributes),
             ));
 
@@ -812,6 +823,19 @@ final readonly class ImportJournal
     private static function validKey(string $key): bool
     {
         return preg_match('/^[a-z0-9][a-z0-9._:-]{0,95}$/D', $key) === 1;
+    }
+
+    private function siteForAvailableType(int $siteId, EntryType $type): Site
+    {
+        $orgId = $this->context->orgId();
+        $site = $orgId === null || $siteId !== $this->context->siteId() ? null
+            : Site::query()->useWritePdo()->where('org_id', $orgId)->find($siteId);
+        if ($site === null || ($type->org_id !== null && $type->org_id !== $site->org_id)
+            || ! EntryTypeAvailability::isEnabledFor($type, $site)) {
+            throw new DomainException('A destination entry type is no longer available.');
+        }
+
+        return $site;
     }
 
     private function siteId(): int
