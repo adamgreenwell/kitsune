@@ -22,7 +22,10 @@ use XMLReader;
  *
  * @internal
  *
- * @phpstan-type SourceRow array{id: string, type: string, status: string, parent: string, slug: string, title: string, utc: string, content_sha256: string, body?: string, body_finding?: string, permalink?: string, has_taxonomy_links?: true, meta: array<string, list<?string>>}
+ * @phpstan-type Term array{taxonomy: string, id: string, slug: string, title: string, parent: string}
+ * @phpstan-type Membership array{taxonomy: string, slug: string}
+ * @phpstan-type Source array{sha256: string, blog: string, rows: list<SourceRow>, terms?: list<Term>}
+ * @phpstan-type SourceRow array{id: string, type: string, status: string, parent: string, slug: string, title: string, utc: string, content_sha256: string, body?: string, body_finding?: string, permalink?: string, has_taxonomy_links?: true, memberships?: list<Membership>, meta: array<string, list<?string>>}
  */
 final class WordPressWxrExport
 {
@@ -56,9 +59,9 @@ final class WordPressWxrExport
 
     /**
      * @param  list<string>  $addressTypes
-     * @return array{sha256: string, blog: string, rows: list<SourceRow>}
+     * @return Source
      */
-    public function read(string $path, string $blog, ?WordPressBodyRead $bodies = null, array $addressTypes = []): array
+    public function read(string $path, string $blog, ?WordPressBodyRead $bodies = null, array $addressTypes = [], bool $taxonomies = false): array
     {
         if (! class_exists(XMLReader::class)) {
             throw new InvalidArgumentException('WXR preview requires PHP XMLReader.');
@@ -87,7 +90,7 @@ final class WordPressWxrExport
                 throw new InvalidArgumentException('Unable to fingerprint the local WXR export.');
             }
 
-            return ['sha256' => hash_final($hash), 'blog' => $blog, 'rows' => $this->parse($snapshot, $blog, $bodies, $addressTypes)];
+            return ['sha256' => hash_final($hash), 'blog' => $blog, ...$this->parse($snapshot, $blog, $bodies, $addressTypes, $taxonomies)];
         } finally {
             fclose($file);
             fclose($snapshot);
@@ -97,9 +100,9 @@ final class WordPressWxrExport
     /**
      * @param  resource  $snapshot
      * @param  list<string>  $addressTypes
-     * @return list<SourceRow>
+     * @return array{rows: list<SourceRow>, terms?: list<Term>}
      */
-    private function parse($snapshot, string $blog, ?WordPressBodyRead $bodies, array $addressTypes): array
+    private function parse($snapshot, string $blog, ?WordPressBodyRead $bodies, array $addressTypes, bool $taxonomies): array
     {
         $previous = libxml_use_internal_errors(true);
         libxml_clear_errors();
@@ -112,7 +115,7 @@ final class WordPressWxrExport
             $reader->setParserProperty(XMLReader::LOADDTD, false);
             $reader->setParserProperty(XMLReader::SUBST_ENTITIES, false);
             try {
-                return $this->rows($reader, $blog, $bodies, $addressTypes);
+                return $this->rows($reader, $blog, $bodies, $addressTypes, $taxonomies);
             } finally {
                 $reader->close();
             }
@@ -124,9 +127,9 @@ final class WordPressWxrExport
 
     /**
      * @param  list<string>  $addressTypes
-     * @return list<SourceRow>
+     * @return array{rows: list<SourceRow>, terms?: list<Term>}
      */
-    private function rows(XMLReader $reader, string $blog, ?WordPressBodyRead $bodies, array $addressTypes): array
+    private function rows(XMLReader $reader, string $blog, ?WordPressBodyRead $bodies, array $addressTypes, bool $taxonomies): array
     {
         $version = null;
         $address = null;
@@ -135,6 +138,7 @@ final class WordPressWxrExport
         $channel = false;
         $channelSeen = false;
         $rows = [];
+        $terms = [];
         while ($reader->read()) {
             if ($reader->nodeType === XMLReader::DOC_TYPE) {
                 throw new InvalidArgumentException('A WXR export cannot declare a document type.');
@@ -174,7 +178,13 @@ final class WordPressWxrExport
                 if ($namespace === null) {
                     throw new InvalidArgumentException('WXR source metadata must precede its items.');
                 }
-                $rows[] = $this->item($reader, $namespace, $bodies, $addressTypes);
+                $rows[] = $this->item($reader, $namespace, $bodies, $addressTypes, $taxonomies);
+            } elseif ($taxonomies && in_array($reader->namespaceURI, self::WP, true)
+                && in_array($reader->localName, ['category', 'tag', 'term'], true)) {
+                if ($namespace !== $reader->namespaceURI) {
+                    throw new InvalidArgumentException('WXR source metadata must precede its term declarations in the same namespace.');
+                }
+                $terms[] = self::term($reader, $namespace);
             }
         }
         if (libxml_get_last_error() !== false || $version !== '1.2' || $address !== $blog || $rows === []) {
@@ -186,14 +196,14 @@ final class WordPressWxrExport
         }
         usort($rows, static fn (array $first, array $second): int => strnatcmp($first['id'], $second['id']));
 
-        return $rows;
+        return ['rows' => $rows, ...($taxonomies ? ['terms' => $terms] : [])];
     }
 
     /**
      * @param  list<string>  $addressTypes
      * @return SourceRow
      */
-    private function item(XMLReader $reader, string $namespace, ?WordPressBodyRead $bodies, array $addressTypes): array
+    private function item(XMLReader $reader, string $namespace, ?WordPressBodyRead $bodies, array $addressTypes, bool $taxonomies): array
     {
         $document = new DOMDocument;
         $item = $reader->expand($document);
@@ -244,6 +254,10 @@ final class WordPressWxrExport
             ? ['has_taxonomy_links' => true]
             : [];
 
+        if ($taxonomies) {
+            $taxonomy['memberships'] = self::memberships($xpath, $item);
+        }
+
         return $parts + ['content_sha256' => hash('sha256', $content), 'meta' => $meta] + $body + $taxonomy;
     }
 
@@ -263,9 +277,54 @@ final class WordPressWxrExport
         return $url;
     }
 
-    private static function one(DOMXPath $xpath, string $selector, DOMNode $node): string
+    /** @return Term */
+    private static function term(XMLReader $reader, string $namespace): array
+    {
+        $document = new DOMDocument;
+        $term = $reader->expand($document);
+        if (! $term instanceof DOMElement) {
+            throw new InvalidArgumentException('Unable to read a WXR term.');
+        }
+        $document->appendChild($term);
+        $xpath = new DOMXPath($document, false);
+        $xpath->registerNamespace('wp', $namespace);
+        [$taxonomy, $slug, $title, $parent] = match ($term->localName) {
+            'category' => ['category', 'wp:category_nicename', 'wp:cat_name', 'wp:category_parent'],
+            'tag' => ['post_tag', 'wp:tag_slug', 'wp:tag_name', null],
+            default => [self::one($xpath, 'wp:term_taxonomy', $term), 'wp:term_slug', 'wp:term_name', 'wp:term_parent'],
+        };
+
+        return [
+            'taxonomy' => $taxonomy, 'id' => self::one($xpath, 'wp:term_id', $term),
+            'slug' => self::one($xpath, $slug, $term), 'title' => self::one($xpath, $title, $term, optional: true),
+            // Navigation menu terms emitted by WordPress omit the parent element.
+            'parent' => $parent === null ? '' : self::one($xpath, $parent, $term, optional: $taxonomy === 'nav_menu'),
+        ];
+    }
+
+    /** @return list<Membership> */
+    private static function memberships(DOMXPath $xpath, DOMElement $item): array
+    {
+        $nodes = $xpath->query('category[@domain]', $item);
+        if ($nodes === false) {
+            throw new InvalidArgumentException('Unable to read WXR taxonomy membership.');
+        }
+        $memberships = [];
+        foreach ($nodes as $node) {
+            if ($node instanceof DOMElement) {
+                $memberships[] = ['taxonomy' => $node->getAttribute('domain'), 'slug' => $node->getAttribute('nicename')];
+            }
+        }
+
+        return $memberships;
+    }
+
+    private static function one(DOMXPath $xpath, string $selector, DOMNode $node, bool $optional = false): string
     {
         $result = $xpath->query($selector, $node);
+        if ($optional && $result !== false && $result->length === 0) {
+            return '';
+        }
         if ($result === false || $result->length !== 1) {
             throw new InvalidArgumentException('A WXR item is missing a required value or repeats it.');
         }
