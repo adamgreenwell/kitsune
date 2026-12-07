@@ -3,6 +3,8 @@ includes:
 
 parameters:
     level: 6
+    bootstrapFiles:
+        - bin/phpstan-bootstrap.php
 
     # Shipped code only.
     #
@@ -28,6 +30,7 @@ parameters:
         - bin/check-plugin.php
         - bin/check-plugin-distribution.php
         - bin/check-extension-compatibility.php
+        - bin/inventory-extension-surface.php
         - bin/install-commerce-skeleton.php
         - bin/docs
         - bin/inspect-wordpress-acf.php
