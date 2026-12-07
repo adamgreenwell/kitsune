@@ -150,12 +150,15 @@ final class SelfHostUpgradeExecution
     public static function confirmTraffic(SelfHostUpgradeJournal $journal, string $plan, Closure $verifyPublished): void
     {
         $state = $journal->state();
-        if ($state === null || $state['plan'] !== $plan || $state['phase'] !== SelfHostUpgradeJournal::OPENING_TRAFFIC) {
+        if ($state === null || $state['plan'] !== $plan
+            || ! in_array($state['phase'], [SelfHostUpgradeJournal::OPENING_TRAFFIC, SelfHostUpgradeJournal::COMPLETE], true)) {
             throw new RuntimeException('Only the recorded upgrade awaiting publication can confirm traffic.');
         }
 
         $verifyPublished();
-        $journal->record($plan, SelfHostUpgradeJournal::COMPLETE);
+        if ($state['phase'] === SelfHostUpgradeJournal::OPENING_TRAFFIC) {
+            $journal->record($plan, SelfHostUpgradeJournal::COMPLETE);
+        }
     }
 
     /** @param Closure(string,string,string):void $restoreAndVerify  backup directory, inventory digest, database digest */
