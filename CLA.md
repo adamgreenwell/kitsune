@@ -119,6 +119,9 @@ promise the workflow's gate exists to prevent.
 - [ ] **The signature record re-verified against the pinned action SHA**, and the seven-field
       table above confirmed still accurate. The workflow pins a commit rather than a tag so this
       cannot change underneath the disclosure
+- [ ] **Contributor prompts and status rechecks are verified.** The workflow runs on signing
+      comments. Confirm how contributors will be prompted and how maintainers will verify the
+      agreement before merge. Opening or updating a pull request does not start the workflow.
 
 ⚠️ Nothing here is a legal opinion, including the shape of this list. It exists so that the
 questions counsel needs to answer are written down rather than remembered.

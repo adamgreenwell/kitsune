@@ -965,6 +965,26 @@ it('answers a holder whose file has lost its bytes with the 404 and one line, an
     }
 });
 
+it('does not offer a download when a directory occupies the missing file path', function (): void {
+    $held = dlOffer(dlStore('publisher', 'Held'));
+    dlGrant('publisher');
+    dlSignIn();
+    $refused = dlCall('GET', dlPage(999999))['body'];
+    $path = dlRow($held)->path;
+    $disk = Storage::disk(MediaDisks::PRIVATE);
+    $disk->delete($path);
+    $disk->makeDirectory($path);
+    RefusingDisk::forgetLog();
+
+    $call = dlCall('GET', dlPage($held));
+
+    expect($call['status'])->toBe(404)
+        ->and($call['body'])->toBe($refused)
+        ->and(RefusingDisk::$log)->toBe([[
+            'event' => 'fileExists', 'path' => $path, 'bytes' => false, 'disk' => MediaDisks::PRIVATE,
+        ]]);
+});
+
 it('refuses a holder whose opened file has changed length before GET or HEAD succeeds', function (string $method, string $bytes): void {
     $held = dlOffer(dlStore('publisher', 'Held'));
     dlGrant('publisher');
