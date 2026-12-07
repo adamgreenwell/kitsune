@@ -1415,3 +1415,454 @@ it('plans former addresses from committed import identities and holds unroutable
         (new Filesystem)->deleteDirectory($theme);
     }
 });
+
+it('plans the selected WordPress rich text field and writes only reviewed draft content', function (): void {
+    if (! class_exists(XMLReader::class)) {
+        $this->markTestSkipped('This import format requires PHP XMLReader.');
+    }
+
+    $storage = FieldStorage::create([
+        'handle' => 'source_body', 'type' => 'rich_text', 'settings' => [],
+        'pii_class' => 'none', 'cardinality' => 1,
+    ]);
+    Field::create([
+        'entry_type_id' => $this->type->id, 'field_storage_id' => $storage->id,
+        'label' => 'Body', 'is_required' => false,
+    ]);
+    $mediaType = EntryType::create([
+        'handle' => 'source_asset', 'name' => 'Asset', 'plural_name' => 'Assets', 'is_media' => true,
+    ]);
+    $relation = FieldStorage::create([
+        'handle' => 'illustration', 'type' => 'relation',
+        'settings' => ['targetTypes' => ['source_asset']], 'pii_class' => 'none', 'cardinality' => 1,
+    ]);
+    Field::create([
+        'entry_type_id' => $this->type->id, 'field_storage_id' => $relation->id, 'label' => 'Illustration',
+    ]);
+    $kernel = app(Kernel::class);
+    $kernel->registerCommand(app(ImportDraftsCommand::class));
+    $temporary = sys_get_temp_dir().'/kitsune-wordpress-body-'.bin2hex(random_bytes(8));
+    mkdir($temporary, 0700);
+    $export = $temporary.'/export.xml';
+    $acf = $temporary.'/acf.json';
+    $report = $temporary.'/plan.json';
+    file_put_contents($acf, '{"blocked":false,"groups":[]}');
+    $fixture = <<<'XML'
+        <rss version="2.0" xmlns:wp="https://wordpress.org/export/1.2/" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+          <channel>
+            <wp:wxr_version>1.2</wp:wxr_version>
+            <wp:base_blog_url>https://fixture.example.test/blog</wp:base_blog_url>
+            <item><title>Article</title><wp:post_id>17</wp:post_id><wp:post_type>post</wp:post_type>
+              <wp:status>publish</wp:status><wp:post_parent>0</wp:post_parent><wp:post_name>article</wp:post_name>
+              <wp:post_password>PASSWORD</wp:post_password><wp:post_date_gmt>2025-01-01 12:00:00</wp:post_date_gmt>
+              <content:encoded><![CDATA[BODY]]></content:encoded>
+              POSTMETA
+            </item>
+            ATTACHMENT
+          </channel>
+        </rss>
+        XML;
+    $preview = static function (string $body, string $password = '', array $override = [], string $postMeta = '', string $attachment = '') use ($kernel, $fixture, $export, $acf): array {
+        file_put_contents($export, strtr($fixture, [
+            'BODY' => $body, 'PASSWORD' => $password, 'POSTMETA' => $postMeta, 'ATTACHMENT' => $attachment,
+        ]));
+        $output = new BufferedOutput;
+        $exit = $kernel->call('kitsune:import-drafts', [
+            'action' => 'preview', 'path' => $export, '--org' => 'home', '--site' => 'home',
+            '--source' => 'wordpress-body-fixture', '--format' => 'wxr', '--wordpress-blog' => 'https://fixture.example.test/blog',
+            '--acf-schema' => $acf, '--type' => ['post=catalogue'], '--wordpress-body' => ['post=source_body'],
+            '--complete' => true, ...$override,
+        ], $output);
+
+        return [$exit, $output->fetch()];
+    };
+
+    try {
+        $fullBody = '<!-- wp:paragraph --><p>Copy <strong>with emphasis</strong>.</p><!-- /wp:paragraph -->';
+        $normalized = '<p>Copy <strong>with emphasis</strong>.</p>';
+        [$status, $bytes] = $preview($fullBody);
+        $plan = ImportPlan::restore($bytes);
+        expect($status)->toBe(0)->and(Entry::count())->toBe(0)
+            ->and($plan->records[0]['values'])->toBe(['source_body' => $normalized])
+            ->and(array_column($plan->sourceNotices, 'code'))->toContain('wordpress-body-markup-normalized')
+            ->not->toContain('wordpress-body-conversion-not-performed')
+            ->and($bytes)->not->toContain('wp:paragraph');
+
+        [$classicStatus, $classicReport] = $preview("First & second.\n\nNext paragraph.\nNew line.");
+        expect($classicStatus)->toBe(0)
+            ->and(ImportPlan::restore($classicReport)->records[0]['values']['source_body'])
+            ->toBe('<p>First &amp; second.</p><p>Next paragraph.<br>New line.</p>');
+        $classicMarkup = "<p>Opening.</p>\n\n<!-- Editorial marker --><p>Closing.</p>";
+        [$classicMarkupStatus, $classicMarkupBytes] = $preview($classicMarkup);
+        expect($classicMarkupStatus)->toBe(0)
+            ->and(ImportPlan::restore($classicMarkupBytes)->sourceNotices)->toContain(
+                ['position' => 1, 'code' => 'wordpress-body-markup-normalized', 'source_id' => '17', 'field' => 'source_body'],
+                ['position' => 1, 'code' => 'wordpress-body-classic-layout-needs-review', 'source_id' => '17', 'field' => 'source_body'],
+            );
+
+        foreach ([
+            "<p>First\nSecond</p>", "<strong>First</strong>\nSecond",
+            "<p>a\n<br>b</p>", "<p>a<br class=\"x\">\nb</p>", "<p>a<br> \nb</p>",
+            "<p><strong>Heading\n</strong>Body</p>", "Text <a href=x>\nLink</a>",
+        ] as $classicBody) {
+            [$classicLineStatus, $classicLineBytes] = $preview($classicBody);
+            $classicLinePlan = ImportPlan::restore($classicLineBytes);
+            expect($classicLineStatus)->toBe(1)
+                ->and($classicLinePlan->complete)->toBeFalse()
+                ->and($classicLinePlan->findings)->toContain([
+                    'position' => 1, 'code' => 'wordpress-finding-body-classic-layout-needs-review',
+                    'source_id' => '17', 'field' => 'source_body',
+                ])
+                ->and(Entry::count())->toBe(0);
+        }
+        [$alreadyMarkedStatus] = $preview("<p>First</p>\n<p>Second</p>");
+        expect($alreadyMarkedStatus)->toBe(0);
+
+        foreach ([
+            '<div>Alpha</div><div>Beta</div>',
+            '<table><tr><td>Cell1</td><td>Cell2</td></tr></table>',
+            '<dl><dt>Term</dt><dd>Definition</dd></dl>',
+            '<h1>First</h1><p>Body</p>',
+            '<h5>Fifth</h5><p>Body</p>',
+            '<h6>Sixth</h6><p>Body</p>',
+            '<hr><p>After</p>',
+            '<p><span class="highlight">Emphasis</span></p>',
+            '<ol start="5"><li>Five</li></ol>',
+            '<ol reversed><li>Last first</li></ol>',
+            '<ol><li value="5">Five</li></ol>',
+            '<p class="has-text-align-center">Centered</p>',
+            '<p id="anchor">Link target</p>',
+            '<p><a href="sms:+15551234567">Text us</a></p>',
+            '<p><a href="webcal://fixture.example.test/calendar.ics">Calendar</a></p>',
+            '<p><a href="java&#x73;cript:alert(1)">Unsafe link</a></p>',
+        ] as $unsupportedMarkup) {
+            [$layoutStatus, $layoutBytes] = $preview($unsupportedMarkup);
+            $layoutPlan = ImportPlan::restore($layoutBytes);
+            expect($layoutStatus)->toBe(1)
+                ->and($layoutPlan->complete)->toBeFalse()
+                ->and($layoutPlan->findings)->toContain([
+                    'position' => 1, 'code' => 'wordpress-finding-body-source-markup-needs-review',
+                    'source_id' => '17', 'field' => 'source_body',
+                ])
+                ->and($layoutBytes)->not->toContain($unsupportedMarkup)
+                ->and(file_get_contents($export))->toContain($unsupportedMarkup)
+                ->and(fn () => app(ImportJournal::class)->apply($layoutPlan->report(), $layoutPlan->digest()))
+                ->toThrow(DomainException::class)
+                ->and(Entry::count())->toBe(0);
+        }
+        [$inlineStatus, $inlineBytes] = $preview('<p><span>A</span><span>B</span></p>');
+        expect($inlineStatus)->toBe(0)
+            ->and(ImportPlan::restore($inlineBytes)->records[0]['values']['source_body'])->toBe('<p>AB</p>');
+        [$headingStatus, $headingBytes] = $preview('<!-- wp:heading {"level":2} --><h2>Second</h2><!-- /wp:heading -->');
+        expect($headingStatus)->toBe(0)
+            ->and(ImportPlan::restore($headingBytes)->records[0]['values']['source_body'])->toBe('<h2>Second</h2>');
+        [$unsupportedHeadingStatus, $unsupportedHeadingBytes] = $preview(
+            '<!-- wp:heading {"level":6} --><h2>Styled as six</h2><!-- /wp:heading -->',
+        );
+        $unsupportedHeadingPlan = ImportPlan::restore($unsupportedHeadingBytes);
+        expect($unsupportedHeadingStatus)->toBe(1)
+            ->and($unsupportedHeadingPlan->complete)->toBeFalse()
+            ->and($unsupportedHeadingPlan->findings)->toContain([
+                'position' => 1, 'code' => 'wordpress-finding-body-wordpress-block-needs-review',
+                'source_id' => '17', 'field' => 'source_body',
+            ])
+            ->and($unsupportedHeadingBytes)->not->toContain('Styled as six')
+            ->and(file_get_contents($export))->toContain('Styled as six')
+            ->and(fn () => app(ImportJournal::class)->apply($unsupportedHeadingPlan->report(), $unsupportedHeadingPlan->digest()))
+            ->toThrow(DomainException::class)
+            ->and(Entry::count())->toBe(0);
+
+        $paginated = '<p>One</p><!--nextpage--><p>Two</p>';
+        [$paginationStatus, $paginationBytes] = $preview($paginated);
+        $paginationPlan = ImportPlan::restore($paginationBytes);
+        expect($paginationStatus)->toBe(1)
+            ->and($paginationPlan->complete)->toBeFalse()
+            ->and($paginationPlan->findings)->toContain([
+                'position' => 1, 'code' => 'wordpress-finding-body-wordpress-pagination-needs-review',
+                'source_id' => '17', 'field' => 'source_body',
+            ])
+            ->and($paginationBytes)->not->toContain($paginated)
+            ->and(file_get_contents($export))->toContain($paginated)
+            ->and(fn () => app(ImportJournal::class)->apply($paginationPlan->report(), $paginationPlan->digest()))
+            ->toThrow(DomainException::class)
+            ->and(Entry::count())->toBe(0);
+
+        foreach ([
+            'Intro<!-- wp:latest-posts /-->Outro',
+            'Intro<!-- wp:latest-posts --><!-- /wp:latest-posts -->Outro',
+            'Intro<!-- wp:latest-posts --><p>Stored fallback</p><!-- /wp:latest-posts -->Outro',
+            'Intro<!-- wp:block {"ref":42} /-->Outro',
+            '<p title="<!-- wp:latest-posts /-->">Intro</p>',
+            '<p>Intro</p><!-- off <!-- wp:latest-posts /-->',
+            '<!-- wp:paragraph {"metadata":{"\u0062indings":{"content":{"source":"core/post-meta","args":{"key":"hero"}}}}} --><p>Stored fallback</p><!-- /wp:paragraph -->',
+        ] as $unrenderedBlock) {
+            [$blockStatus, $blockBytes] = $preview($unrenderedBlock);
+            $blockPlan = ImportPlan::restore($blockBytes);
+            expect($blockStatus)->toBe(1)
+                ->and($blockPlan->complete)->toBeFalse()
+                ->and($blockPlan->findings)->toContain([
+                    'position' => 1, 'code' => 'wordpress-finding-body-wordpress-block-needs-review',
+                    'source_id' => '17', 'field' => 'source_body',
+                ])
+                ->and($blockBytes)->not->toContain($unrenderedBlock)
+                ->and(file_get_contents($export))->toContain($unrenderedBlock)
+                ->and(fn () => app(ImportJournal::class)->apply($blockPlan->report(), $blockPlan->digest()))
+                ->toThrow(DomainException::class)
+                ->and(Entry::count())->toBe(0);
+        }
+
+        foreach ([
+            '[contact-form-7 id="123"]', '[3dviewer]', '[my.plugin/]',
+            '[[contact-form-7 id="123"]', '[[contact-form-7 id="123"]]',
+            '[[foo]] text [/foo]', '[foo a="[[x"]]',
+        ] as $token) {
+            [$shortcodeStatus, $shortcodeBytes] = $preview('Intro '.$token.' Outro');
+            $shortcodePlan = ImportPlan::restore($shortcodeBytes);
+            expect($shortcodeStatus)->toBe(1)
+                ->and($shortcodePlan->complete)->toBeFalse()
+                ->and($shortcodePlan->findings)->toContain([
+                    'position' => 1, 'code' => 'wordpress-finding-body-wordpress-shortcode-needs-review',
+                    'source_id' => '17', 'field' => 'source_body',
+                ])
+                ->and($shortcodeBytes)->not->toContain($token)
+                ->and(file_get_contents($export))->toContain($token)
+                ->and(Entry::count())->toBe(0);
+        }
+        [$literalStatus] = $preview('<p>Docs show &lt;img&gt; as text.</p>');
+        expect($literalStatus)->toBe(0)
+            ->and($preview("2 < 3\n4")[0])->toBe(0);
+
+        foreach ([
+            '<p>Copy</p><img src="https://fixture.example.test/uploads/photo.jpg">',
+            '<!-- wp:embed --><p>https://fixture.example.test/uploads/photo.jpg</p><!-- /wp:embed -->',
+            '<div style="background-image:url(https://fixture.example.test/uploads/photo.jpg)">Cover</div>',
+            '<div style=background-image:url(https://fixture.example.test/uploads/photo.jpg)>Cover</div>',
+            '<div style="background-image:&#117;rl(https://fixture.example.test/uploads/photo.jpg)">Cover</div>',
+            '<table background=https://fixture.example.test/uploads/photo.jpg><tr><td>Cover</td></tr></table>',
+            '<style>.cover{background:url(https://fixture.example.test/uploads/photo.jpg)}</style><p>Cover</p>',
+            '<div data-image="https://fixture.example.test/uploads/photo.jpg">Cover</div>',
+            '<div data-background="/uploads/photo.jpg">Cover</div>',
+            '<p>Intro</p><image src="https://cdn.fixture.example.test/photo.jpg">',
+            '<p>Intro</p><input type=image src=https://cdn.fixture.example.test/photo.jpg>',
+            '<p>Intro</p><link rel=stylesheet href=https://cdn.fixture.example.test/theme.css>',
+            '<p><a href="https://fixture.example.test/wp-content/uploads/photo.jpg">A download</a></p>',
+        ] as $mediaBody) {
+            [$mediaStatus, $mediaBytes] = $preview($mediaBody);
+            expect($mediaStatus)->toBe(1)
+                ->and(ImportPlan::restore($mediaBytes)->findings)->toContain([
+                    'position' => 1, 'code' => 'wordpress-finding-body-inline-media-needs-rehosting',
+                    'source_id' => '17', 'field' => 'source_body',
+                ])->and($mediaBytes)->not->toContain('photo.jpg');
+        }
+
+        foreach ([
+            "Intro\n\nhttps://www.youtube.com/watch?v=x\n\nMore",
+            '<!-- wp:paragraph --><p>https://www.youtube.com/watch?v=x</p><!-- /wp:paragraph -->',
+        ] as $embedBody) {
+            [$embedStatus, $embedBytes] = $preview($embedBody);
+            $embedPlan = ImportPlan::restore($embedBytes);
+            expect($embedStatus)->toBe(1)
+                ->and($embedPlan->complete)->toBeFalse()
+                ->and($embedPlan->findings)->toContain([
+                    'position' => 1, 'code' => 'wordpress-finding-body-wordpress-autoembed-needs-review',
+                    'source_id' => '17', 'field' => 'source_body',
+                ])
+                ->and($embedBytes)->not->toContain('youtube.com')
+                ->and(file_get_contents($export))->toContain('youtube.com')
+                ->and(fn () => app(ImportJournal::class)->apply($embedPlan->report(), $embedPlan->digest()))
+                ->toThrow(DomainException::class)
+                ->and(Entry::count())->toBe(0);
+        }
+
+        foreach ([
+            '<p style="background-image:image-set(\'https://cdn.fixture.example.test/photo.jpg\' 1x)">Cover</p>',
+            '<p style="background:u\72l(https://cdn.fixture.example.test/photo.jpg)">Cover</p>',
+            '<style>@\69mport "https://cdn.fixture.example.test/theme.css";</style><p>Cover</p>',
+            '<p style="color:red">Styled</p>',
+        ] as $styleBody) {
+            [$styleStatus, $styleBytes] = $preview($styleBody);
+            $stylePlan = ImportPlan::restore($styleBytes);
+            expect($styleStatus)->toBe(1)
+                ->and($stylePlan->complete)->toBeFalse()
+                ->and($stylePlan->findings)->toContain([
+                    'position' => 1, 'code' => 'wordpress-finding-body-source-style-needs-review',
+                    'source_id' => '17', 'field' => 'source_body',
+                ])
+                ->and(fn () => app(ImportJournal::class)->apply($stylePlan->report(), $stylePlan->digest()))
+                ->toThrow(DomainException::class)
+                ->and(Entry::count())->toBe(0);
+        }
+
+        foreach ([
+            '<p>lead</p>'.str_repeat('<span>', 255).'deep'.str_repeat('</span>', 255).'<p>tail</p>',
+            '<p>Leading</p>'.str_repeat('<div>', 300)
+                .'<span style=background:url(https://fixture.example.test/uploads/photo.jpg)>Cover</span>'
+                .str_repeat('</div>', 300),
+        ] as $stoppedMarkup) {
+            [$markupStatus, $markupBytes] = $preview($stoppedMarkup);
+            $markupPlan = ImportPlan::restore($markupBytes);
+            expect($markupStatus)->toBe(1)
+                ->and($markupPlan->complete)->toBeFalse()
+                ->and($markupPlan->findings)->toContain([
+                    'position' => 1, 'code' => 'wordpress-finding-body-markup-not-parseable',
+                    'source_id' => '17', 'field' => 'source_body',
+                ])
+                ->and($markupBytes)->not->toContain('tail', 'photo.jpg')
+                ->and(file_get_contents($export))->toContain($stoppedMarkup)
+                ->and(fn () => app(ImportJournal::class)->apply($markupPlan->report(), $markupPlan->digest()))
+                ->toThrow(DomainException::class)
+                ->and(Entry::count())->toBe(0);
+        }
+
+        [$protectedStatus, $protectedBytes] = $preview($fullBody, 'fixture-password');
+        expect($protectedStatus)->toBe(1)
+            ->and(array_column(ImportPlan::restore($protectedBytes)->findings, 'code'))->toContain('wordpress-finding-body-is-password-protected')
+            ->and($protectedBytes)->not->toContain('fixture-password', 'with emphasis')
+            ->and($preview($fullBody, override: ['--wordpress-body' => ['post=unavailable']])[0])->toBe(1);
+
+        $command = [
+            'action' => 'apply', 'path' => $report, '--org' => 'home', '--site' => 'home', '--approval' => $plan->digest(),
+        ];
+        $drifted = ImportPlan::restore(str_replace($normalized, $fullBody, $bytes));
+        file_put_contents($report, $drifted->report());
+        expect($kernel->call('kitsune:import-drafts', array_replace($command, ['--approval' => $drifted->digest()])))->toBe(1)
+            ->and(Entry::count())->toBe(0)
+            ->and(ImportSource::count())->toBe(0);
+
+        file_put_contents($report, $bytes);
+        expect($kernel->call('kitsune:import-drafts', $command))->toBe(0);
+        $entry = Entry::query()->sole();
+        expect($entry->status)->toBe('draft')->and($entry->published_at)->toBeNull()
+            ->and($entry->values['source_body'])->toContain('<strong>with emphasis</strong>')
+            ->and($kernel->call('kitsune:import-drafts', $command))->toBe(0)
+            ->and(Entry::query()->sole()->id)->toBe($entry->id);
+
+        $image = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXWQAAAAASUVORK5CYII=', true);
+        file_put_contents($temporary.'/photo.png', $image);
+        $checksum = hash('sha256', $image);
+        $manifest = $temporary.'/media.json';
+        file_put_contents($manifest, json_encode([[
+            'source_type' => 'attachment', 'source_id' => '40', 'path' => 'photo.png', 'original_name' => 'photo.png',
+            'size' => strlen($image), 'sha256' => $checksum, 'entry_type_id' => $mediaType->id,
+        ]], JSON_THROW_ON_ERROR));
+        file_put_contents($acf, json_encode(['blocked' => false, 'groups' => [[
+            'post_types' => ['post'],
+            'fields' => [['name' => 'illustration', 'source_key' => 'field_cover', 'required' => false, 'proposed_kind' => 'media-reference']],
+        ]]], JSON_THROW_ON_ERROR));
+
+        $postMeta = <<<'XML'
+            <wp:postmeta><wp:meta_key>illustration</wp:meta_key><wp:meta_value>40</wp:meta_value></wp:postmeta>
+            <wp:postmeta><wp:meta_key>_illustration</wp:meta_key><wp:meta_value>field_cover</wp:meta_value></wp:postmeta>
+            XML;
+        $attachment = <<<'XML'
+            <item><title>Photo</title><wp:post_id>40</wp:post_id><wp:post_type>attachment</wp:post_type>
+              <wp:status>inherit</wp:status><wp:post_parent>17</wp:post_parent><wp:post_name>photo</wp:post_name>
+              <wp:post_date_gmt>2025-01-01 12:00:00</wp:post_date_gmt><content:encoded></content:encoded>
+              <wp:postmeta><wp:meta_key>_wp_attached_file</wp:meta_key><wp:meta_value>photo.png</wp:meta_value></wp:postmeta>
+            </item>
+            XML;
+        $disk = Storage::fake(MediaDisks::PRIVATE);
+        [$withMediaStatus, $withMediaBytes] = $preview('<p>Updated copy and a separately approved image.</p>', override: [
+            '--media-manifest' => $manifest, '--media-root' => $temporary,
+        ], postMeta: $postMeta, attachment: $attachment);
+        $withMedia = ImportPlan::restore($withMediaBytes);
+        expect($withMedia->findings)->toBe([])
+            ->and($withMediaStatus)->toBe(0)->and($withMedia->records[0]['links']['illustration'])->toBe([
+                ['source_type' => 'attachment', 'source_id' => '40'],
+            ])->and($disk->allFiles())->toBe([]);
+        file_put_contents($report, $withMediaBytes);
+        $applyMedia = array_replace($command, ['--approval' => $withMedia->digest()]);
+        expect($kernel->call('kitsune:import-drafts', array_replace($applyMedia, [
+            'action' => 'stage-media', '--media-root' => $temporary,
+        ])))->toBe(0)->and($kernel->call('kitsune:import-drafts', $applyMedia))->toBe(0);
+        $related = Entry::where('entry_type_id', $mediaType->id)->sole();
+        $file = MediaDelivery::fileFor($related);
+        expect($file?->visibility)->toBe('private')
+            ->and($file?->checksum)->toBe($checksum)
+            ->and($related->site_id)->toBe($this->home->id)
+            ->and($entry->fresh()->relationState())->toBe([$relation->id => [$related->id]])
+            ->and($entry->fresh()->values['source_body'])->toContain('Updated copy');
+    } finally {
+        (new Filesystem)->deleteDirectory($temporary);
+    }
+});
+
+it('holds source bodies whose invalid bytes could hide inline media from the parser', function (): void {
+    $storage = FieldStorage::create([
+        'handle' => 'source_body', 'type' => 'rich_text', 'settings' => [],
+        'pii_class' => 'none', 'cardinality' => 1,
+    ]);
+    Field::create([
+        'entry_type_id' => $this->type->id, 'field_storage_id' => $storage->id,
+        'label' => 'Body', 'is_required' => false,
+    ]);
+
+    foreach (["\0", "\xFF"] as $invalidByte) {
+        $body = '<p>Leading</p>'.$invalidByte
+            .'<span style=background:url(https://fixture.example.test/uploads/photo.jpg)>Cover</span>';
+        $source = [
+            'sha256' => hash('sha256', $body), 'blog' => 'https://fixture.example.test/blog',
+            'rows' => [[
+                'id' => '17', 'type' => 'post', 'status' => 'publish', 'parent' => '0',
+                'slug' => 'article', 'title' => 'Article', 'utc' => '2025-01-01 12:00:00',
+                'content_sha256' => hash('sha256', $body), 'body' => $body, 'meta' => [],
+            ]],
+        ];
+        $plan = app(WordPressSourceInput::class)->preview(
+            'direct', $source, 'invalid-body-fixture', '{"blocked":false,"groups":[]}',
+            ['post' => $this->type->id], true, [], null, ['post' => 'source_body'],
+        );
+
+        expect($plan->complete)->toBeFalse()
+            ->and($plan->findings)->toContain([
+                'position' => 1, 'code' => 'wordpress-finding-body-source-bytes-unverified',
+                'source_id' => '17', 'field' => 'source_body',
+            ])
+            ->and($plan->report())->not->toContain('photo.jpg')
+            ->and(Entry::count())->toBe(0);
+    }
+});
+
+it('scans comment-separated classic whitespace within the selected body budget', function (): void {
+    $storage = FieldStorage::create([
+        'handle' => 'source_body', 'type' => 'rich_text', 'settings' => [],
+        'pii_class' => 'none', 'cardinality' => 1,
+    ]);
+    Field::create([
+        'entry_type_id' => $this->type->id, 'field_storage_id' => $storage->id,
+        'label' => 'Body', 'is_required' => false,
+    ]);
+    $body = '<p>a</p>'.str_repeat("\n<!---->", 65000).'<p>b</p>';
+    $source = [
+        'sha256' => hash('sha256', $body), 'blog' => 'https://fixture.example.test/blog',
+        'rows' => [[
+            'id' => '17', 'type' => 'post', 'status' => 'publish', 'parent' => '0',
+            'slug' => 'article', 'title' => 'Article', 'utc' => '2025-01-01 12:00:00',
+            'content_sha256' => hash('sha256', $body), 'body' => $body, 'meta' => [],
+        ]],
+    ];
+    $plan = app(WordPressSourceInput::class)->preview(
+        'direct', $source, 'comment-separated-fixture', '{"blocked":false,"groups":[]}',
+        ['post' => $this->type->id], true, [], null, ['post' => 'source_body'],
+    );
+
+    expect(strlen($body))->toBeLessThan(524288)
+        ->and($plan->complete)->toBeTrue()
+        ->and($plan->findings)->toBe([])
+        ->and($plan->records[0]['values']['source_body'])->toContain('<p>a</p>', '<p>b</p>')
+        ->and(Entry::count())->toBe(0);
+
+    $nested = str_repeat('<!--wp:a', 65535).'-->';
+    $source['sha256'] = hash('sha256', $nested);
+    $source['rows'][0]['content_sha256'] = hash('sha256', $nested);
+    $source['rows'][0]['body'] = $nested;
+    $held = app(WordPressSourceInput::class)->preview(
+        'direct', $source, 'nested-marker-fixture', '{"blocked":false,"groups":[]}',
+        ['post' => $this->type->id], true, [], null, ['post' => 'source_body'],
+    );
+    expect($held->complete)->toBeFalse()
+        ->and($held->findings)->toContain([
+            'position' => 1, 'code' => 'wordpress-finding-body-wordpress-block-needs-review',
+            'source_id' => '17', 'field' => 'source_body',
+        ]);
+});

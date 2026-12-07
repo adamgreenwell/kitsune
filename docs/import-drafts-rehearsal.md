@@ -129,6 +129,59 @@ The positional path in database mode is the reviewed ACF report. The reader conf
 the source URL against the prefix's `home` option and requires InnoDB for a read-only
 repeatable-read snapshot. Configure source credentials in the host environment.
 
+## Review WordPress body fields
+
+Use `--wordpress-body=post=body` in raw WXR or offline database preview to map
+one WordPress post type to an existing single rich-text field on its destination
+entry type. Preview uses paragraph breaks and line breaks for plain-text bodies.
+Review the converted HTML in the report. It flags markup normalization and
+classic layout separately. A classic HTML body whose line breaks may change
+its WordPress layout holds approval for that source record. So does a WordPress
+block outside the supported static rich-text subset (paragraphs, headings,
+lists, quotes and code), including dynamic and reusable blocks even when they
+carry stored fallback HTML. Unsupported source elements such as `div`, tables,
+description lists, heading levels outside `h2`–`h4`, and styled inline wrappers
+also hold approval: unwrapping them would merge or erase visible structure.
+Attributes the destination would discard, including list numbering, IDs and
+classes, hold for the same reason. WordPress's `<!--nextpage-->` marker holds
+because removing it would join separately paginated source pages.
+Links whose URL schemes would be replaced with `#` also hold. To recover,
+replace raw classic line breaks with reviewed `<p>` or `<br>` markup **without retaining
+those raw newlines**. Rewrite unsupported elements and links as reviewed rich
+text, or put
+reviewed static block output in a separate WXR or offline database copy and
+preview again. Keep the original
+source available. Alternatively, leave that body unmapped and rebuild the
+destination draft manually. Blockers name the source ID and
+destination field. The report can contain unpublished content. Store it with
+the private source materials.
+Preview makes no destination changes. Apply checks the reviewed rich text against
+the current field and normalization before writing drafts.
+
+The reader retains up to 512 KiB per source body and 16 MiB of bodies per report.
+The normalized values also have a 16 MiB report budget. Password-protected bodies
+and recognized inline media hold approval. Media mentioned in a body needs reviewed
+rehosting before conversion can proceed. The preview also holds recognized
+URL-bearing attributes and CSS asset references that rich-text sanitization
+would remove. Any nonempty inline or embedded CSS style is held because the
+destination sanitizer removes it; review its layout and asset references in a
+separate source copy. A bare URL that WordPress may auto-embed also holds until
+its destination link, media or static representation is reviewed. The reader keeps the WordPress source
+bytes local and includes the original body digest in its source fingerprint.
+Unparseable or overly deep markup has its own blocker; simplify the markup in a
+separate reviewed source copy before previewing again. A source-byte verification
+blocker means the body could not be safely read or its digest did not match; check
+the export, encoding and source snapshot before retrying.
+The original WXR or offline database source remains the reference for held
+content; the report does not reproduce it. Shortcode-shaped tokens, including
+WordPress's `[[escaped]]` notation, hold approval because the source export
+cannot supply plugin renderers or reproduce escape behavior. Replace them with
+reviewed static output in a separate source copy or leave the body unmapped.
+For database input, confirm the source table and connection
+character sets before preview. A database with misdeclared text encoding can
+produce a self-consistent digest of mojibake; use a corrected offline source
+copy or reviewed WXR rather than guessing the original encoding in the adapter.
+
 ## Plan former addresses
 
 Once an approved draft import is complete, use `plan-redirects` with the same report,
