@@ -20,7 +20,7 @@ on:
         required: true
         type: string
       package-version:
-        description: Operator-verified release version without the leading v (for example 1.2.3)
+        description: Operator-verified Composer version, including a leading v when the tag has one
         required: true
         type: string
 
@@ -90,7 +90,7 @@ jobs:
         run: |
           set -u
           work="$RUNNER_TEMP/plugin-review"
-          [[ "$PACKAGE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][A-Za-z0-9.+-]+)?$ ]] || exit 2
+          [[ "$PACKAGE_VERSION" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([+-][A-Za-z0-9.+-]+)?$ ]] || exit 2
           python3 -I .github/scripts/unpack-plugin-submission.py \
             "$work/submission.zip" "$ARTIFACT_SHA256" "$DISTRIBUTION_SHA256" "$work/package"
           mkdir -m 700 "$work/reports"

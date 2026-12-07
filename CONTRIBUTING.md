@@ -323,8 +323,9 @@ php bin/check-plugin.php --strict "$installed"
 Use a disposable consumer and disable Composer plugins and scripts while installing the
 reviewed distribution. Use a consumer whose trusted Composer configuration selects that
 package. Pass its reviewed release version as the third `record` argument when the
-package manifest omits `version`. The receipt includes non-PHP files and the package metadata that
-influences Composer's installation. Keep the receipt from the review for the independent
+package manifest omits `version`, preserving a leading `v` when Composer records one.
+The receipt includes non-PHP files and the package metadata that influences
+Composer's installation. Keep the receipt from the review for the independent
 verification step. The service-free CI suite exercises this sequence and refuses changed
 files and changed resolver metadata. For runtime checks, use a trusted consumer and
 verify its generated autoloader and dependencies separately.
@@ -347,11 +348,12 @@ archive already downloaded and reviewed by the operator.
 ```
 
 Supply the artifact ID and SHA-256 from that upload and the commit SHA from its
-workflow run. Verify the three-part version against the release metadata
-(for example `1.2.3` for tag `v1.2.3`) and compute the SHA-256 of the original
-distribution before uploading. The provenance report records the supplied
-version. When `composer.json` omits its version, the package receipt uses the
-supplied version for comparison with the installed package.
+workflow run. Verify the Composer version against the release metadata,
+preserving the leading `v` when the tag has one (for example `v1.2.3` for tag
+`v1.2.3`), and compute the SHA-256 of the original distribution before uploading.
+The provenance report records the supplied version. When `composer.json` omits
+its version, the package receipt uses the supplied version for exact comparison
+with Composer's installed package metadata.
 
 The job checks both archives, inspects the package source, and retains the
 provenance, file receipt, and strict source report. Installation and runtime
