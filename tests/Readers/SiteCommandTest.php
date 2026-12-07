@@ -200,6 +200,79 @@ it('will not move a live address without --force, and the old one is free at onc
     ReaderFixture::forget();
 });
 
+it('requires confirmation to clear a live address and releases its public routes', function (): void {
+    ReaderFixture::mode($this->blog, 'sign-in');
+    ReaderFixture::forget();
+
+    $target = ['action' => 'address', '--org' => 'publisher', '--site' => 'blog'];
+    $address = 'https://blog.example';
+    expect(siteRun($target + ['url' => $address])[0])->toBe(0);
+    $this->readerGet($address.'/account/sign-in')->assertOk();
+    ReaderFixture::forget();
+
+    $clear = $target + ['--clear' => true];
+    expect(siteRun($clear))
+        ->toBe([1, 'Refusing: site [blog] answers at [blog.example] now, and clearing its address disables its public routes. Run it again with --force. Nothing was written.'])
+        ->and(siteClaim('blog'))->toBe([$address, 'blog.example', ''])
+        ->and(siteAudits(SiteCommand::ADDRESS_CLEARED))->toBe(0);
+
+    expect(siteRun($clear + ['--force' => true]))
+        ->toBe([0, 'Site [blog] is now admin-only. Before: [blog.example].'])
+        ->and(siteRun($clear))->toBe([0, 'Site [blog] is already admin-only. Nothing was written.'])
+        ->and(siteClaim('blog'))->toBe([null, null, null])
+        ->and(siteClaim('publisher-fr'))->toBe(['/publisher-fr', '', '/publisher-fr'])
+        ->and(Site::query()->withoutGlobalScopes()->findOrFail($this->blog->getKey())->url_strategy)->toBe('path')
+        ->and(DB::table('audit_log')->where('action', SiteCommand::ADDRESS_CLEARED)
+            ->get(['org_id', 'site_id', 'actor_id', 'target_id'])->map(fn ($row): array => (array) $row)->all())
+        ->toBe([['org_id' => $this->world['publisher']->getKey(), 'site_id' => null, 'actor_id' => null, 'target_id' => (string) $this->blog->getKey()]]);
+
+    $this->readerGet($address.'/account/sign-in')->assertNotFound();
+    ReaderFixture::forget();
+    expect(ReaderFixture::site($this->world['rival'], 'taken', 'Taken', $address)->canonical_host)->toBe('blog.example');
+    ReaderFixture::forget();
+});
+
+it('refuses an address with --clear before looking up its Org', function (): void {
+    expect(siteRun([
+        'action' => 'address', '--org' => 'nowhere', '--site' => 'blog',
+        'url' => 'https://blog.example', '--clear' => true, '--force' => true,
+    ]))->toBe([1, 'Refusing: use --clear without an address. Nothing was read or written.']);
+});
+
+it('preserves an address when clearing it cannot be audited', function (): void {
+    $target = ['action' => 'address', '--org' => 'publisher', '--site' => 'blog'];
+    expect(siteRun($target + ['url' => 'https://blog.example'])[0])->toBe(0);
+    AuditLog::creating(static fn () => throw new RuntimeException('audit down'));
+
+    expect(siteRun($target + ['--clear' => true, '--force' => true]))
+        ->toBe([1, 'audit down Nothing was written.'])
+        ->and(siteClaim('blog'))->toBe(['https://blog.example', 'blog.example', ''])
+        ->and(siteAudits(SiteCommand::ADDRESS_CLEARED))->toBe(0);
+});
+
+it('refuses a forced clear if another run moved the path on the same host', function (): void {
+    $target = ['action' => 'address', '--org' => 'publisher', '--site' => 'blog'];
+    expect(siteRun($target + ['url' => 'https://blog.example/first'])[0])->toBe(0);
+
+    $id = $this->blog->getKey();
+    $moved = false;
+    Site::retrieved(static function (Site $site) use ($id, &$moved): void {
+        if ($moved || $site->getKey() !== $id) {
+            return;
+        }
+
+        $moved = true;
+        DB::table('sites')->where('id', $id)->update([
+            'base_url' => 'https://blog.example/second', 'path_prefix' => '/second',
+        ]);
+    });
+
+    expect(siteRun($target + ['--clear' => true, '--force' => true]))
+        ->toBe([1, 'Refusing: site [blog] changed while this ran, so what it was about to replace is not what it read. Run it again. Nothing was written.'])
+        ->and(siteClaim('blog'))->toBe(['https://blog.example/second', 'blog.example', '/second'])
+        ->and(siteAudits(SiteCommand::ADDRESS_CLEARED))->toBe(0);
+});
+
 it('respells an address without --force, and writes nothing for the address it already has', function (): void {
     expect(siteRun(['action' => 'address', 'url' => 'https://blog.example', '--org' => 'publisher', '--site' => 'blog'])[0])->toBe(0);
 

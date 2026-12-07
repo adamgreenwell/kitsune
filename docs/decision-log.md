@@ -280,7 +280,7 @@ write behavior outlined in [architecture §6](architecture.md#6-migration-adapte
 
 ## ADR-008 — Build on full Filament v5 panels
 
-**Status:** Decided · 2026-09-07 · Amended 2026-11-27
+**Status:** Decided · 2026-09-07 · Amended 2026-11-27 and 2026-12-06
 
 Kitsune's admin is a Filament v5 panel — full panel builder, not a fork, not just standalone packages.
 
@@ -309,6 +309,26 @@ Filament 5.12.0 also keeps a stable audio drag callback and clears global drag l
 An idle detached audio element can still retain a listener.
 [Editable tables #355](https://github.com/adamgreenwell/kitsune/issues/355) ·
 [Audio preview #362](https://github.com/adamgreenwell/kitsune/issues/362)
+
+**Amended 2026-12-06.** Core temporarily requires `filament/filament: >=5.12.3 <5.12.5`.
+Filament 5.12.3 and 5.12.4 ship identical bytes for the five stock assets Kitsune replaces.
+A fresh skeleton install resolved 5.12.5, whose Code Editor, Markdown Editor, Rich Editor, File
+Upload and Support assets all changed. Filament published the stock assets and 16 browser tests
+failed. Lift the bound after building and qualifying the replacements on 5.12.5 through the normal
+skeleton install and asset publisher.
+[Browser job](https://github.com/adamgreenwell/kitsune/actions/runs/47665143009/job/146131346985)
+
+**Amended 2026-12-06.** Filament 5.12.5 is qualified with replacement assets rebuilt from its
+official source and updated locked JavaScript dependencies. Core now requires
+`filament/filament: >=5.12.3 <5.12.6`. Its publisher selects the reviewed replacement by the
+installed stock file's SHA-256, preserving the 5.12.3/5.12.4 build and selecting a separate
+5.12.5 build. The replacement digest also changes the browser cache key. The upper bound keeps a
+future stock asset change from silently dropping these fixes in a fresh install. The root lock
+resolves 5.12.5; an application already locked to 5.12.5 can update Core without downgrading
+Filament. The separately pinned rehearsal profile keeps its lock with its source commit and
+image tag until that profile is refreshed as one unit. The Filament publisher tests pin the
+stock and replacement hashes, published bytes and cache suffixes. The Code Editor, File
+Upload, Markdown Editor, Rich Editor and Support browser specs exercise the fixes on a fresh install.
 
 ---
 
@@ -1358,6 +1378,18 @@ php artisan kitsune:site address https://acme.example --org=acme --site=acme [--
 
 **Left as they are, and stated.** Taking an address away, so a site is admin-only again, still needs `tinker` (Adam, 2026-10-08: not in this pull request). A prefix under a panel's path, or ending in `account`, still saves and fails closed with a 404 (ADR-019's 2026-10-07 amendment); a fix for that belongs in `Site`, for every way in. A reader signed in on a site's old host signs in again on its new one. `kitsune:readers status` names a site with no address and points at this command.
 
+### Amendment — return a site to admin-only mode, 2026-12-04
+
+```sh
+php artisan kitsune:site address --clear --org=acme --site=acme --force
+```
+
+Clearing a live address uses the same confirmation, scoped lookup, host lock, and stale-claim check
+as moving it. It clears `base_url`, releasing the derived host and path. The former public and reader
+routes stop resolving to that Site. Its admin access, records, and address strategy remain available.
+The command refuses a URL with `--clear`, and repeating the clear on an already cleared Site succeeds.
+The first clear records `site.address_cleared` without a URL in the same transaction as the change.
+
 ### Amendment — a host-less site's mailed links, 2026-10-09
 
 **Status:** Amended · ADR-037, reader accounts' second part, as built
@@ -1903,6 +1935,16 @@ seed and query workload. Use the original paired browser cases above when
 reasoning about browser behavior at the floor. The portable browser stages have
 their own runtime and timing boundaries. Keep the #331 relation query
 investigation and realistic production concurrency as separate work.
+
+### Follow-up — Broad relation-picker query, 2026-11-26 (#331)
+
+[PR #449](https://github.com/adamgreenwell/kitsune/pull/449) shipped the picker
+change. In the paired MySQL million-entry browser run, the picker median went
+from 14.99 seconds to 1.06 seconds, including the one-second debounce. The
+related SELECT went from 13.93 seconds to 0.72 milliseconds at the median.
+[Issue #331](https://github.com/adamgreenwell/kitsune/issues/331) records the
+paired protocol and its separate baseline. InnoDB deep-page reads and realistic
+production concurrency still need their own measurements.
 
 ## ADR-028 — A generated column is named for its projection, not for its owner
 
@@ -12983,7 +13025,11 @@ existing scope rules.
   2026-09-24, does any request that draws the sweep's lottery after its response; the scheduled
   command is for an installation that runs one, as decision 4 says. Both are runbook changes with their own
   review, and the upload half of ADR-042's measurement waits on the first
-- [Storage benchmark at 10k / 100k / 1M entries](schema-scale-benchmark.md) has measured results. The portable end-to-end launcher remains open (#261)
+- **Schema-scale follow-ups.** The [benchmark report](schema-scale-benchmark.md)
+  and [portable reproduction guide](schema-scale-reproduction.md) cover the
+  10k, 100k and 1M fixtures. The private benchmark trial has separate follow-up
+  in [#261](https://github.com/adamgreenwell/kitsune/issues/261). InnoDB
+  deep-page reads and realistic production concurrency remain open.
 - ~~Blueprint rollback semantics when content already exists~~ — **settled by ADR-039.** Removal is refused while any entry or revision holds data, and there is no rollback: `is_locked` is permanent and both cascade guards count `withTrashed()`, so the reachable states are applied, and gone with the data destroyed. — and built: `kitsune:blueprint reverse` (ADR-039, the reverse, as built).
 - Implement ADR-017’s group references and exact row pins in the translation-aware public schema and renderer.
 - **Name/trademark clearance** — no PHP/CMS collision, but Mozilla's support platform and a Rust ActivityPub project both use "Kitsune." Confirm availability in software/SaaS classes **before** spending on a logo.
