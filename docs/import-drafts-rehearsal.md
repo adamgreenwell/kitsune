@@ -29,7 +29,9 @@ committed receipt. An independently changed destination entry or schema requires
 
 For media, add `--media-manifest` and `--media-root` to preview. The manifest is a JSON array
 whose entries specify `source_type`, `source_id`, `path`, `original_name`, `size` in bytes,
-`sha256` and the destination `entry_type_id` for an enabled media type. Each path is relative
+`sha256` and the destination `entry_type_id` for an enabled media type. Each `source_type` and
+`source_id` pair must be unique across the drafts and media manifest. Preview reports a
+repeated media identity at its position after the draft rows. Each path is relative
 to the local source directory. Run `stage-media` with the approved report, digest and media root
 before applying. For a completed report, `purge-staged-media` takes the same report and approved
 digest and verifies the managed file before removing its staging copy. For an abandoned report,
