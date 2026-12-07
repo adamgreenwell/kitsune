@@ -13,10 +13,18 @@ use Kitsune\Core\Tests\CommerceTestCase;
 use Kitsune\Core\Tests\LevelZeroTestCase;
 use Kitsune\Core\Tests\ModuleLifecycleTestCase;
 use Kitsune\Core\Tests\ReaderTestCase;
+use Kitsune\Core\Tests\SiteTokenTestCase;
+use Kitsune\Core\Tests\SiteTokenUlidTestCase;
+use Kitsune\Core\Tests\SiteTokenUuidTestCase;
 use Kitsune\Core\Tests\TestCase;
 use Kitsune\Core\Tests\UlidHostTestCase;
 
 uses(TestCase::class)->in(__DIR__.'/Core');
+
+// The optional token table is migrated with the host fixture before native engines open test transactions.
+uses(SiteTokenTestCase::class)->in(__DIR__.'/SiteTokens');
+uses(SiteTokenUlidTestCase::class)->in(__DIR__.'/SiteTokensUlid');
+uses(SiteTokenUuidTestCase::class)->in(__DIR__.'/SiteTokensUuid');
 
 uses(CommerceTestCase::class)->in(__DIR__.'/Commerce');
 
