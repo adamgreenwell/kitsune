@@ -9,6 +9,7 @@
 declare(strict_types=1);
 
 use Illuminate\Auth\GenericUser;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -248,6 +249,21 @@ it('uses current account membership and owner reads after a rival changes an old
         };
     }
 
+    $attemptedGrantQueries = [];
+    $completedGrantQueries = [];
+    if ($snapshotIsolation && $changed === 'grant') {
+        // A stale plain read would also refuse a newly granted member. Pair attempted
+        // SQL with completed SQL so the rejected membership lock is observable.
+        $connection->beforeExecuting(function (string $query, array $bindings) use (&$attemptedGrantQueries): void {
+            $attemptedGrantQueries[] = ['sql' => strtolower($query), 'bindings' => $bindings];
+        });
+        $connection->listen(function (QueryExecuted $query) use ($connection, &$completedGrantQueries): void {
+            if ($query->connection === $connection) {
+                $completedGrantQueries[] = ['sql' => strtolower($query->sql), 'bindings' => $query->bindings];
+            }
+        });
+    }
+
     if ($snapshotIsolation) {
         // With MariaDB snapshot isolation, a locking read can reject the stale
         // transaction before the authentication or mode check can finish.
@@ -256,6 +272,13 @@ it('uses current account membership and owner reads after a rival changes an old
         } else {
             expect(fn () => $this->authentication->confirm($this->password)->assertCurrent())
                 ->toThrow(CredentialAuthenticationRefused::class);
+        }
+        if ($changed === 'grant') {
+            expect($attemptedGrantQueries)->toHaveCount(count($completedGrantQueries) + 1)
+                ->and(array_slice($attemptedGrantQueries, 0, -1))->toBe($completedGrantQueries);
+            $failedQuery = $attemptedGrantQueries[count($attemptedGrantQueries) - 1] ?? ['sql' => '', 'bindings' => []];
+            expect($failedQuery['sql'])->toContain('from `org_user`', 'for update')
+                ->and($failedQuery['bindings'])->toBe([$orgId, $userId]);
         }
 
         if ($connection->transactionLevel() > 0) {

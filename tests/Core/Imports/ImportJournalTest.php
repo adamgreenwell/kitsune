@@ -14,16 +14,20 @@ use Illuminate\Filesystem\Filesystem;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Once;
 use Kitsune\Core\Console\ImportDraftsCommand;
 use Kitsune\Core\Http\Middleware\ResolveSiteFromRequest;
 use Kitsune\Core\Http\Middleware\SetSiteLocale;
 use Kitsune\Core\Imports\ImportJournal;
+use Kitsune\Core\Imports\ImportMediaAsset;
 use Kitsune\Core\Imports\ImportPlan;
 use Kitsune\Core\Imports\ImportRedirectPlan;
 use Kitsune\Core\Imports\ImportSchema;
 use Kitsune\Core\Imports\StructuredDraftInput;
 use Kitsune\Core\Imports\WordPressSourceInput;
+use Kitsune\Core\Media\MediaDelivery;
+use Kitsune\Core\Media\MediaDisks;
 use Kitsune\Core\Models\AuditLog;
 use Kitsune\Core\Models\Entry;
 use Kitsune\Core\Models\EntryType;
@@ -579,6 +583,43 @@ it('uses the registered operator command for an exact preview, apply and status'
     }
 });
 
+it('explains a stale approval without changing the imported draft', function (): void {
+    $draft = journalFixtureDraft($this->type);
+    $first = $this->journal->preview('catalogue', 'json', hash('sha256', 'first snapshot'), [$draft], true);
+    $stale = $this->journal->preview(
+        'catalogue', 'json', hash('sha256', 'second snapshot'), [array_replace($draft, ['title' => 'Update'])], true,
+    );
+    [$entryId] = $this->journal->apply($first->report(), $first->digest());
+    $kernel = app(Kernel::class);
+    $kernel->registerCommand(app(ImportDraftsCommand::class));
+    $path = tempnam(sys_get_temp_dir(), 'kitsune-stale-approval-');
+    if ($path === false) {
+        throw new RuntimeException('Could not allocate fixture input.');
+    }
+
+    try {
+        file_put_contents($path, $stale->report());
+        $output = new BufferedOutput;
+        $exit = $kernel->call('kitsune:import-drafts', [
+            'action' => 'apply',
+            'path' => $path,
+            '--org' => 'home',
+            '--site' => 'home',
+            '--approval' => $stale->digest(),
+        ], $output);
+
+        $entry = Entry::findOrFail($entryId);
+        expect($exit)->toBe(1)
+            ->and($output->fetch())->toContain('The approved destination revision is stale.')
+            ->and($entry->title)->toBe($draft['title'])
+            ->and($entry->revisions()->count())->toBe(1)
+            ->and(ImportActionReceipt::count())->toBe(1)
+            ->and($this->journal->progress($stale->report(), $stale->digest())[0]['outcome'])->toBe('pending');
+    } finally {
+        unlink($path);
+    }
+});
+
 it('approves a local WordPress projection through the command and refuses its source findings', function (): void {
     $kernel = app(Kernel::class);
     $kernel->registerCommand(app(ImportDraftsCommand::class));
@@ -820,6 +861,49 @@ it('validates custom fields through the same contract as the Site API in both fo
         ->and($entry->fresh()->values)->toBe(['summary' => 'Updated summary', 'sort_order' => 7]);
 });
 
+it('previews quoted CSV records independently of the PHP regex limits', function (): void {
+    $storage = FieldStorage::create([
+        'handle' => 'summary', 'type' => 'textarea', 'pii_class' => 'none', 'cardinality' => 1,
+    ]);
+    Field::create([
+        'entry_type_id' => $this->type->id, 'field_storage_id' => $storage->id, 'label' => 'Summary',
+    ]);
+    $header = "source_type,source_id,entry_type,title,slug,values_json\r\n";
+    $summary = str_repeat('Printed "book". ', 1500);
+    $values = json_encode(['summary' => $summary], JSON_THROW_ON_ERROR);
+    $row = 'article,0042,catalogue,"Annual, ""quoted""'."\r\n".'reference",reference,"'
+        .str_replace('"', '""', $values)."\"\r\n";
+    $preview = fn (string $record) => app(StructuredDraftInput::class)->preview(
+        'csv', 'catalogue', $header.$record, ['catalogue' => $this->type->id], true,
+    );
+    $reference = $preview($row);
+    $jit = (string) ini_get('pcre.jit');
+    $backtrack = (string) ini_get('pcre.backtrack_limit');
+
+    try {
+        expect(ini_set('pcre.jit', '0'))->not->toBeFalse()
+            ->and(ini_set('pcre.backtrack_limit', '3000'))->not->toBeFalse();
+        $constrained = $preview($row);
+        $afterQuote = $preview(str_replace('reference",reference,', 'reference"x,reference,', $row));
+        $unclosed = $preview(substr($row, 0, -3));
+    } finally {
+        ini_set('pcre.backtrack_limit', $backtrack);
+        ini_set('pcre.jit', $jit);
+    }
+
+    expect($reference->complete)->toBeTrue()
+        ->and($constrained->report())->toBe($reference->report())
+        ->and($constrained->records[0]['source_id'])->toBe('0042')
+        ->and($constrained->records[0]['title'])->toBe("Annual, \"quoted\"\r\nreference")
+        ->and($constrained->records[0]['values']['summary'])->toBe($summary)
+        ->and($afterQuote->complete)->toBeFalse()
+        ->and(array_column($afterQuote->findings, 'position'))->toBe([1])
+        ->and($unclosed->complete)->toBeFalse()
+        ->and($unclosed->findings)->toBe($afterQuote->findings)
+        ->and(Entry::count())->toBe(0)
+        ->and(ImportSource::count())->toBe(0);
+});
+
 it('resolves ordered forward links by typed source ID and resumes atomically after a link receipt fails', function (): void {
     $storage = FieldStorage::create([
         'handle' => 'related_drafts', 'type' => 'relation', 'settings' => ['targetTypes' => ['catalogue']],
@@ -874,6 +958,90 @@ it('resolves ordered forward links by typed source ID and resumes atomically aft
         ->and($entry->fresh()->relationState())->toBe([]);
 });
 
+it('reuses ordered draft links and private media when a reviewed CSV becomes JSON', function (): void {
+    $assetType = EntryType::create(['handle' => 'catalogue_asset', 'name' => 'Asset', 'plural_name' => 'Assets', 'is_media' => true]);
+    $fields = [];
+    foreach (['related' => [$this->type->handle, 2], 'illustration' => [$assetType->handle, 1]] as $handle => [$target, $cardinality]) {
+        $storage = FieldStorage::create([
+            'handle' => $handle, 'type' => 'relation', 'settings' => ['targetTypes' => [$target]],
+            'pii_class' => 'none', 'cardinality' => $cardinality,
+        ]);
+        Field::create(['entry_type_id' => $this->type->id, 'field_storage_id' => $storage->id, 'label' => ucfirst($handle)]);
+        $fields[$handle] = $storage->id;
+    }
+
+    $rows = [
+        ['article', '0042', 'Notebook', 'notebook', [
+            'related' => [
+                ['source_type' => 'review', 'source_id' => '42'],
+                ['source_type' => 'article', 'source_id' => '42'],
+            ],
+            'illustration' => [['source_type' => 'attachment', 'source_id' => '01']],
+        ]],
+        ['article', '42', 'Monitor', 'monitor', (object) []],
+        ['review', '42', 'Monitor review', 'monitor-review', (object) []],
+    ];
+    $csv = fopen('php://memory', 'w+');
+    fputcsv($csv, ['source_type', 'source_id', 'entry_type', 'title', 'slug', 'links_json'], escape: '');
+    $json = [];
+    foreach ($rows as [$kind, $id, $title, $slug, $links]) {
+        fputcsv($csv, [$kind, $id, 'device', $title, $slug, json_encode($links, JSON_THROW_ON_ERROR)], escape: '');
+        $json[] = ['source_type' => $kind, 'source_id' => $id, 'entry_type' => 'device', 'title' => $title, 'slug' => $slug, 'links' => $links];
+    }
+
+    rewind($csv);
+    $csvBytes = stream_get_contents($csv);
+    fclose($csv);
+
+    $root = sys_get_temp_dir().'/kitsune-import-format-'.bin2hex(random_bytes(8));
+    $disk = Storage::fake(MediaDisks::PRIVATE);
+    mkdir($root, 0700);
+    try {
+        $image = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXWQAAAAASUVORK5CYII=', true);
+        file_put_contents($root.'/photo.png', $image);
+        $checksum = hash('sha256', $image);
+        $media = [ImportMediaAsset::fromDescriptor((object) [
+            'source_type' => 'attachment', 'source_id' => '01', 'path' => 'photo.png',
+            'original_name' => 'photo.png', 'size' => strlen($image), 'sha256' => $checksum, 'entry_type_id' => $assetType->id,
+        ])];
+        $input = app(StructuredDraftInput::class);
+        $types = ['device' => $this->type->id];
+        $csvPlan = $input->preview('csv', 'catalogue', $csvBytes, $types, true, $media, $root);
+        expect($csvPlan->complete)->toBeTrue()
+            ->and(Entry::count())->toBe(0)
+            ->and($disk->allFiles())->toBe([]);
+
+        $this->journal->stageMedia($csvPlan->report(), $csvPlan->digest(), $root);
+        [$notebook, $article, $review] = $ids = $this->journal->apply($csvPlan->report(), $csvPlan->digest());
+        $this->journal->purgeStagedMedia($csvPlan->report(), $csvPlan->digest());
+        $asset = Entry::where('entry_type_id', $assetType->id)->sole();
+        $entry = Entry::findOrFail($notebook);
+        $links = [$fields['related'] => [$review, $article], $fields['illustration'] => [$asset->id]];
+        expect($entry->relationState())->toBe($links);
+        $revision = $entry->revisions()->latest('id')->firstOrFail()->id;
+
+        $jsonPlan = $input->preview('json', 'catalogue', json_encode($json, JSON_THROW_ON_ERROR), $types, true, $media, $root);
+        expect($jsonPlan->complete)->toBeTrue()->and($jsonPlan->digest())->not->toBe($csvPlan->digest());
+        $this->journal->stageMedia($jsonPlan->report(), $jsonPlan->digest(), $root);
+        expect($this->journal->apply($jsonPlan->report(), $jsonPlan->digest()))->toBe($ids)
+            ->and($this->journal->executionReport($jsonPlan->report(), $jsonPlan->digest())['media'][0]['outcome'])->toBe('reused')
+            ->and($this->journal->apply($jsonPlan->report(), $jsonPlan->digest()))->toBe($ids);
+        $this->journal->purgeStagedMedia($jsonPlan->report(), $jsonPlan->digest());
+
+        $file = MediaDelivery::fileFor($asset->fresh());
+        expect($file)->not->toBeNull();
+        expect($entry->fresh()->relationState())->toBe($links)
+            ->and($entry->revisions()->latest('id')->firstOrFail()->id)->toBe($revision)
+            ->and(ImportMapping::count())->toBe(4)
+            ->and(Entry::count())->toBe(4)
+            ->and($file->visibility)->toBe('private')
+            ->and($disk->allFiles())->toBe([$file->path])
+            ->and($disk->get($file->path))->toBe($image);
+    } finally {
+        (new Filesystem)->deleteDirectory($root);
+    }
+});
+
 it('requires a fresh approval when a destination field changes without changing the source bytes', function (): void {
     $storage = FieldStorage::create([
         'handle' => 'summary', 'type' => 'text', 'pii_class' => 'none', 'cardinality' => 1,
@@ -905,6 +1073,48 @@ it('requires a fresh approval when a destination field changes without changing 
         ->and($this->journal->apply($revised->report(), $revised->digest()))->toBe($committed)
         ->and(ImportActionReceipt::count())->toBe(1);
 });
+
+it('keeps committed receipts and holds pending actions after a schema edit', function (array $slugs, array $outcomes): void {
+    $storage = FieldStorage::create([
+        'handle' => 'summary', 'type' => 'text', 'pii_class' => 'none', 'cardinality' => 1,
+    ]);
+    $field = Field::create([
+        'entry_type_id' => $this->type->id, 'field_storage_id' => $storage->id, 'label' => 'Summary',
+    ]);
+    $relation = FieldStorage::create([
+        'handle' => 'related_drafts', 'type' => 'relation', 'cardinality' => 1, 'pii_class' => 'none',
+    ]);
+    Field::create(['entry_type_id' => $this->type->id, 'field_storage_id' => $relation->id, 'label' => 'Related drafts']);
+    $base = [
+        'entry_type' => 'catalogue', 'source_type' => 'article', 'source_id' => '1',
+        'title' => 'First', 'slug' => 'first', 'values' => ['summary' => 'Present either way'],
+    ];
+    $first = $base + ['links' => ['related_drafts' => [['source_type' => 'article', 'source_id' => '2']]]];
+    $second = array_replace($base, ['source_id' => '2', 'title' => 'Second', 'slug' => 'second']);
+    $bytes = json_encode([$first, $second], JSON_THROW_ON_ERROR);
+    $plan = app(StructuredDraftInput::class)->preview('json', 'catalogue', $bytes, ['catalogue' => $this->type->id], true);
+    expect($plan->complete)->toBeTrue();
+
+    ImportActionReceipt::created(static function (ImportActionReceipt $receipt) use ($field, $slugs): void {
+        if ($receipt->position === count($slugs)) {
+            $field->update(['is_required' => true]);
+        }
+    });
+
+    expect(fn () => $this->journal->apply($plan->report(), $plan->digest()))
+        ->toThrow(DomainException::class, 'destination schema changed')
+        ->and(Entry::orderBy('id')->pluck('slug')->all())->toBe($slugs)
+        ->and(Entry::where('slug', 'first')->firstOrFail()->relationState())->toBe([])
+        ->and(ImportMapping::count())->toBe(count($slugs))
+        ->and(ImportActionReceipt::count())->toBe(count($slugs));
+
+    $status = $this->journal->executionReport($plan->report(), $plan->digest());
+    expect($status['state'])->toBe('active')
+        ->and(array_column($status['records'], 'outcome'))->toBe($outcomes);
+})->with([
+    'before the next draft' => [['first'], ['created', 'pending', 'pending']],
+    'before linking drafts' => [['first', 'second'], ['created', 'created', 'pending']],
+]);
 
 it('plans former addresses from committed import identities and holds unroutable paths', function (): void {
     $theme = sys_get_temp_dir().'/kitsune-import-redirect-theme-'.bin2hex(random_bytes(8));

@@ -267,13 +267,13 @@ final class MediaStream
     }
 
     /**
-     * Whether the file's bytes are there — what the landing page asks after the yes, so a reader is not offered a link
-     * that would answer 404. An existence check, not an open: on an object store that is a HEAD, not a GET.
+     * Whether the file exists at its exact path. An authorized reader's landing page uses this to offer the download.
+     * On S3 this checks the object with HEAD and skips listing the prefix.
      */
     public static function present(Entry $entry, MediaFile $file): bool
     {
         try {
-            $present = Storage::disk((string) $file->disk)->exists((string) $file->path);
+            $present = Storage::disk((string) $file->disk)->fileExists((string) $file->path);
         } catch (FilesystemException) {
             $present = false;
         }
