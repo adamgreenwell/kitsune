@@ -38,6 +38,7 @@ final readonly class StructuredDraftInput
         bool $complete,
         array $media = [],
         ?string $mediaRoot = null,
+        bool $mediaIncluded = false,
     ): ImportPlan {
         if (! mb_check_encoding($bytes, 'UTF-8')) {
             throw new InvalidArgumentException('The structured import must use UTF-8.');
@@ -94,7 +95,10 @@ final readonly class StructuredDraftInput
             ];
         }
 
-        return $this->journal->preview($sourceKey, $format.':v1', hash('sha256', $bytes), $drafts, $complete, $media, $mediaRoot);
+        return $this->journal->preview(
+            $sourceKey, $format.':v1', hash('sha256', $bytes), $drafts, $complete, $media, $mediaRoot,
+            mediaIncluded: $mediaIncluded,
+        );
     }
 
     /** @return list<array<string, mixed>> */

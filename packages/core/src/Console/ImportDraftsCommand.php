@@ -97,7 +97,10 @@ final class ImportDraftsCommand extends Command
                     'wordpress-direct', 'wordpress-wxr' => $wordPress->preview(
                         substr($format, strlen('wordpress-')), $source, $this->readInput(), $destination, $complete, $media, $mediaRoot,
                     ),
-                    default => $input->preview($format, $source, $this->readInput(), $destination, $complete, $media, $mediaRoot),
+                    default => $input->preview(
+                        $format, $source, $this->readInput(), $destination, $complete, $media, $mediaRoot,
+                        mediaIncluded: $this->option('media-manifest') !== null,
+                    ),
                 };
                 $this->output->write($plan->report(), false, OutputInterface::OUTPUT_RAW);
 

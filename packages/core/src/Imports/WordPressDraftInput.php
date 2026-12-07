@@ -126,6 +126,7 @@ final readonly class WordPressDraftInput
             $sourceKey, 'wordpress:'.$mode.':v1', $snapshot ?? hash('sha256', $projection), $drafts, $complete,
             $media, $mediaRoot,
             ['blockers' => $blockers, 'notices' => array_values($notices)], $confirmedBlog,
+            mediaIncluded: true,
         );
     }
 
