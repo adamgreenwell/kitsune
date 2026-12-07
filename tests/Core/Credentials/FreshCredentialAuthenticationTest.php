@@ -9,6 +9,7 @@
 declare(strict_types=1);
 
 use Illuminate\Auth\GenericUser;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -179,6 +180,9 @@ it('uses current account membership and owner reads after a rival changes an old
     if (! in_array($connection->getDriverName(), ['mysql', 'mariadb'], true)) {
         $this->markTestSkipped('This two-connection proof measures MySQL/MariaDB repeatable-read semantics.');
     }
+    $snapshotIsolation = $connection->getDriverName() === 'mariadb'
+        && ($connection->selectOne("SHOW SESSION VARIABLES LIKE 'innodb_snapshot_isolation'")->Value ?? null) === 'ON';
+
     $default = DB::getDefaultConnection();
     config(['database.connections.credential-auth-rival' => config('database.connections.'.$default)]);
     $rival = DB::connection('credential-auth-rival');
@@ -218,21 +222,24 @@ it('uses current account membership and owner reads after a rival changes an old
     $oldAssignments = $connection->table('role_user')->where('user_id', $userId)->count();
     $oldOwner = $connection->table('roles')->where('id', $roleId)->value('is_owner');
     expect($connection->table('org_credential_modes')->where('org_id', $orgId)->count())->toBe(0);
+    $auditBefore = $rival->table('audit_log')->where('org_id', $orgId)->count();
+    $value = Fx::value('', 40);
+    $refuseWithoutPassword = function (CredentialRefusal ...$expected) use ($value): void {
+        try {
+            Fx::writer()->set(Fx::SHARED, null, $value);
+            $this->fail('a live-mode credential write was accepted without fresh authentication');
+        } catch (CredentialRefused $failure) {
+            expect(in_array($failure->reason, $expected, true))->toBeTrue()
+                ->and($failure->getPrevious())->toBeNull();
+        }
+    };
+
     if ($changed === 'grant') {
         $rival->table('org_user')->insert(['org_id' => $orgId, 'user_id' => $userId]);
         $rival->table('role_user')->insert(['role_id' => $roleId, 'user_id' => $userId]);
         expect(TestUser::query()->whereKey($userId)->first())->toBeNull();
-        $this->authentication->confirm($this->password)->assertCurrent();
     } elseif ($changed === 'mode') {
         $rival->table('org_credential_modes')->insert(['org_id' => $orgId, 'mode' => 'live', 'changed_at' => now()]);
-        try {
-            Fx::writer()->set(Fx::SHARED, null, Fx::value('', 40));
-            $this->fail('an older test-mode snapshot bypassed live authentication');
-        } catch (CredentialRefused $failure) {
-            expect($failure->reason)->toBe(CredentialRefusal::FreshAuthentication);
-        }
-        Fx::writer()->set(Fx::SHARED, null, Fx::value('', 40), $this->password);
-        expect($connection->table('credentials')->where('org_id', $orgId)->count())->toBe(1);
     } else {
         match ($changed) {
             'password' => $rival->table('users')->where('id', $userId)->update(['password' => Hash::make('the newer password')]),
@@ -240,13 +247,72 @@ it('uses current account membership and owner reads after a rival changes an old
             'assignment' => $rival->table('role_user')->where('user_id', $userId)->delete(),
             'role' => $rival->table('roles')->where('id', $roleId)->update(['is_owner' => false]),
         };
-        expect(fn () => $this->authentication->confirm($this->password))->toThrow(CredentialAuthenticationRefused::class);
+    }
+
+    $attemptedGrantQueries = [];
+    $completedGrantQueries = [];
+    if ($snapshotIsolation && $changed === 'grant') {
+        // A stale plain read would also refuse a newly granted member. Pair attempted
+        // SQL with completed SQL so the rejected membership lock is observable.
+        $connection->beforeExecuting(function (string $query, array $bindings) use (&$attemptedGrantQueries): void {
+            $attemptedGrantQueries[] = ['sql' => strtolower($query), 'bindings' => $bindings];
+        });
+        $connection->listen(function (QueryExecuted $query) use ($connection, &$completedGrantQueries): void {
+            if ($query->connection === $connection) {
+                $completedGrantQueries[] = ['sql' => strtolower($query->sql), 'bindings' => $query->bindings];
+            }
+        });
+    }
+
+    if ($snapshotIsolation) {
+        // With MariaDB snapshot isolation, a locking read can reject the stale
+        // transaction before the authentication or mode check can finish.
+        if ($changed === 'mode') {
+            $refuseWithoutPassword(CredentialRefusal::FreshAuthentication, CredentialRefusal::Race);
+        } else {
+            expect(fn () => $this->authentication->confirm($this->password)->assertCurrent())
+                ->toThrow(CredentialAuthenticationRefused::class);
+        }
+        if ($changed === 'grant') {
+            expect($attemptedGrantQueries)->toHaveCount(count($completedGrantQueries) + 1)
+                ->and(array_slice($attemptedGrantQueries, 0, -1))->toBe($completedGrantQueries);
+            $failedQuery = $attemptedGrantQueries[count($attemptedGrantQueries) - 1] ?? ['sql' => '', 'bindings' => []];
+            expect($failedQuery['sql'])->toContain('from `org_user`', 'for update')
+                ->and($failedQuery['bindings'])->toBe([$orgId, $userId]);
+        }
+
+        if ($connection->transactionLevel() > 0) {
+            $connection->rollBack();
+        }
+
+        expect($connection->transactionLevel())->toBe(0)
+            ->and($connection->getPdo()->inTransaction())->toBeFalse()
+            ->and($rival->table('credentials')->where('org_id', $orgId)->count())->toBe(0)
+            ->and($rival->table('audit_log')->where('org_id', $orgId)->count())->toBe($auditBefore);
+        $connection->beginTransaction();
+    }
+
+    if ($changed === 'grant') {
+        $this->authentication->confirm($this->password)->assertCurrent();
+    } elseif ($changed === 'mode') {
+        $refuseWithoutPassword(CredentialRefusal::FreshAuthentication);
+        Fx::writer()->set(Fx::SHARED, null, $value, $this->password);
+        expect($connection->table('credentials')->where('org_id', $orgId)->count())->toBe(1);
+    } else {
+        expect(fn () => $this->authentication->confirm($this->password))
+            ->toThrow(CredentialAuthenticationRefused::class);
         if ($changed === 'password') {
             $this->authentication->confirm('the newer password')->assertCurrent();
         } else {
-            expect(fn () => $this->authentication->confirm(null, requirePassword: false))->toThrow(CredentialAuthenticationRefused::class);
+            expect(fn () => $this->authentication->confirm(null, requirePassword: false))
+                ->toThrow(CredentialAuthenticationRefused::class);
         }
     }
+
+    if ($snapshotIsolation) {
+        return;
+    }
+
     expect($connection->table('users')->where('id', $userId)->value('password'))->toBe($oldHash)
         ->and($connection->table('org_user')->where('user_id', $userId)->count())->toBe($oldMembership)
         ->and($connection->table('role_user')->where('user_id', $userId)->count())->toBe($oldAssignments)
