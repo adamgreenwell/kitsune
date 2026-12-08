@@ -60,7 +60,7 @@ use Throwable;
 final class ImportDraftsCommand extends Command
 {
     protected $signature = 'kitsune:import-drafts
-        {action : preview, digest, stage-media, apply, status, purge-staged-media, abandon, wordpress-addresses, plan-redirects, redirect-digest or apply-redirects}
+        {action : preview, summarize, digest, stage-media, apply, status, purge-staged-media, abandon, wordpress-addresses, plan-redirects, redirect-digest or apply-redirects}
         {path : Local draft input, WordPress export, reviewed ACF report or exact approval report}
         {--org= : Destination Org slug}
         {--site= : Destination Site handle}
@@ -127,8 +127,8 @@ final class ImportDraftsCommand extends Command
 
         try {
             $action = $this->argument('action');
-            if (! in_array($action, ['preview', 'digest', 'stage-media', 'apply', 'status', 'purge-staged-media', 'abandon', 'wordpress-addresses', 'plan-redirects', 'redirect-digest', 'apply-redirects'], true)) {
-                throw new InvalidArgumentException('Choose preview, digest, stage-media, apply, status, purge-staged-media, abandon, wordpress-addresses, plan-redirects, redirect-digest or apply-redirects.');
+            if (! in_array($action, ['preview', 'summarize', 'digest', 'stage-media', 'apply', 'status', 'purge-staged-media', 'abandon', 'wordpress-addresses', 'plan-redirects', 'redirect-digest', 'apply-redirects'], true)) {
+                throw new InvalidArgumentException('Choose preview, summarize, digest, stage-media, apply, status, purge-staged-media, abandon, wordpress-addresses, plan-redirects, redirect-digest or apply-redirects.');
             }
 
             $org = Org::query()->useWritePdo()->where('slug', $this->requiredOption('org'))->first();
@@ -233,6 +233,16 @@ final class ImportDraftsCommand extends Command
             }
 
             $bytes = $this->readInput();
+            if ($action === 'summarize') {
+                $plan = ImportPlan::restore($bytes);
+                if ($plan->orgId !== $site->org_id || $plan->siteId !== $site->id) {
+                    throw new DomainException('The import report does not belong to the selected Org and Site.');
+                }
+                $this->output->writeln(json_encode($plan->summary(), JSON_THROW_ON_ERROR), OutputInterface::OUTPUT_RAW);
+
+                return self::SUCCESS;
+            }
+
             if ($action === 'digest') {
                 $plan = ImportPlan::restore($bytes);
                 if ($plan->orgId !== $site->org_id || $plan->siteId !== $site->id || ! $plan->complete) {

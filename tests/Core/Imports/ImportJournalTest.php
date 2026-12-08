@@ -981,6 +981,81 @@ it('keeps valid structured approval bytes identical to the shared journal', func
     }
 });
 
+it('summarizes held and legacy reports only for the selected Site', function (): void {
+    $kernel = app(Kernel::class);
+    $kernel->registerCommand(app(ImportDraftsCommand::class));
+    $path = tempnam(sys_get_temp_dir(), 'kitsune-import-summary-');
+    if ($path === false) {
+        throw new RuntimeException('Could not allocate an import report.');
+    }
+    $invoke = static function (string $action = 'summarize', string $org = 'home', string $site = 'home') use ($kernel, $path): array {
+        $output = new BufferedOutput;
+        $status = $kernel->call('kitsune:import-drafts', [
+            'action' => $action, 'path' => $path, '--org' => $org, '--site' => $site,
+        ], $output);
+
+        return [$status, $output->fetch()];
+    };
+
+    try {
+        $draft = journalFixtureDraft($this->type, 'first');
+        $held = $this->journal->preview('summary', 'fixture:v1', hash('sha256', 'held'), [
+            $draft, journalFixtureDraft($this->type, 'first', 'article', '43'),
+        ], true, sourceDiagnostics: ['blockers' => [], 'notices' => [['position' => 0, 'code' => 'fixture-review-notice']]],
+            sourceReview: new SourceReview(
+                schema: [['source_type' => 'article', 'fields' => [['handle' => 'caption', 'kind' => 'text', 'cardinality' => 1]]]],
+                formerAddresses: [], schemaLimitation: 'fixture-schema-incomplete',
+            ));
+        file_put_contents($path, $held->report());
+
+        [$status, $json] = $invoke();
+        [$siblingStatus, $siblingError] = $invoke(site: 'sibling');
+        [$foreignStatus, $foreignError] = $invoke(org: 'other', site: 'foreign');
+        expect($status)->toBe(0)
+            ->and(json_decode($json, true, flags: JSON_THROW_ON_ERROR))->toBe([
+                'complete' => false, 'coverage' => ['content', 'former_addresses'], 'record_count' => 1,
+                'media_count' => 0, 'blocking_finding_count' => 1, 'source_notice_count' => 1,
+                'source_review' => [
+                    'schema' => ['state' => 'incomplete', 'finding' => 'fixture-schema-incomplete', 'observation_count' => 1],
+                    'former_addresses' => ['state' => 'reviewed', 'observation_count' => 0],
+                ],
+            ])
+            ->and($siblingStatus)->toBe(1)
+            ->and($siblingError)->toContain('The import report does not belong to the selected Org and Site.')
+            ->and($foreignStatus)->toBe(1)
+            ->and($foreignError)->toContain('The import report does not belong to the selected Org and Site.')
+            ->and($invoke('digest')[0])->toBe(1)
+            ->and(file_get_contents($path))->toBe($held->report());
+
+        $ordinary = $this->journal->preview('summary', 'fixture:v1', hash('sha256', 'clean'), [$draft], true);
+        file_put_contents($path, $ordinary->report());
+        [$status, $json] = $invoke();
+        expect($status)->toBe(0)
+            ->and(json_decode($json, true, flags: JSON_THROW_ON_ERROR))->toMatchArray([
+                'complete' => true, 'coverage' => ['content'], 'record_count' => 1, 'source_review' => [],
+            ]);
+
+        $legacy = json_decode($ordinary->report(), flags: JSON_THROW_ON_ERROR);
+        $legacy->version = 1;
+        unset($legacy->coverage);
+        $legacyBytes = json_encode($legacy, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        file_put_contents($path, $legacyBytes);
+
+        [$status, $json] = $invoke();
+        expect($status)->toBe(0)
+            ->and(json_decode($json, true, flags: JSON_THROW_ON_ERROR))->toBe([
+                'complete' => true, 'coverage' => null, 'record_count' => 1,
+                'media_count' => 0, 'blocking_finding_count' => 0, 'source_notice_count' => 0, 'source_review' => [],
+            ])
+            ->and(trim($invoke('digest')[1]))->toBe(ImportPlan::restore($legacyBytes)->digest())
+            ->and(file_get_contents($path))->toBe($legacyBytes)
+            ->and(Entry::count())->toBe(0)
+            ->and(ImportSource::count())->toBe(0);
+    } finally {
+        unlink($path);
+    }
+});
+
 it('recovers a partly applied plan from its durable action receipts', function (): void {
     $base = [
         'source_type' => 'article',

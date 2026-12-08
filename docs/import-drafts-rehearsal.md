@@ -35,13 +35,20 @@ when moving between CSV and JSON so the same Site's mappings can be reused.
 ```sh
 php artisan kitsune:import-drafts preview drafts.csv --org=demo --site=catalogue \
   --source=demo-catalogue --format=csv --type=device=device --complete > review.json
+php artisan kitsune:import-drafts summarize review.json --org=demo --site=catalogue
 php artisan kitsune:import-drafts digest review.json --org=demo --site=catalogue
 php artisan kitsune:import-drafts apply review.json --org=demo --site=catalogue --approval="$approved_digest"
 php artisan kitsune:import-drafts status review.json --org=demo --site=catalogue --approval="$approved_digest"
 ```
 
 Use `--complete` when the input covers the intended import. Review the planned actions and findings
-before approving the digest. WordPress findings can include a source field name.
+before approving the digest. `summarize` reads either a complete or a held report for the selected
+Site. It counts planned draft actions, media descriptors, blocking findings, and source notices.
+The source review summary shows each reported section's state and observation count, including
+findings about incomplete coverage. Version 1 reports show `coverage` as `null`. Approve the
+original report with `digest` after reviewing its full details.
+
+WordPress findings can include a source field name.
 `invalid-field-values` can identify a declared destination field. Keep the exact report and
 approved digest for status checks and restarts. The status output reports committed draft and relation actions.
 An action can also be `held` with a reason for a destination conflict, or `failed` with a reason for an explicit
