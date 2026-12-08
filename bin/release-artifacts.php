@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 use Kitsune\Release\Builder;
 use Kitsune\Release\Distribution;
+use Kitsune\Release\ExtensionReleaseQualification;
 use Kitsune\Release\Files;
 use Kitsune\Release\Manifest;
 use Kitsune\Release\Signature;
@@ -19,6 +20,7 @@ require_once __DIR__.'/release/Signature.php';
 require_once __DIR__.'/release/Files.php';
 require_once __DIR__.'/release/Builder.php';
 require_once __DIR__.'/release/Distribution.php';
+require_once __DIR__.'/release/ExtensionReleaseQualification.php';
 
 try {
     if (PHP_SAPI !== 'cli' || ! isset($argv)) {
@@ -34,18 +36,22 @@ try {
         'verify' => ['manifest', 'signature', 'key', 'fingerprint', 'version', 'channel', 'directory'],
         'instructions' => ['manifest', 'signature', 'key', 'fingerprint', 'version', 'channel', 'directory', 'bootstrap', 'artifact'],
     };
+    $qualificationInputs = ['qualification', 'qualification-signature', 'qualification-key', 'qualification-fingerprint'];
+    $qualificationOptions = $command === 'sign'
+        ? [...$qualificationInputs, 'published-manifest-sha256']
+        : [];
     $options = [];
     foreach (array_slice($argv, 2) as $argument) {
         if (! str_starts_with($argument, '--') || ! str_contains($argument, '=')) {
             throw new InvalidArgumentException('Explicit --name=value options are required.');
         }
         [$name, $value] = explode('=', substr($argument, 2), 2);
-        if (! in_array($name, $required, true) || array_key_exists($name, $options) || $value === '') {
+        if (! in_array($name, [...$required, ...$qualificationOptions], true) || array_key_exists($name, $options) || $value === '') {
             throw new InvalidArgumentException('Unknown, duplicate or empty option.');
         }
         $options[$name] = $value;
     }
-    if (count($options) !== count($required)) {
+    if (array_diff_key(array_fill_keys($required, true), $options) !== []) {
         throw new InvalidArgumentException('All command options are required.');
     }
     if ($command === 'build') {
@@ -59,6 +65,33 @@ try {
         exit(0);
     }
     if ($command === 'sign') {
+        $raw = Files::control($options['manifest'], Manifest::MAX_BYTES);
+        $manifest = Manifest::parse($raw);
+        if ($manifest->version !== $options['version'] || $manifest->channel !== $options['channel']) {
+            throw new InvalidArgumentException('Signing identity or encrypted private-key input refused.');
+        }
+        $qualification = null;
+        $contractVersion = $manifest->extensionContractVersion();
+        $requiresQualification = $contractVersion !== null;
+        $provided = array_intersect_key($options, array_fill_keys($qualificationOptions, true));
+        $expected = $requiresQualification
+            ? ($contractVersion === '1.2.0' ? $qualificationInputs : $qualificationOptions)
+            : [];
+        if (count($provided) !== count($expected) || array_diff($expected, array_keys($provided)) !== []) {
+            throw new InvalidArgumentException('Specify all compatibility qualification inputs for a stable extension release.');
+        }
+        if ($requiresQualification) {
+            $qualification = ExtensionReleaseQualification::verify(
+                Files::control($options['qualification'], Manifest::MAX_BYTES),
+                Files::control($options['qualification-signature'], 1024),
+                Files::control($options['qualification-key'], 16384),
+                $options['qualification-fingerprint'],
+                $manifest,
+                $options['published-manifest-sha256'] ?? null,
+            );
+            $qualification->requireFor($manifest, $options['fingerprint']);
+        }
+
         // Only encrypted PEM arrives on stdin. Passphrase bytes arrive on fd3, never argv or env.
         $passphraseInput = @fopen('php://fd/3', 'rb');
         if ($passphraseInput === false) {
@@ -71,8 +104,8 @@ try {
             throw new InvalidArgumentException('Signing secret input size refused.');
         }
         // fd3 is an exact byte channel: do not silently trim a legitimate passphrase.
-        $signature = Signature::sign(Files::control($options['manifest'], Manifest::MAX_BYTES), $privatePem, $passphrase,
-            Files::control($options['key'], 16384), $options['fingerprint'], $options['version'], $options['channel']);
+        $signature = Signature::sign($raw, $privatePem, $passphrase,
+            Files::control($options['key'], 16384), $options['fingerprint'], $options['version'], $options['channel'], $qualification);
         unset($privatePem, $passphrase);
         fwrite(STDOUT, $signature);
         exit(0);
