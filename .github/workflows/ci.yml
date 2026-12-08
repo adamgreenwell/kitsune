@@ -37,7 +37,7 @@ jobs:
       php: ${{ steps.decide.outputs.php }}
       engine: ${{ steps.decide.outputs.engine }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - id: decide
         env:
@@ -53,7 +53,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: shivammathur/setup-php@v2
         with:
@@ -92,7 +92,7 @@ jobs:
       matrix:
         php: ${{ fromJSON(needs.scope.outputs.php) }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: shivammathur/setup-php@v2
         with:
@@ -168,7 +168,7 @@ jobs:
           --health-interval 3s --health-timeout 3s --health-retries 20
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Names the VM class and its synced-write speed, so a slow lane can be told apart from a slow change.
       - name: Describe the runner
@@ -221,7 +221,7 @@ jobs:
           - engine: mariadb
             image: mariadb:11.4
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
@@ -265,7 +265,7 @@ jobs:
       matrix:
         php: ${{ fromJSON(needs.scope.outputs.php) }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: shivammathur/setup-php@v2
         with:
