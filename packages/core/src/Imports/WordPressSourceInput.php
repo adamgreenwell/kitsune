@@ -243,7 +243,9 @@ final readonly class WordPressSourceInput
                 'source_status' => $row['status'],
                 'source_utc_date' => $row['utc'],
                 'content_sha256' => $row['content_sha256'],
-                'title' => $row['title'], 'slug' => $row['slug'],
+                // The database reader preserves the stored title in the source fingerprint.
+                'title' => $mode === 'direct' ? html_entity_decode($row['title'], ENT_QUOTES | ENT_HTML5, 'UTF-8') : $row['title'],
+                'slug' => $row['slug'],
                 'values' => (object) $values, 'media_references' => (object) $links,
             ];
         }

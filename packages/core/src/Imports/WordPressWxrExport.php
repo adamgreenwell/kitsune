@@ -10,9 +10,11 @@ declare(strict_types=1);
 
 namespace Kitsune\Core\Imports;
 
+use DOMCdataSection;
 use DOMDocument;
 use DOMElement;
 use DOMNode;
+use DOMText;
 use DOMXPath;
 use InvalidArgumentException;
 use XMLReader;
@@ -219,7 +221,7 @@ final class WordPressWxrExport
         $xpath->registerNamespace('content', 'http://purl.org/rss/1.0/modules/content/');
         $parts = [];
         foreach (self::FIELDS as $key => $selector) {
-            $parts[$key] = self::one($xpath, $selector, $item);
+            $parts[$key] = self::one($xpath, $selector, $item, decodeCdata: $key === 'title');
         }
         if (preg_match('/^[1-9][0-9]{0,63}$/D', $parts['id']) !== 1) {
             throw new InvalidArgumentException('A WXR item has an invalid post ID.');
@@ -327,7 +329,7 @@ final class WordPressWxrExport
         return $memberships;
     }
 
-    private static function one(DOMXPath $xpath, string $selector, DOMNode $node, bool $optional = false): string
+    private static function one(DOMXPath $xpath, string $selector, DOMNode $node, bool $optional = false, bool $decodeCdata = false): string
     {
         $result = $xpath->query($selector, $node);
         if ($optional && $result !== false && $result->length === 0) {
@@ -337,20 +339,25 @@ final class WordPressWxrExport
             throw new InvalidArgumentException('A WXR item is missing a required value or repeats it.');
         }
 
-        return self::text($result->item(0));
+        return self::text($result->item(0), $decodeCdata);
     }
 
-    private static function text(mixed $node): string
+    private static function text(mixed $node, bool $decodeCdata = false): string
     {
         if (! $node instanceof DOMElement) {
             throw new InvalidArgumentException('Unable to read a WXR text value.');
         }
+        $decoded = '';
         foreach ($node->childNodes as $child) {
             if ($child instanceof DOMElement) {
                 throw new InvalidArgumentException('A WXR text value contains an unexpected element.');
             }
+            if ($decodeCdata && $child instanceof DOMText) {
+                // WordPress puts its HTML-escaped title in CDATA. The XML parser already decoded ordinary text.
+                $decoded .= $child instanceof DOMCdataSection ? html_entity_decode($child->data, ENT_QUOTES | ENT_HTML5, 'UTF-8') : $child->data;
+            }
         }
 
-        return $node->textContent;
+        return $decodeCdata ? $decoded : $node->textContent;
     }
 }

@@ -1771,11 +1771,11 @@ it('streams a local WXR export through the operator command for the confirmed bl
         throw new RuntimeException('Could not allocate WXR fixture input.');
     }
     $fixture = <<<'XML'
-        <rss version="2.0" xmlns:wp="https://wordpress.org/export/1.2/" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+        <rss version="2.0" xmlns:wp="http://wordpress.org/export/1.2/" xmlns:content="http://purl.org/rss/1.0/modules/content/">
           <channel>
             <wp:wxr_version>1.2</wp:wxr_version>
             <wp:base_blog_url>https://fixture.example.test/blog</wp:base_blog_url>
-            <item><title>Article</title><wp:post_id>17</wp:post_id><wp:post_type>post</wp:post_type>
+            <item><title><![CDATA[Café &amp; field notes &amp;amp; labels &#8217;]]></title><wp:post_id>17</wp:post_id><wp:post_type>post</wp:post_type>
               <wp:status>publish</wp:status><wp:post_parent>0</wp:post_parent><wp:post_name>article</wp:post_name>
               <link>https://fixture.example.test/blog/2025/01/article/</link>
               <wp:post_date_gmt>2025-01-01 12:00:00</wp:post_date_gmt><content:encoded>Original body</content:encoded>
@@ -1808,9 +1808,20 @@ it('streams a local WXR export through the operator command for the confirmed bl
         $plan = ImportPlan::restore($bytes);
         expect($exit)->toBe(0)->and($plan->sourceNotices)->toHaveCount(4)
             ->and($plan->records[0]['source_id'])->toBe('17')
+            ->and($plan->records[0]['title'])->toBe('Café & field notes &amp; labels ’')
             ->and($plan->sourceAddress)->toBe($blog)
             ->and($bytes)->not->toContain('Original body')
             ->and(Entry::count())->toBe(0);
+
+        file_put_contents($xml, str_replace(
+            '<![CDATA[Café &amp; field notes &amp;amp; labels &#8217;]]>',
+            'Café &amp;amp; field notes <![CDATA[&amp; labels]]>',
+            $fixture,
+        ));
+        [$exit, $mixedBytes] = $run($blog);
+        expect($exit)->toBe(0)
+            ->and(ImportPlan::restore($mixedBytes)->records[0]['title'])->toBe('Café &amp; field notes & labels');
+        file_put_contents($xml, $fixture);
 
         $former = 'https://fixture.example.test/blog/2025/01/article/';
         file_put_contents($schema, '{"blocked":false,"groups":[{"post_types":["post"],"fields":[{"name":"subtitle","source_key":"field_subtitle","required":false,"proposed_kind":"text"}]}]}');
@@ -1932,6 +1943,9 @@ it('streams a local WXR export through the operator command for the confirmed bl
         file_put_contents($schema, $inventory);
         $approved = ['--approval' => $plan->digest()];
         expect($run($blog, 'apply', $approved)[0])->toBe(0);
+        expect(Entry::query()->sole()->title)->toBe('Café & field notes &amp; labels ’');
+        expect($run($blog, 'apply', $approved)[0])->toBe(0)
+            ->and(Entry::query()->sole()->title)->toBe('Café & field notes &amp; labels ’');
         [$exit, $redirectPlan] = $run($blog, 'plan-redirects', $approved + ['--redirect-inventory' => $schema]);
         expect($exit)->toBe(0);
         $redirect = json_decode($redirectPlan, true, flags: JSON_THROW_ON_ERROR)['rows'][0];
@@ -2162,7 +2176,8 @@ it('previews offline WordPress taxonomy from a read-only source snapshot', funct
         $source->table($prefix.'options')->insert(['option_name' => 'home', 'option_value' => $blog]);
         $source->table($prefix.'posts')->insert([
             'ID' => 20, 'post_type' => 'post', 'post_status' => 'publish', 'post_parent' => 0,
-            'post_name' => 'article', 'post_title' => 'Article', 'post_date_gmt' => '2025-01-01 12:00:00', 'post_content' => 'Original',
+            'post_name' => 'article', 'post_title' => 'Café &amp; field notes &amp;amp; labels',
+            'post_date_gmt' => '2025-01-01 12:00:00', 'post_content' => 'Original',
         ]);
         $source->table($prefix.'postmeta')->insert([
             ['meta_id' => 13, 'post_id' => 20, 'meta_key' => '_plugin_cache', 'meta_value' => 'First value'],
@@ -2206,7 +2221,9 @@ it('previews offline WordPress taxonomy from a read-only source snapshot', funct
         };
 
         [$status, $bytes] = $preview(['--wordpress-taxonomy' => null]);
-        expect($status)->toBe(0)->and(ImportPlan::restore($bytes)->records)->toHaveCount(1);
+        $records = ImportPlan::restore($bytes)->records;
+        expect($status)->toBe(0)->and($records)->toHaveCount(1)
+            ->and($records[0]['title'])->toBe('Café & field notes &amp; labels');
         [$status, $bytes] = $preview(['--wordpress-blog' => $blog.'/wrong']);
         expect($status)->toBe(1)->and($bytes)->toContain('does not match');
         $source->statement("ALTER TABLE `{$prefix}term_relationships` ENGINE=MyISAM");
