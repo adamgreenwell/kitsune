@@ -20,6 +20,20 @@ The inventory establishes the supported contract. Maintainers may change
 4. Consider removal in the next major and describe the migration in that major’s
    upgrade guide.
 
+## Rehearse installed Blade behavior
+
+From a trusted Kitsune checkout, run these provisional consumer probes against
+a disposable Composer installation. They record the installed runtime's
+behavior for Blade contract 1 and unversioned themes while
+[#235](https://github.com/adamgreenwell/kitsune/issues/235) selects the public
+contract. Each prints `compatible` on success. Release qualification uses the
+separate inventory, retained probe digests, and verified archive described below.
+
+```sh
+php tools/extension-compatibility/probes/blade-contract-one-split.php /path/to/candidate/vendor/autoload.php
+php tools/extension-compatibility/probes/blade-unversioned-split.php /path/to/candidate/vendor/autoload.php
+```
+
 ## Check a release candidate
 
 Use the most recent published inventory for the same major and its retained consumer
