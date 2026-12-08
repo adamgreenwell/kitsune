@@ -73,6 +73,20 @@ resulting lock to confirm that the candidate's existing package versions and
 references match. The probe prints
 `compatible` when all lifecycle checks pass.
 
+## Rehearse scoped models and validation
+
+Run this provisional probe against a disposable Composer installation with
+PHP's SQLite driver. It checks all four scope declarations on host-owned models,
+including sibling Sites, separate Orgs, shared memberships, and global formats.
+It also checks normalized uniqueness and scoped existence. The fixture sets the
+current Site and Org as part of host setup. This records installed runtime
+behavior while [#235](https://github.com/adamgreenwell/kitsune/issues/235) selects
+the public contract.
+
+```sh
+php tools/extension-compatibility/probes/model-scope.php /path/to/candidate/vendor/autoload.php
+```
+
 ## Check a release candidate
 
 Use the most recent published inventory for the same major and its retained consumer
