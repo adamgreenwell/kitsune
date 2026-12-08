@@ -20,6 +20,8 @@ use stdClass;
  * @internal
  *
  * @phpstan-import-type Finding from ImportPlan
+ * @phpstan-import-type LinkTargets from ImportPlan
+ * @phpstan-import-type TermDraft from WordPressTaxonomyMap
  */
 final readonly class WordPressDraftInput
 {
@@ -37,11 +39,15 @@ final readonly class WordPressDraftInput
      * @param  list<Finding>  $bodyNotices
      * @param  array<string, string>  $bodyFields
      * @param  array<array-key, array{relation: string, attachments: list<string>, positions: list<int>}>  $placements
+     * @param  list<TermDraft>  $termDrafts
+     * @param  array<array-key, LinkTargets>  $termLinks
+     * @param  list<Finding>  $taxonomyFindings
      */
     public function preview(
         string $mode, string $sourceKey, string $projection, array $destinationTypes, bool $complete,
         array $media, ?string $mediaRoot, ?string $snapshot = null, ?string $confirmedBlog = null,
         array $bodyNotices = [], bool $metadataOnly = true, array $bodyFields = [], array $placements = [],
+        array $termDrafts = [], array $termLinks = [], array $taxonomyFindings = [],
     ): ImportPlan {
         if (! in_array($mode, ['direct', 'wxr'], true)) {
             throw new InvalidArgumentException('Use a direct or WXR WordPress projection.');
@@ -64,6 +70,7 @@ final readonly class WordPressDraftInput
         $drafts = [];
         $positions = [];
         $unavailableLinks = [];
+        $hierarchyNotices = [];
         foreach (self::items($report->records ?? null) as $row) {
             if (! $row instanceof stdClass || ! ($row->source ?? null) instanceof stdClass
                 || ! self::knownKeys($row, ['source', 'parent_source_id', 'slug', 'title', 'source_status',
@@ -77,6 +84,11 @@ final readonly class WordPressDraftInput
                 throw new InvalidArgumentException('The WordPress projection repeats a source post ID.');
             }
             $positions[$id] = count($drafts) + 1;
+            if (! in_array($row->parent_source_id ?? null, [null, '0', 0], true)) {
+                $hierarchyNotices[] = [
+                    'position' => $positions[$id], 'code' => 'wordpress-parent-link-not-imported', 'source_id' => $id,
+                ];
+            }
 
             $values = self::properties($row->values ?? null);
             $links = [];
@@ -107,6 +119,9 @@ final readonly class WordPressDraftInput
                     $placement['attachments'],
                 );
             }
+            foreach ($termLinks[$id] ?? [] as $field => $targets) {
+                $links[$field] = array_map(static fn (array $target): stdClass => (object) $target, $targets);
+            }
             $drafts[] = [
                 'source_type' => $row->source->type,
                 'source_id' => $id,
@@ -122,7 +137,8 @@ final readonly class WordPressDraftInput
             ];
         }
 
-        $blockers = self::sourceFindings($report->findings ?? null, $positions);
+        array_push($drafts, ...$termDrafts);
+        $blockers = [...self::sourceFindings($report->findings ?? null, $positions), ...$taxonomyFindings];
         foreach (array_keys($unavailableLinks) as $id) {
             $blockers[] = ['position' => $positions[$id], 'code' => 'wordpress-unapproved-attachment-link', 'source_id' => (string) $id];
         }
@@ -146,7 +162,7 @@ final readonly class WordPressDraftInput
         return $this->journal->preview(
             $sourceKey, 'wordpress:'.$mode.':v1', $snapshot ?? hash('sha256', $projection), $drafts, $complete,
             $media, $mediaRoot,
-            ['blockers' => $blockers, 'notices' => [...array_values($notices), ...$bodyNotices]], $confirmedBlog,
+            ['blockers' => $blockers, 'notices' => [...array_values($notices), ...$bodyNotices, ...$hierarchyNotices]], $confirmedBlog,
             mediaIncluded: true,
         );
     }

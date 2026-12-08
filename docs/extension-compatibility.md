@@ -1,7 +1,7 @@
 # Extension compatibility and deprecation
 
-The compatibility promise starts with the first stable release that publishes the
-v1.2 extension inventory. The freeze under [#235](https://github.com/adamgreenwell/kitsune/issues/235)
+The compatibility promise starts with v1.2.0, once its stable release publishes the
+extension inventory. The freeze under [#235](https://github.com/adamgreenwell/kitsune/issues/235)
 selects the supported PHP declarations and behaviors from the
 [extension surface audit](extension-surface.md), including any supported Blade
 inputs and menu shapes. Pre-freeze examples help authors rehearse the workflow.
@@ -19,6 +19,87 @@ The inventory establishes the supported contract. Maintainers may change
    consumer of the old behavior and add one for the replacement.
 4. Consider removal in the next major and describe the migration in that major’s
    upgrade guide.
+
+## Rehearse installed Blade behavior
+
+From a trusted Kitsune checkout, run these provisional consumer probes against
+a disposable Composer installation. They record the installed runtime's
+behavior for Blade contract 1 and unversioned themes while
+[#235](https://github.com/adamgreenwell/kitsune/issues/235) selects the public
+contract. Each prints `compatible` on success. Release qualification uses the
+separate inventory, retained probe digests, and verified archive described below.
+
+```sh
+php tools/extension-compatibility/probes/blade-contract-one-split.php /path/to/candidate/vendor/autoload.php
+php tools/extension-compatibility/probes/blade-unversioned-split.php /path/to/candidate/vendor/autoload.php
+```
+
+## Rehearse scoped draft authoring
+
+Use the same disposable installed runtime to rehearse a host-defined learning
+blueprint alongside Blog and DAM. The probe checks field validation, draft
+revisions, ordered relations, and draft authoring on a sibling Site while
+[#235](https://github.com/adamgreenwell/kitsune/issues/235) selects the public
+contract.
+
+```sh
+php tools/extension-compatibility/probes/site-drafts.php /path/to/candidate/vendor/autoload.php
+```
+
+## Rehearse an installed module lifecycle
+
+Use a disposable Kitsune installation with PHP's SQLite driver. Install the
+retained `studio/lesson-outline` fixture with Composer. The probe verifies its version
+and exact fixture files, then exercises the normal module commands in fresh PHP
+processes against disposable SQLite. It checks install and boot order, data
+retention after disablement, and uninstall refusal until the synthetic data is
+cleared. This records provisional runtime behavior while
+[#235](https://github.com/adamgreenwell/kitsune/issues/235) selects the public contract.
+
+```sh
+kitsune_checkout=/path/to/trusted/kitsune-checkout
+candidate=/path/to/disposable-candidate
+cd "$candidate"
+composer config repositories.lesson-outline --json \
+  "{\"type\":\"path\",\"url\":\"$kitsune_checkout/tools/extension-compatibility/fixtures/lesson-outline\",\"options\":{\"symlink\":false}}"
+COMPOSER_DISABLE_NETWORK=1 composer require studio/lesson-outline:1.0.0 \
+  --minimal-changes --no-plugins --no-scripts --no-interaction
+php "$kitsune_checkout/tools/extension-compatibility/probes/module-lifecycle.php" \
+  "$candidate/vendor/autoload.php"
+```
+
+Save a copy of the Composer lock before adding the fixture. Compare it with the
+resulting lock to confirm that the candidate's existing package versions and
+references match. The probe prints
+`compatible` when all lifecycle checks pass.
+
+## Rehearse scoped models and validation
+
+Run this provisional probe against a disposable Composer installation with
+PHP's SQLite driver. It checks all four scope declarations on host-owned models,
+including sibling Sites, separate Orgs, shared memberships, and global formats.
+It also checks normalized uniqueness and scoped existence. The fixture sets the
+current Site and Org as part of host setup. This records installed runtime
+behavior while [#235](https://github.com/adamgreenwell/kitsune/issues/235) selects
+the public contract.
+
+```sh
+php tools/extension-compatibility/probes/model-scope.php /path/to/candidate/vendor/autoload.php
+```
+
+## Rehearse additive blueprint upgrades
+
+Run this provisional probe against a disposable Composer installation with
+PHP's SQLite driver. It registers and applies each fixture blueprint version
+in a fresh PHP process against the same SQLite database. It reads back the
+added field and the original field's settings. Reapplying the additive version
+or refusing an attempt to narrow the original field leaves the fixture's
+database bytes unchanged. [#235](https://github.com/adamgreenwell/kitsune/issues/235)
+selects the public contract.
+
+```sh
+php tools/extension-compatibility/probes/blueprint-upgrade.php /path/to/candidate/vendor/autoload.php
+```
 
 ## Run the combined rehearsal
 
@@ -98,7 +179,7 @@ An inventory is a JSON object with a stable `release` such as `1.2.0` and an
 | `kind` | `class`, `interface`, `trait`, `enum`, `enum_case`, `method`, `protected_method`, `property`, or `behavior`. |
 | `status` | `stable` or `deprecated`. A deprecated export also has `since`, `replacement`, and `migration_guide`. |
 | `probe` | The name of a PHP script in the relevant probe directory, without `.php`. |
-| `probe_sha256` | The SHA-256 of the complete probe script. Keep its consumer source and fixture input in that script. |
+| `probe_sha256` | The SHA-256 of the complete probe script. The script verifies the exact bytes of any companion consumer or fixture files. |
 
 A `property` entry uses a name such as `Kitsune\Example\View::$title`
 and describes a publicly readable instance property. The retained consumer
@@ -117,6 +198,6 @@ directory. At the freeze, qualify the first inventory against its own probes. Fo
 new major, use the prior published inventory for comparison, qualify the new
 inventory, and document the removed capabilities in the upgrade guide.
 
-The candidate checker and synthetic regression fixtures prepare this workflow. The
-v1.2 freeze still needs to select the inventory, retain the real consumers, and make
-the check a release admission step. [Versioning and upgrades](versioning-and-upgrades.md)
+Stable signing requires a signed qualification for the exact manifest starting
+at v1.2.0. The freeze still needs to select the inventory and retain the published
+consumers. [Release artifact qualification](release-artifacts.md#qualify-stable-extension-releases) · [Versioning and upgrades](versioning-and-upgrades.md)

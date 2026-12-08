@@ -372,7 +372,7 @@ describe('what it never writes down', function (): void {
         Fx::writer()->revoke($this->id, 'course.advanced-php', 'commerce.order:93177');
         Fx::writer()->forget($this->id);
 
-        $rows = DB::table('audit_log')->where('action', 'like', 'entitlement.%')->get();
+        $rows = DB::table('audit_log')->where('action', 'like', 'entitlement.%')->orderBy('id')->get();
 
         expect($rows->pluck('action')->all())->toBe([
             EntitlementWriter::GRANTED, EntitlementWriter::EXTENDED, EntitlementWriter::GRANTED, EntitlementWriter::REVOKED,

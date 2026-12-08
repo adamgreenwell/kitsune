@@ -14,6 +14,24 @@ handle supplied through a repeatable `--type` option.
 Each property must appear only once within a JSON object. This also applies to the
 objects embedded in CSV fields.
 
+```json
+[
+  {
+    "source_type": "device",
+    "source_id": "0042",
+    "entry_type": "device",
+    "title": "Notebook",
+    "slug": "notebook",
+    "values": {"summary": "A catalogue model."},
+    "links": {"lead_image": [{"source_type": "image", "source_id": "18"}]}
+  }
+]
+```
+
+The destination type must declare the `summary` field and a `lead_image` relation that
+accepts the media type of image `18`. Use the same `--source` and exact typed IDs
+when moving between CSV and JSON so the same Site's mappings can be reused.
+
 ```sh
 php artisan kitsune:import-drafts preview drafts.csv --org=demo --site=catalogue \
   --source=demo-catalogue --format=csv --type=device=device --complete > review.json
@@ -25,19 +43,36 @@ php artisan kitsune:import-drafts status review.json --org=demo --site=catalogue
 Use `--complete` when the input covers the intended import. Review the planned actions and findings
 before approving the digest. WordPress findings can include a source field name.
 `invalid-field-values` can identify a declared destination field. Keep the exact report and
-approved digest for status checks and restarts. The status output reports committed draft and relation actions. Pending actions have no
-committed receipt. An independently changed destination entry or schema requires a new review.
+approved digest for status checks and restarts. The status output reports committed draft and relation actions.
+An action can also be `held` with a reason for a destination conflict, or `failed` with a reason for an explicit
+write refusal whose transaction rolled back. An interrupted or unconfirmed action without a recorded reason
+remains `pending`. An independently changed destination entry or schema requires a new review.
 Before each pending draft or relation action, apply checks that the entry types are still
 available at the destination Site. A disabled type stops the action and leaves committed receipts intact.
 On a host with read replicas, the command reads destination data from the write connection
 so preview, apply and status use current mappings and receipts.
 
+When the approved preview contains reviewed WordPress row omissions, `apply` and `status`
+include a `source_omissions` list with each original notice position, code, and source ID in
+the preview's notice order. Draft and relation outcomes appear in `records`, and file
+outcomes appear in `media` when the approval includes files.
+
 If database contention interrupts `apply`, run `status` with the saved report and approval
 to see which actions committed. Once the competing database work clears, retry `apply`
 with the same report and approval to continue the pending actions.
 
-JSON objects in the media manifest, reviewed WordPress projection, reviewed ACF report, and
-former-address inventory must have unique keys. The command stops and names the input to correct.
+Structured previews identify document-wide failures at position zero. These include invalid UTF-8,
+an invalid CSV header, or JSON that cannot be decoded as a list, including repeated members.
+Row findings use the original one-based record position, excluding the CSV header. Quoted line
+breaks are part of one CSV record. The report identifies missing or mistyped metadata, unmapped
+entry types, malformed field objects, and conflicts found in the destination. A malformed quoted
+CSV record can consume the remainder of the file. Repair the quoting and preview again to recover
+its row boundaries. A held report exits with a failure status after writing its JSON and cannot be
+approved or applied.
+
+Unlike structured draft files, JSON objects in the media manifest, reviewed WordPress projection,
+reviewed ACF report, and former-address inventory stop the command when a key repeats. The error
+names the input to correct.
 
 For media, add `--media-manifest` and `--media-root` to preview. The manifest is a JSON array
 whose entries specify `source_type`, `source_id`, `path`, `original_name`, `size` in bytes,
@@ -65,9 +100,10 @@ the reservation.
 
 Each Site processes one active approval per source. If an apply stops, run
 `status` with its exact report, digest, Org and Site. Use the recorded destination
-IDs and revisions to account for committed drafts and links. Pending actions
-await a committed receipt. For a recoverable interruption, finish any pending
-`stage-media` work with the same approval, then retry `apply`.
+IDs and revisions to account for committed drafts and links. Review a held action before preparing a new
+approval. For a recoverable interruption or local write refusal, resolve the cause, finish any pending
+`stage-media` work with the same approval, then retry `apply`. A successful receipt replaces the reported
+refusal for that action.
 
 If the destination has changed, check the report's status before replacing it.
 A stale report can become active before its revision check stops the apply.
@@ -120,6 +156,15 @@ The projection modes read reviewed local files. Content
 bodies and original publication state stay in source custody while destination records
 remain drafts. Check taxonomy, authors, comments, headings, redirects and extension
 behavior against the intended migration scope before treating a source as complete.
+Preview reports `wordpress-parent-link-not-imported` for each record with a
+source parent. It identifies the child by source ID and record position. Review
+each reported relationship before approval and map it explicitly in the
+destination when the target content needs that hierarchy.
+
+The raw WXR preview uses `wordpress-taxonomy-links-not-imported` for records
+with WordPress term assignments. These include default categories, tags, post
+formats and custom taxonomies. The notice identifies the post and its position
+in the report. When taxonomy is in scope, supply the reviewed map below.
 
 
 For a local WXR 1.2 export, use `--format=wxr --wordpress-blog=ADDRESS --acf-schema=REPORT`.
@@ -140,7 +185,100 @@ tables. Use `--format=wordpress-database --wordpress-connection=NAME` and pass t
 confirmed blog URL, exact `--wordpress-prefix`, reviewed ACF report, and type map.
 The positional path in database mode is the reviewed ACF report. The reader confirms
 the source URL against the prefix's `home` option and requires InnoDB for a read-only
-repeatable-read snapshot. Configure source credentials in the host environment.
+repeatable-read snapshot. It fingerprints all post metadata in the snapshot and
+keeps only the keys needed for the reviewed field and attachment mappings.
+Configure source credentials in the host environment.
+
+## Review WordPress rows outside the migration
+
+The database preview holds records whose types or statuses do not match the
+draft import. An operator can supply `--wordpress-exclusions=reviewed-rows.json`
+with individually reviewed source rows. The source key, exact blog address and
+table prefix must match the preview invocation. For each row, record the string
+post ID, exact post type and status, and the SHA-256 of its UTF-8 post content.
+For a source with the `wp_` prefix, a read-only inspection can select those
+values with the following query.
+
+```sql
+SELECT CAST(ID AS CHAR) AS source_id, post_type, post_status,
+       SHA2(CONVERT(post_content USING utf8mb4), 256) AS content_sha256
+FROM wp_posts
+WHERE ID IN (42);
+```
+
+```json
+{
+  "format": 1,
+  "source_key": "editorial-archive",
+  "source_blog": "https://source.example.test",
+  "table_prefix": "wp_",
+  "rows": [
+    {
+      "source_id": "42",
+      "post_type": "post",
+      "post_status": "auto-draft",
+      "content_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ]
+}
+```
+
+The report lists each accepted omission by source ID. It identifies editor
+auto-drafts and revisions separately from other reviewed rows, including pending
+posts. A missing row or mismatched type, status, or content hash blocks approval.
+Exclusions for attachments or importable records also block approval. The approval
+digest covers the full database snapshot and the exact exclusion file. Apply uses
+the saved report. A reviewed source copy remains available when the migration
+needs additional preparation.
+
+## Review WordPress taxonomy links
+
+Use `--wordpress-taxonomy=reviewed-taxonomy.json` with a local WXR or an
+offline WordPress database. The source must provide term definitions and post
+memberships. Declare the destination type of each term
+with the ordinary type map, for example `--type=wp.term.category=category` and
+`--type=wp.term.post_tag=tag`. On posts, define relations scoped to the matching
+term entry types. The taxonomy map names those relations and, where relevant,
+the parent relation on the term type.
+
+```json
+{
+  "format": 1,
+  "terms": {"category": "parent_category", "post_tag": null},
+  "memberships": {"post": {"category": "categories", "post_tag": "tags"}}
+}
+```
+
+Use `null` for a taxonomy with no parent relation. The source taxonomy and slug
+resolve each assignment to a term ID. The resulting draft identity
+uses the taxonomy and that ID, and each relation keeps the order present
+in WXR. For a database snapshot, the reader uses `term_order` with numeric
+`term_taxonomy_id` as the tie breaker. Switching formats can reorder multi-term
+relations on a newly approved report. WordPress can also attach taxonomies to
+objects other than posts. The offline reader ignores WordPress's built-in
+link categories. Review other taxonomies against the mapped post types when
+preparing the offline copy. A new approved report can clear a previously imported
+relation when the corresponding reviewed membership is now empty. Term
+entries remain drafts, including terms with no attached post in the export.
+
+Preview blocks approval if selected term definitions are absent from the source, a
+mapped membership or parent is unresolved, or parent links form a cycle. Unmapped
+assignments remain visible as notices. WordPress can omit term definitions
+from filtered exports. Check the coverage before confirming `--complete`.
+The reviewed map and source snapshot contribute to the report's approval. To
+use the map with the offline database reader, grant SELECT on the same prefix's
+`terms`, `term_taxonomy` and `term_relationships` tables in addition to its
+metadata tables. All six tables must use InnoDB. The term tables are read in the
+same read-only snapshot. The reader holds metadata locks on the source tables
+through the snapshot, so an engine change waits for the reader to finish. If
+you have confirmed that a declared taxonomy in the offline database has no
+terms, add its name to the map's optional `allow_empty_terms` list, for example
+`"allow_empty_terms": ["category"]`. Preview reports each allowed empty taxonomy
+as `wordpress-taxonomy-empty-allowed`. Applying the newly reviewed report can
+clear the corresponding managed relations. WXR previews cannot use this allowance.
+Detached relationships on mapped posts block approval, including
+when the deleted taxonomy row leaves no way to identify the original object
+type. Previously projected WordPress inputs cannot accept a taxonomy map.
 
 ## Review WordPress body fields
 

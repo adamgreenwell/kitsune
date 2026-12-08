@@ -23,6 +23,7 @@ use Kitsune\Core\Fields\Types\RichTextType;
 /**
  * @internal
  *
+ * @phpstan-import-type Source from WordPressWxrExport
  * @phpstan-import-type SourceRow from WordPressWxrExport
  */
 final readonly class WordPressSourceInput
@@ -41,16 +42,36 @@ final readonly class WordPressSourceInput
 
     public function __construct(private WordPressDraftInput $drafts) {}
 
+    /** @return array<string, array<string, true>> */
+    public static function metadataKeys(string $acfSchema): array
+    {
+        $keys = [];
+        foreach (self::fields($acfSchema) as $type => $fields) {
+            foreach (array_keys($fields) as $handle) {
+                $keys[$type][$handle] = true;
+                $keys[$type]['_'.$handle] = true;
+            }
+        }
+        $keys['attachment'] = ['_wp_attached_file' => true];
+
+        return $keys;
+    }
+
     /**
-     * @param  array{sha256: string, blog: string, rows: list<SourceRow>}  $source
+     * @param  Source  $source
      * @param  array<string, int>  $destinationTypes
      * @param  list<ImportMediaAsset>  $media
      * @param  array<string, string>  $bodyFields
      */
     public function preview(
         string $mode, array $source, string $sourceKey, string $acfSchema, array $destinationTypes,
-        bool $complete, array $media, ?string $mediaRoot, array $bodyFields = [], ?string $inlineInventory = null,
+        bool $complete, array $media, ?string $mediaRoot, array $bodyFields = [], ?string $inlineInventory = null, ?WordPressTaxonomyMap $taxonomy = null,
+        ?WordPressRowExclusions $exclusions = null,
     ): ImportPlan {
+        if ($exclusions !== null && $mode !== 'direct') {
+            throw new InvalidArgumentException('WordPress row exclusions require an offline database snapshot.');
+        }
+        $exclusions?->confirmSource($sourceKey, $source['blog'], $source['table_prefix'] ?? null);
         $fields = self::fields($acfSchema);
         $descriptors = array_column($media, null, 'sourceId');
         foreach ($bodyFields as $type => $field) {
@@ -59,16 +80,22 @@ final readonly class WordPressSourceInput
             }
         }
         $inventory = $inlineInventory === null ? [] : WordPressInlineImages::read($inlineInventory);
+        if ($taxonomy !== null && ! isset($source['terms'])) {
+            throw new InvalidArgumentException('Reviewed taxonomy import requires term definitions from the raw WordPress source.');
+        }
+        [$termDrafts, $termIds, $taxonomyFindings, $notices] = $taxonomy?->terms($source['terms'] ?? [], $destinationTypes, offlineDatabase: $mode === 'direct') ?? [[], [], [], []];
+        $termLinks = [];
         $placements = [];
         $findings = [];
-        $bodyNotices = $bodyFields === [] ? [] : [[
-            'position' => 0, 'code' => 'wordpress-body-source-rendering-not-reproduced',
-        ]];
+        if ($bodyFields !== []) {
+            $notices[] = ['position' => 0, 'code' => 'wordpress-body-source-rendering-not-reproduced'];
+        }
         $bodyBytes = 0;
         $metadataOnly = $bodyFields === [];
         $records = [];
         $attachments = [];
         $approved = [];
+        $unmatchedExclusions = $exclusions->rows ?? [];
         foreach ($source['rows'] as $row) {
             $id = $row['id'];
             if ($row['type'] === 'attachment') {
@@ -84,7 +111,18 @@ final readonly class WordPressSourceInput
                 continue;
             }
             if (! isset($destinationTypes[$row['type']]) || ! in_array($row['status'], ['publish', 'draft'], true)) {
-                $findings[] = ['code' => 'post-kind-or-status-needs-review', 'source_id' => $id];
+                $identity = ['type' => $row['type'], 'status' => $row['status'], 'content_sha256' => $row['content_sha256']];
+                if (($unmatchedExclusions[$id] ?? null) === $identity) {
+                    unset($unmatchedExclusions[$id]);
+                    $operational = ($row['type'] === 'revision' && $row['status'] === 'inherit') || $row['status'] === 'auto-draft';
+                    $notices[] = [
+                        'position' => 0,
+                        'code' => $operational ? 'wordpress-reviewed-operational-row-omitted' : 'wordpress-reviewed-source-row-omitted',
+                        'source_id' => $id,
+                    ];
+                } else {
+                    $findings[] = ['code' => 'post-kind-or-status-needs-review', 'source_id' => $id];
+                }
 
                 continue;
             }
@@ -123,7 +161,7 @@ final readonly class WordPressSourceInput
                             'relation' => $reviewed['relation'], 'attachments' => $images['attachments'], 'positions' => $images['positions'],
                         ];
                         if ($images['manual_pairing']) {
-                            $bodyNotices[] = [
+                            $notices[] = [
                                 'position' => count($records) + 1,
                                 'code' => 'wordpress-inline-pairing-needs-review',
                                 'source_id' => $id,
@@ -131,13 +169,13 @@ final readonly class WordPressSourceInput
                             ];
                         }
                     }
-                    $notices = [
+                    $bodyNoticeFlags = [
                         'wordpress-body-markup-normalized' => $normalized !== $row['body'],
                         'wordpress-body-classic-layout-needs-review' => ! str_contains($row['body'], '<!-- wp:')
                             && preg_match('/\R[ \t]*\R/u', $row['body']) === 1,
                     ];
-                    foreach (array_keys(array_filter($notices)) as $notice) {
-                        $bodyNotices[] = [
+                    foreach (array_keys(array_filter($bodyNoticeFlags)) as $notice) {
+                        $notices[] = [
                             'position' => count($records) + 1,
                             'code' => $notice,
                             'source_id' => $id,
@@ -145,6 +183,33 @@ final readonly class WordPressSourceInput
                         ];
                     }
                 }
+            }
+            $omitted = isset($row['has_taxonomy_links']);
+            if ($taxonomy !== null) {
+                [$membershipLinks, $missing, $omitted] = $taxonomy->links($row['type'], $row['memberships'] ?? [], $termIds);
+                if (isset($row['unresolved_taxonomy_membership'])) {
+                    if ($membershipLinks === []) {
+                        $omitted = true;
+                    } else {
+                        $findings[] = ['code' => 'taxonomy-relationship-target-unavailable', 'source_id' => $id];
+                    }
+                }
+                foreach ($missing as $field) {
+                    $findings[] = ['code' => 'taxonomy-membership-unmapped', 'source_id' => $id, 'field' => $field];
+                }
+                $occupied = $fields[$row['type']] ?? [];
+                if (array_intersect_key($membershipLinks, $occupied) !== []
+                    || ($bodyField !== null && array_key_exists($bodyField, $membershipLinks))
+                    || (isset($placements[$id]) && array_key_exists($placements[$id]['relation'], $membershipLinks))) {
+                    $findings[] = ['code' => 'taxonomy-relation-already-mapped', 'source_id' => $id];
+                } else {
+                    $termLinks[$id] = $membershipLinks;
+                }
+            }
+            if ($omitted) {
+                $notices[] = [
+                    'position' => count($records) + 1, 'code' => 'wordpress-taxonomy-links-not-imported', 'source_id' => $id,
+                ];
             }
             $records[] = [
                 'source' => ['type' => $row['type'], 'id' => $id],
@@ -159,6 +224,9 @@ final readonly class WordPressSourceInput
         foreach (array_keys($inventory) as $unused) {
             $findings[] = ['code' => 'unmatched-inline-image-inventory', 'source_id' => (string) $unused];
         }
+        foreach (array_keys($unmatchedExclusions) as $unused) {
+            $findings[] = ['code' => 'unmatched-row-exclusion', 'source_id' => (string) $unused];
+        }
         if (count($approved) !== count($media)) {
             $findings[] = ['code' => 'attachment-descriptors-not-used'];
         }
@@ -172,11 +240,13 @@ final readonly class WordPressSourceInput
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         $snapshot = hash('sha256', "kitsune.wordpress.1\0".$mode."\0".$source['sha256'].hash('sha256', $acfSchema).hash('sha256', $projection)
             .($bodyFields === [] ? '' : hash('sha256', json_encode($bodyFields, JSON_THROW_ON_ERROR)))
-            .($inlineInventory === null ? '' : hash('sha256', $inlineInventory)));
+            .($inlineInventory === null ? '' : hash('sha256', $inlineInventory))
+            .($exclusions === null ? '' : "\0exclusions\0".$exclusions->digest)
+            .($taxonomy === null ? '' : "\0taxonomy\0".$taxonomy->digest));
 
         return $this->drafts->preview(
             $mode, $sourceKey, $projection, $destinationTypes, $complete, $approved, $mediaRoot, $snapshot,
-            $source['blog'], $bodyNotices, $metadataOnly, $bodyFields, $placements,
+            $source['blog'], $notices, $metadataOnly, $bodyFields, $placements, $termDrafts, $termLinks, $taxonomyFindings,
         );
     }
 
