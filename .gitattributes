@@ -12,3 +12,4 @@ packages/core/resources/filament/filament-markdown-strikethrough-5.12.5.patch wh
 # The provisional Blade consumers are pinned by their exact bytes.
 tools/extension-compatibility/probes/consumers/blade-contract-one/** text eol=lf
 tools/extension-compatibility/probes/consumers/blade-unversioned/** text eol=lf
+tools/extension-compatibility/fixtures/lesson-outline/** text eol=lf
