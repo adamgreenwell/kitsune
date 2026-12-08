@@ -10,10 +10,13 @@ declare(strict_types=1);
 
 use Composer\Autoload\ClassLoader;
 use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Bootstrap\LoadConfiguration;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Factory as ValidationFactory;
 use Kitsune\Core\Models\Org;
@@ -166,6 +169,7 @@ function modelScopeExecute(array $arguments): void
         throw new RuntimeException('The retained authored consumer did not return a check function.');
     }
     $consumer($world);
+    modelScopeVerifyExplicitOrgPivotKey($world);
     modelScopeAssertPublicApi($coreSource, $blobs);
     modelScopeAssertLoadedCore($coreSource, $blobs);
     $slug = DB::table('fixture_formats')->where('id', $world['format_id'])->value('slug');
@@ -351,6 +355,41 @@ function modelScopeBootHost(string $hostRoot, string $autoload): void
     });
     if ($app->make(Kernel::class)->call('migrate', ['--force' => true]) !== 0) {
         throw new RuntimeException('Could not migrate the disposable SQLite host.');
+    }
+}
+
+/**
+ * @param  array{activate:Closure, org_ids:array<string, int>, collaborator_ids:array<string, int>}  $world
+ */
+function modelScopeVerifyExplicitOrgPivotKey(array $world): void
+{
+    Schema::create('fixture_custom_membership', static function (Blueprint $table): void {
+        $table->foreignId('membership_org_id')->constrained('orgs');
+        $table->foreignId('member_id')->constrained('fixture_collaborators');
+        $table->primary(['membership_org_id', 'member_id']);
+    });
+    DB::table('fixture_custom_membership')->insert([
+        ['membership_org_id' => $world['org_ids']['harbor'], 'member_id' => $world['collaborator_ids']['instructor']],
+        ['membership_org_id' => $world['org_ids']['studio'], 'member_id' => $world['collaborator_ids']['editor']],
+    ]);
+    $model = new #[OrgScopedThroughPivot(table: 'fixture_custom_membership', foreignKey: 'member_id', orgKey: 'membership_org_id')] class extends Model
+    {
+        use EnforcesScope;
+
+        protected $table = 'fixture_collaborators';
+    };
+
+    foreach (['notes' => ['studio-instructor'], 'lessons' => ['harbor-editor'], 'none' => []] as $scope => $expected) {
+        $world['activate']($scope);
+        if ($model->newQuery()->orderBy('slug')->pluck('slug')->all() !== $expected) {
+            throw new RuntimeException('The explicit Org membership column did not preserve scope.');
+        }
+    }
+
+    $parameters = (new ReflectionMethod(OrgScopedThroughPivot::class, '__construct'))->getParameters();
+    if (array_map(static fn (ReflectionParameter $parameter): string => $parameter->getName(), $parameters) !== ['table', 'foreignKey', 'orgKey']
+        || ! $parameters[2]->isDefaultValueAvailable() || $parameters[2]->getDefaultValue() !== 'org_id') {
+        throw new RuntimeException('The explicit Org membership constructor signature changed.');
     }
 }
 

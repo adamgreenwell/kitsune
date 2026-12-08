@@ -40,3 +40,21 @@ The host supplies authenticated staff identities and scope changes.
 The probes pin the authored consumer and its trusted fixture inputs by
 SHA-256. Keep this directory beside `probes` when retaining the source for an
 archive qualification.
+
+## Verify the development controls
+
+Run the three control scripts from a development checkout with Composer
+dependencies installed. Use the Git tree for the selected Core source and
+its matching `src` directory. These checks need the complete Core package
+tree, including files omitted from runtime archives.
+
+```sh
+php bin/negative-site-address-exemplar.php "$tree" "$autoload" "$core_src"
+php bin/negative-model-scope-exemplar.php "$tree" "$autoload" "$core_src"
+php bin/negative-site-drafts-exemplar.php "$tree" "$autoload" "$core_src"
+```
+
+Each script accepts a fixture-only change and checks that the corresponding
+rehearsal refuses the reviewed incompatible changes. The scripts use
+disposable Git objects and packages. Release archives use the combined
+rehearsal above.

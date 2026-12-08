@@ -19,7 +19,7 @@ try {
         $argv,
         probe: 'model-scope',
         checker: 'rehearse-model-scope-exemplar.php',
-        checkerDigest: '2a63bd6fb3ff03d24047cd34bc5f671bf2a63299892b1d25fb77785b8bce2a17',
+        checkerDigest: '49224bfb32fda4ee05506a242595367dc081c89ba0f886c7cd48e9dfaed5d61a',
         manifest: 'model-scope-manifest.json',
         manifestDigest: '5dd3bd64f640efde1d44d446c815107b979e8952d17f8adf717e24285dd98c95',
         fixtureDigest: '98f53af4321b16db92aa6cc2983ea222a391896c1150309b45129bb8af03a59e',

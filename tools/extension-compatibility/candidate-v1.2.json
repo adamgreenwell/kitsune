@@ -97,84 +97,91 @@
             "kind": "behavior",
             "status": "stable",
             "probe": "model-scope",
-            "probe_sha256": "cdfbe7ae2975cc85ef8119b3b4de70453a81dc0441cdb0f370163b5a04a48fc6"
+            "probe_sha256": "6e38903983c772a0601a32d85a361f4478b0a10b06a4c2dd901274ecbe2e3f55"
         },
         {
             "name": "Kitsune\\Core\\Tenancy\\Attributes\\OrgScoped",
             "kind": "class",
             "status": "stable",
             "probe": "model-scope",
-            "probe_sha256": "cdfbe7ae2975cc85ef8119b3b4de70453a81dc0441cdb0f370163b5a04a48fc6"
+            "probe_sha256": "6e38903983c772a0601a32d85a361f4478b0a10b06a4c2dd901274ecbe2e3f55"
         },
         {
             "name": "Kitsune\\Core\\Tenancy\\Attributes\\OrgScopedThroughPivot",
             "kind": "class",
             "status": "stable",
             "probe": "model-scope",
-            "probe_sha256": "cdfbe7ae2975cc85ef8119b3b4de70453a81dc0441cdb0f370163b5a04a48fc6"
+            "probe_sha256": "6e38903983c772a0601a32d85a361f4478b0a10b06a4c2dd901274ecbe2e3f55"
+        },
+        {
+            "name": "Kitsune\\Core\\Tenancy\\Attributes\\OrgScopedThroughPivot::__construct",
+            "kind": "method",
+            "status": "stable",
+            "probe": "model-scope",
+            "probe_sha256": "6e38903983c772a0601a32d85a361f4478b0a10b06a4c2dd901274ecbe2e3f55"
         },
         {
             "name": "Kitsune\\Core\\Tenancy\\Attributes\\SiteScoped",
             "kind": "class",
             "status": "stable",
             "probe": "model-scope",
-            "probe_sha256": "cdfbe7ae2975cc85ef8119b3b4de70453a81dc0441cdb0f370163b5a04a48fc6"
+            "probe_sha256": "6e38903983c772a0601a32d85a361f4478b0a10b06a4c2dd901274ecbe2e3f55"
         },
         {
             "name": "Kitsune\\Core\\Tenancy\\Attributes\\Unscoped",
             "kind": "class",
             "status": "stable",
             "probe": "model-scope",
-            "probe_sha256": "cdfbe7ae2975cc85ef8119b3b4de70453a81dc0441cdb0f370163b5a04a48fc6"
+            "probe_sha256": "6e38903983c772a0601a32d85a361f4478b0a10b06a4c2dd901274ecbe2e3f55"
         },
         {
             "name": "Kitsune\\Core\\Validation\\Rule",
             "kind": "class",
             "status": "stable",
             "probe": "model-scope",
-            "probe_sha256": "cdfbe7ae2975cc85ef8119b3b4de70453a81dc0441cdb0f370163b5a04a48fc6"
+            "probe_sha256": "6e38903983c772a0601a32d85a361f4478b0a10b06a4c2dd901274ecbe2e3f55"
         },
         {
             "name": "Kitsune\\Core\\Tenancy\\Concerns\\EnforcesScope",
             "kind": "trait",
             "status": "stable",
             "probe": "model-scope",
-            "probe_sha256": "cdfbe7ae2975cc85ef8119b3b4de70453a81dc0441cdb0f370163b5a04a48fc6"
+            "probe_sha256": "6e38903983c772a0601a32d85a361f4478b0a10b06a4c2dd901274ecbe2e3f55"
         },
         {
             "name": "Kitsune\\Core\\Validation\\Rule::scopedUnique",
             "kind": "method",
             "status": "stable",
             "probe": "model-scope",
-            "probe_sha256": "cdfbe7ae2975cc85ef8119b3b4de70453a81dc0441cdb0f370163b5a04a48fc6"
+            "probe_sha256": "6e38903983c772a0601a32d85a361f4478b0a10b06a4c2dd901274ecbe2e3f55"
         },
         {
             "name": "Kitsune\\Core\\Validation\\Rule::scopedExists",
             "kind": "method",
             "status": "stable",
             "probe": "model-scope",
-            "probe_sha256": "cdfbe7ae2975cc85ef8119b3b4de70453a81dc0441cdb0f370163b5a04a48fc6"
+            "probe_sha256": "6e38903983c772a0601a32d85a361f4478b0a10b06a4c2dd901274ecbe2e3f55"
         },
         {
             "name": "Kitsune\\Core\\Tenancy\\Context::setOrg",
             "kind": "method",
             "status": "stable",
             "probe": "model-scope",
-            "probe_sha256": "cdfbe7ae2975cc85ef8119b3b4de70453a81dc0441cdb0f370163b5a04a48fc6"
+            "probe_sha256": "6e38903983c772a0601a32d85a361f4478b0a10b06a4c2dd901274ecbe2e3f55"
         },
         {
             "name": "Kitsune\\Core\\Tenancy\\Context::setSite",
             "kind": "method",
             "status": "stable",
             "probe": "model-scope",
-            "probe_sha256": "cdfbe7ae2975cc85ef8119b3b4de70453a81dc0441cdb0f370163b5a04a48fc6"
+            "probe_sha256": "6e38903983c772a0601a32d85a361f4478b0a10b06a4c2dd901274ecbe2e3f55"
         },
         {
             "name": "Kitsune\\Core\\Tenancy\\Context::forget",
             "kind": "method",
             "status": "stable",
             "probe": "model-scope",
-            "probe_sha256": "cdfbe7ae2975cc85ef8119b3b4de70453a81dc0441cdb0f370163b5a04a48fc6"
+            "probe_sha256": "6e38903983c772a0601a32d85a361f4478b0a10b06a4c2dd901274ecbe2e3f55"
         },
         {
             "name": "Kitsune\\Core\\Themes\\ThemeViewSelection",
