@@ -161,6 +161,11 @@ source parent. It identifies the child by source ID and record position. Review
 each reported relationship before approval and map it explicitly in the
 destination when the target content needs that hierarchy.
 
+Raw WXR and offline database previews report `wordpress-featured-image-not-imported`
+for a draft whose source has featured-image metadata. Rehosting the approved file
+preserves the attachment bytes. Review the affected source records and add the
+relationship explicitly when the destination uses a featured image.
+
 The raw WXR preview uses `wordpress-taxonomy-links-not-imported` for records
 with WordPress term assignments. These include default categories, tags, post
 formats and custom taxonomies. The notice identifies the post and its position

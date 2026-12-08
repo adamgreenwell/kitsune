@@ -1354,6 +1354,20 @@ it('streams a local WXR export through the operator command for the confirmed bl
             ->and($child->digest())->not->toBe($plan->digest())
             ->and(Entry::count())->toBe(0);
 
+        $featured = '<wp:postmeta><wp:meta_key>_thumbnail_id</wp:meta_key><wp:meta_value>9182736455</wp:meta_value></wp:postmeta>';
+        file_put_contents($xml, str_replace('</item>', $featured.'</item>', $fixture));
+        [$exit, $featuredBytes] = $run($blog);
+        $featuredPlan = ImportPlan::restore($featuredBytes);
+        expect($exit)->toBe(0)
+            ->and($featuredPlan->records)->toBe($plan->records)
+            ->and($featuredPlan->sourceNotices)->toContain(['position' => 1, 'code' => 'wordpress-featured-image-not-imported', 'source_id' => '17'])
+            ->and($featuredBytes)->not->toContain('9182736455')
+            ->and(Entry::count())->toBe(0);
+
+        file_put_contents($xml, str_replace('</item>', str_replace('9182736455', '0', $featured).'</item>', $fixture));
+        [$exit, $withoutImage] = $run($blog);
+        expect($exit)->toBe(0)->and(ImportPlan::restore($withoutImage)->sourceNotices)->toBe($plan->sourceNotices);
+
         $taggedItem = <<<'XML'
             <item><title>Taxonomy article</title><wp:post_id>18</wp:post_id><wp:post_type>post</wp:post_type>
               <wp:status>publish</wp:status><wp:post_parent>0</wp:post_parent><wp:post_name>taxonomy-article</wp:post_name>
@@ -1674,6 +1688,7 @@ it('previews offline WordPress taxonomy from a read-only source snapshot', funct
             ['meta_id' => 15, 'post_id' => 20, 'meta_key' => 'subtitle', 'meta_value' => 'Résumé'],
             ['meta_id' => 16, 'post_id' => 20, 'meta_key' => '_subtitle', 'meta_value' => 'field_subtitle'],
             ['meta_id' => 17, 'post_id' => 99, 'meta_key' => 'subtitle', 'meta_value' => 'Missing post'],
+            ['meta_id' => 18, 'post_id' => 20, 'meta_key' => '_thumbnail_id', 'meta_value' => '9182736455'],
         ]);
         $source->table($prefix.'terms')->insert([
             ['term_id' => 20, 'name' => 'Club', 'slug' => 'club'],
@@ -1721,6 +1736,8 @@ it('previews offline WordPress taxonomy from a read-only source snapshot', funct
         $plan = ImportPlan::restore($bytes);
         expect($status)->toBe(0)->and($plan->complete)->toBeTrue()
             ->and(array_column($plan->sourceNotices, 'code'))->not->toContain('wordpress-taxonomy-links-not-imported')
+            ->and($plan->sourceNotices)->toContain(['position' => 1, 'code' => 'wordpress-featured-image-not-imported', 'source_id' => '20'])
+            ->and($bytes)->not->toContain('9182736455')
             ->and($preview()[1])->toBe($bytes)
             ->and($source->getPdo()->inTransaction())->toBeFalse()
             ->and(Entry::count())->toBe(0);
