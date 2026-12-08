@@ -43,8 +43,10 @@ php artisan kitsune:import-drafts status review.json --org=demo --site=catalogue
 Use `--complete` when the input covers the intended import. Review the planned actions and findings
 before approving the digest. WordPress findings can include a source field name.
 `invalid-field-values` can identify a declared destination field. Keep the exact report and
-approved digest for status checks and restarts. The status output reports committed draft and relation actions. Pending actions have no
-committed receipt. An independently changed destination entry or schema requires a new review.
+approved digest for status checks and restarts. The status output reports committed draft and relation actions.
+An action can also be `held` with a reason for a destination conflict, or `failed` with a reason for an explicit
+write refusal whose transaction rolled back. An interrupted or unconfirmed action without a recorded reason
+remains `pending`. An independently changed destination entry or schema requires a new review.
 Before each pending draft or relation action, apply checks that the entry types are still
 available at the destination Site. A disabled type stops the action and leaves committed receipts intact.
 On a host with read replicas, the command reads destination data from the write connection
@@ -93,9 +95,10 @@ the reservation.
 
 Each Site processes one active approval per source. If an apply stops, run
 `status` with its exact report, digest, Org and Site. Use the recorded destination
-IDs and revisions to account for committed drafts and links. Pending actions
-await a committed receipt. For a recoverable interruption, finish any pending
-`stage-media` work with the same approval, then retry `apply`.
+IDs and revisions to account for committed drafts and links. Review a held action before preparing a new
+approval. For a recoverable interruption or local write refusal, resolve the cause, finish any pending
+`stage-media` work with the same approval, then retry `apply`. A successful receipt replaces the reported
+refusal for that action.
 
 If the destination has changed, check the report's status before replacing it.
 A stale report can become active before its revision check stops the apply.

@@ -10,7 +10,9 @@ declare(strict_types=1);
 
 namespace Kitsune\Core\Imports;
 
+use Closure;
 use DomainException;
+use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -23,6 +25,7 @@ use Kitsune\Core\Media\MediaIntake;
 use Kitsune\Core\Models\Entry;
 use Kitsune\Core\Models\EntryType;
 use Kitsune\Core\Models\EntryTypeAvailability;
+use Kitsune\Core\Models\ImportActionDiagnostic;
 use Kitsune\Core\Models\ImportActionReceipt;
 use Kitsune\Core\Models\ImportExecution;
 use Kitsune\Core\Models\ImportMapping;
@@ -32,7 +35,9 @@ use Kitsune\Core\Models\Site;
 use Kitsune\Core\Relations\EntryRelationWriter;
 use Kitsune\Core\Tenancy\Context;
 use LogicException;
+use PDO;
 use RuntimeException;
+use Throwable;
 
 /**
  * The durable source and plan identities used by the migration writer.
@@ -44,6 +49,9 @@ use RuntimeException;
  * @phpstan-import-type Finding from ImportPlan
  * @phpstan-import-type LinkTargets from ImportPlan
  * @phpstan-import-type Placement from InlineMediaPlacement
+ *
+ * @phpstan-type ActionProgress array{position: int, source_type: string, source_id: string, outcome: string, entry_id: ?int, revision_id: ?int, reason?: string}
+ * @phpstan-type ActionStatus object{position: int|numeric-string, outcome: ?string, entry_id: int|numeric-string|null, entry_revision_id: int|numeric-string|null, reason_code: ?string}
  */
 final readonly class ImportJournal
 {
@@ -420,7 +428,7 @@ final readonly class ImportJournal
      */
     private function writeLinks(int $siteId, int $executionId, int $position, array $action, Collection $types, ImportSchema $schema): void
     {
-        TransactionRecovery::run(DB::connection(), function () use ($siteId, $executionId, $position, $action, $types, $schema): void {
+        $this->runAction($siteId, $executionId, $position, function () use ($siteId, $executionId, $position, $action, $types, $schema): void {
             $execution = ImportExecution::query()->where('site_id', $siteId)->lockForUpdate()->findOrFail($executionId);
             $source = ImportSource::query()->where('site_id', $siteId)->lockForUpdate()->findOrFail($execution->import_source_id);
             if ($this->receiptQuery($siteId, $executionId)->where('position', $position)->lockForUpdate()->exists()) {
@@ -435,7 +443,7 @@ final readonly class ImportJournal
             $entry = Entry::query()->where('site_id', $siteId)->lockForUpdate()->find($mapping->entry_id);
             if (! $this->usableDraft($entry, $action['entry_type_id']) || $mapping->last_execution_id !== $executionId
                 || $this->revisionId($entry) !== $mapping->entry_revision_id || self::entryState($entry) !== $mapping->entry_state_hash) {
-                throw new DomainException('The destination draft changed before its relationship write.');
+                throw new ImportActionRefusal(ImportActionReason::RelationshipDraftChanged);
             }
 
             $links = $action['links'] ?? [];
@@ -471,7 +479,7 @@ final readonly class ImportJournal
             $revision = $this->revisionId($entry) ?? throw new RuntimeException('The related draft has no revision.');
             $mapping->forceFill(['entry_revision_id' => $revision, 'entry_state_hash' => self::entryState($entry)]);
             if (! $mapping->save()) {
-                throw new RuntimeException('The import relationship checkpoint was refused.');
+                throw new ImportActionRefusal(ImportActionReason::RelationshipCheckpointRefused);
             }
             $this->saveReceipt($execution, $position, 'linked', $entry, $revision);
         });
@@ -527,10 +535,10 @@ final readonly class ImportJournal
     }
 
     /**
-     * Read receipts for this exact approved plan. Pending includes actions
-     * whose outcome was never committed.
+     * Read committed outcomes and known refusals for this exact approval.
+     * Pending includes actions whose outcome could not be confirmed.
      *
-     * @return list<array{position: int, source_type: string, source_id: string, outcome: string, entry_id: ?int, revision_id: ?int}>
+     * @return list<ActionProgress>
      */
     public function progress(string $report, string $approvedDigest): array
     {
@@ -540,7 +548,7 @@ final readonly class ImportJournal
     /**
      * @return array{
      *     state: string,
-     *     records: list<array{position: int, source_type: string, source_id: string, outcome: string, entry_id: ?int, revision_id: ?int}>,
+     *     records: list<ActionProgress>,
      *     media?: list<array{source_type: string, source_id: string, outcome: string, entry_id: ?int}>
      * }
      */
@@ -548,29 +556,18 @@ final readonly class ImportJournal
     {
         $plan = $this->checkedPlan($report, $approvedDigest);
         $execution = $this->executionForPlan($plan, $approvedDigest);
-        $receipts = $execution === null ? collect() : $this->receiptQuery($plan->siteId, $execution->id)->get()->keyBy('position');
+        $statuses = $execution === null ? collect() : $this->actionStatuses($plan->siteId, $execution->id)->groupBy('position');
         $progress = [];
 
         foreach ($plan->records as $index => $action) {
-            $receipt = $receipts->get($index + 1);
-            $progress[] = [
-                'position' => $index + 1,
-                'source_type' => $action['source_type'],
-                'source_id' => $action['source_id'],
-                'outcome' => $receipt->outcome ?? 'pending',
-                'entry_id' => $receipt?->entry_id,
-                'revision_id' => $receipt?->entry_revision_id,
-            ];
+            $position = $index + 1;
+            $progress[] = $this->actionProgress($position, $action, $statuses->get($position));
         }
 
         foreach ($plan->records as $index => $action) {
             if (($action['links'] ?? []) !== []) {
                 $position = count($plan->records) + $index + 1;
-                $receipt = $receipts->get($position);
-                $progress[] = [
-                    'position' => $position, 'source_type' => $action['source_type'], 'source_id' => $action['source_id'],
-                    'outcome' => $receipt->outcome ?? 'pending', 'entry_id' => $receipt?->entry_id, 'revision_id' => $receipt?->entry_revision_id,
-                ];
+                $progress[] = $this->actionProgress($position, $action, $statuses->get($position));
             }
         }
 
@@ -634,6 +631,96 @@ final readonly class ImportJournal
         return ImportActionReceipt::query()->useWritePdo()->where('site_id', $siteId)->where('import_execution_id', $executionId);
     }
 
+    /** @return Collection<int, ActionStatus> */
+    private function actionStatuses(int $siteId, int $executionId): Collection
+    {
+        $receipts = $this->receiptQuery($siteId, $executionId)->toBase()
+            ->select('position', 'outcome', 'entry_id', 'entry_revision_id')->selectRaw('NULL AS reason_code');
+        $diagnostics = ImportActionDiagnostic::query()->where('site_id', $siteId)->where('import_execution_id', $executionId)->toBase()
+            ->select('position')->selectRaw('NULL AS outcome, NULL AS entry_id, NULL AS entry_revision_id')->addSelect('reason_code');
+
+        // Read both in one statement so a just-committed receipt cannot be missed behind a stale refusal.
+        /** @var Collection<int, ActionStatus> $rows */
+        $rows = $receipts->unionAll($diagnostics)->get();
+
+        return $rows;
+    }
+
+    /**
+     * @param  DraftAction  $action
+     * @param  Collection<int, ActionStatus>|null  $rows
+     * @return ActionProgress
+     */
+    private function actionProgress(int $position, array $action, ?Collection $rows): array
+    {
+        $receipt = $rows?->firstWhere('reason_code', '===', null);
+        $reason = $receipt === null ? ImportActionReason::tryFrom($rows?->first()->reason_code ?? '') : null;
+
+        return [
+            'position' => $position,
+            'source_type' => $action['source_type'],
+            'source_id' => $action['source_id'],
+            'outcome' => $receipt->outcome ?? $reason?->outcome() ?? 'pending',
+            // Some MariaDB versions return UNION columns as strings even when the receipt stores integers.
+            'entry_id' => isset($receipt->entry_id) ? (int) $receipt->entry_id : null,
+            'revision_id' => isset($receipt->entry_revision_id) ? (int) $receipt->entry_revision_id : null,
+            ...($reason === null ? [] : ['reason' => $reason->value]),
+        ];
+    }
+
+    /**
+     * @template T
+     *
+     * @param  Closure(): T  $action
+     * @return T
+     */
+    private function runAction(int $siteId, int $executionId, int $position, Closure $action): mixed
+    {
+        $connection = DB::connection();
+        $pdo = $connection->transactionLevel() === 0 ? $connection->getRawPdo() : null;
+        try {
+            return TransactionRecovery::run($connection, $action);
+        } catch (ImportActionRefusal $refused) {
+            // This exception leaves the action callback before commit. Observe the same, now rolled-back connection.
+            // An outer host transaction, driver failure or lost connection leaves the action unresolved.
+            $this->recordRefusal($connection, $pdo instanceof PDO ? $pdo : null, $siteId, $executionId, $position, $refused->reason);
+
+            throw $refused->reason->failure();
+        }
+    }
+
+    private function recordRefusal(Connection $connection, ?PDO $pdo, int $siteId, int $executionId, int $position, ImportActionReason $reason): void
+    {
+        try {
+            if ($pdo === null || $connection->getRawPdo() !== $pdo || $connection->transactionLevel() !== 0 || $pdo->inTransaction()) {
+                return;
+            }
+
+            TransactionRecovery::run($connection, function () use ($siteId, $executionId, $position, $reason): void {
+                $execution = ImportExecution::query()->where('site_id', $siteId)->lockForUpdate()->find($executionId);
+                if ($execution?->state !== 'active') {
+                    return;
+                }
+                $source = ImportSource::query()->where('site_id', $siteId)->lockForUpdate()->find($execution->import_source_id);
+                if ($source?->active_execution_id !== $execution->id
+                    || $this->receiptQuery($siteId, $executionId)->where('position', $position)->lockForUpdate()->exists()) {
+                    return;
+                }
+
+                $diagnostic = ImportActionDiagnostic::query()->where('site_id', $siteId)->where('import_execution_id', $executionId)
+                    ->where('position', $position)->lockForUpdate()->first() ?? new ImportActionDiagnostic;
+                $diagnostic->forceFill([
+                    'import_source_id' => $source->id,
+                    'import_execution_id' => $executionId,
+                    'position' => $position,
+                    'reason_code' => $reason->value,
+                ])->save();
+            });
+        } catch (Throwable) {
+            // A journal write can itself be interrupted. Preserve the original refusal for the caller.
+        }
+    }
+
     private function source(string $key): ImportSource
     {
         $siteId = $this->siteId();
@@ -689,7 +776,7 @@ final readonly class ImportJournal
             ...array_intersect_key($content, ['values' => true, 'links' => true, 'inline_media' => true]),
         ];
 
-        return TransactionRecovery::run(DB::connection(), function () use (
+        return $this->runAction($siteId, $executionId, $position, function () use (
             $siteId, $executionId, $sourceType, $sourceId, $type, $entryTypeId, $attributes, $expectedRevisionId, $position, $schema
         ): Entry {
             $execution = ImportExecution::query()->where('site_id', $siteId)->lockForUpdate()->findOrFail($executionId);
@@ -715,7 +802,7 @@ final readonly class ImportJournal
             $creating = $mapping === null;
             if ($mapping === null) {
                 if ($expectedRevisionId !== null) {
-                    throw new RuntimeException('The expected import mapping no longer exists.');
+                    throw new ImportActionRefusal(ImportActionReason::MappingMissing);
                 }
 
                 $mapping = (new ImportMapping)->forceFill($identity);
@@ -723,12 +810,12 @@ final readonly class ImportJournal
             } else {
                 $entry = Entry::query()->where('site_id', $siteId)->lockForUpdate()->find($mapping->entry_id);
                 if (! $this->usableDraft($entry, $entryTypeId)) {
-                    throw new RuntimeException('The import mapping does not point to an available destination draft of the expected type.');
+                    throw new ImportActionRefusal(ImportActionReason::MappedDraftUnavailable);
                 }
 
                 $revisionId = $this->revisionId($entry);
                 if ($revisionId !== $mapping->entry_revision_id || self::entryState($entry) !== $mapping->entry_state_hash) {
-                    throw new RuntimeException('The destination draft changed after the previous import.');
+                    throw new ImportActionRefusal(ImportActionReason::MappedDraftChanged);
                 }
 
                 if ($mapping->last_execution_id === $execution->id) {
@@ -736,9 +823,7 @@ final readonly class ImportJournal
                 }
 
                 if ($revisionId !== $expectedRevisionId) {
-                    throw new DomainException(
-                        'The approved destination revision is stale. Check status, then abandon this approval before preparing a new preview.',
-                    );
+                    throw new ImportActionRefusal(ImportActionReason::ApprovedRevisionStale);
                 }
             }
 
@@ -750,7 +835,7 @@ final readonly class ImportJournal
             ));
 
             if (! $entry->save()) {
-                throw new RuntimeException('The destination draft write was refused.');
+                throw new ImportActionRefusal(ImportActionReason::DraftWriteRefused);
             }
 
             $entry->refresh();
@@ -763,7 +848,7 @@ final readonly class ImportJournal
             ]);
 
             if (! $mapping->save()) {
-                throw new RuntimeException('The import mapping write was refused.');
+                throw new ImportActionRefusal(ImportActionReason::MappingWriteRefused);
             }
 
             $this->saveReceipt($execution, $position, $creating ? 'created' : 'updated', $entry, $revisionId);
@@ -784,7 +869,7 @@ final readonly class ImportJournal
         ]);
 
         if (! $receipt->save()) {
-            throw new RuntimeException('The import action receipt was refused.');
+            throw new ImportActionRefusal(ImportActionReason::ReceiptWriteRefused);
         }
     }
 
