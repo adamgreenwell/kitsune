@@ -168,6 +168,15 @@ source parent. It identifies the child by source ID and record position. Review
 each reported relationship before approval and map it explicitly in the
 destination when the target content needs that hierarchy.
 
+Raw WXR and offline database previews report `wordpress-featured-image-not-imported`
+for a draft whose source has featured-image metadata. Rehosting the approved file
+preserves the attachment bytes. Review the affected source records and add the
+relationship explicitly when the destination uses a featured image.
+
+Raw WordPress previews report `wordpress-excerpt-not-imported` for mapped
+records with a native excerpt. Review the affected source records and carry the
+excerpt into a destination field when it matters to the migration.
+
 The raw WXR preview uses `wordpress-taxonomy-links-not-imported` for records
 with WordPress term assignments. These include default categories, tags, post
 formats and custom taxonomies. The notice identifies the post and its position
@@ -293,6 +302,10 @@ Preview blocks approval if selected term definitions are absent from the source,
 mapped membership or parent is unresolved, or parent links form a cycle. Unmapped
 assignments remain visible as notices. WordPress can omit term definitions
 from filtered exports. Check the coverage before confirming `--complete`.
+A WXR export can describe a category or tag in both its dedicated element and a
+generic term element. The reader accepts a pair when the taxonomy, ID, slug, title
+and parent agree. In a mapped taxonomy, conflicting definitions or repeats of the
+same element stop preview.
 The reviewed map and source snapshot contribute to the report's approval. To
 use the map with the offline database reader, grant SELECT on the same prefix's
 `terms`, `term_taxonomy` and `term_relationships` tables in addition to its

@@ -43,13 +43,16 @@ final readonly class WordPressSourceInput
     /** Only attribute-free inline wrappers can be unwrapped without losing source meaning. */
     private const SAFE_UNWRAPPED_TAGS = ['span'];
 
+    private const FEATURED_IMAGE_KEY = '_thumbnail_id';
+
     public function __construct(private WordPressDraftInput $drafts, private ImportJournal $journal) {}
 
     /**
      * @param  AcfFields  $definitions
+     * @param  array<string, int>  $destinationTypes
      * @return array<string, array<string, true>>
      */
-    private static function metadataKeys(array $definitions): array
+    private static function metadataKeys(array $definitions, array $destinationTypes): array
     {
         $keys = [];
         foreach ($definitions as $type => $fields) {
@@ -57,6 +60,9 @@ final readonly class WordPressSourceInput
                 $keys[$type][$handle] = true;
                 $keys[$type]['_'.$handle] = true;
             }
+        }
+        foreach (array_keys($destinationTypes) as $type) {
+            $keys[$type][self::FEATURED_IMAGE_KEY] = true;
         }
         $keys['attachment'] = ['_wp_attached_file' => true];
 
@@ -104,7 +110,7 @@ final readonly class WordPressSourceInput
         $inventory = $inlineInventory === null ? [] : WordPressInlineImages::read($inlineInventory);
         $mappedTypes = array_fill_keys(array_keys($destinationTypes), true);
         $taxonomy?->confirmSelection($mappedTypes, offlineDatabase: $mode === 'direct');
-        $source = $source instanceof Closure ? $source(self::metadataKeys($fields)) : $source;
+        $source = $source instanceof Closure ? $source(self::metadataKeys($fields, $destinationTypes)) : $source;
         $exclusions?->confirmSource($sourceKey, $source['blog'], $source['table_prefix'] ?? null);
         if ($taxonomy !== null && ! isset($source['terms'])) {
             throw new InvalidArgumentException('Reviewed taxonomy import requires term definitions from the raw WordPress source.');
@@ -153,9 +159,20 @@ final readonly class WordPressSourceInput
                 continue;
             }
 
+            if (isset($row['excerpt_sha256'])) {
+                $notices[] = [
+                    'position' => count($records) + 1, 'code' => 'wordpress-excerpt-not-imported', 'source_id' => $id,
+                ];
+            }
+
             [$values, $links, $issues] = self::recordFields($fields[$row['type']] ?? [], $row['meta']);
             foreach ($issues as $field => $code) {
                 $findings[] = ['code' => $code, 'source_id' => $id, 'field' => (string) $field];
+            }
+            if (array_diff($row['meta'][self::FEATURED_IMAGE_KEY] ?? [], ['', '0', '-1']) !== []) {
+                $notices[] = [
+                    'position' => count($records) + 1, 'code' => 'wordpress-featured-image-not-imported', 'source_id' => $id,
+                ];
             }
             $bodyField = $bodyFields[$row['type']] ?? null;
             if ($bodyField === null) {
@@ -272,10 +289,14 @@ final readonly class WordPressSourceInput
             .($exclusions === null ? '' : "\0exclusions\0".$exclusions->digest)
             .($taxonomy === null ? '' : "\0taxonomy\0".$taxonomy->digest));
 
+        $sourceBlog = $source['blog'];
+        $sourceReview = $reviewSource ? self::sourceReview($mode, $fields, $source['rows'], $mappedTypes) : null;
+        // The draft reader decodes the projection. Drop the raw and intermediate rows first.
+        unset($source, $records, $attachments, $findings);
+
         return $this->drafts->project(
             $mode, $projection, $approved, $snapshot,
-            $source['blog'], $notices, $metadataOnly, $bodyFields, $placements, $termDrafts, $termLinks, $taxonomyFindings,
-            $reviewSource ? self::sourceReview($mode, $fields, $source['rows'], $mappedTypes) : null,
+            $sourceBlog, $notices, $metadataOnly, $bodyFields, $placements, $termDrafts, $termLinks, $taxonomyFindings, $sourceReview,
         );
     }
 

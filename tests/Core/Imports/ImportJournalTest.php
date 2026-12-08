@@ -1853,6 +1853,21 @@ it('streams a local WXR export through the operator command for the confirmed bl
         expect($run($blog))->toBe([0, $plan->report()])
             ->and($run($blog, 'preview', ['--source-review' => true, '--format' => 'json'])[0])->toBe(1);
 
+        $excerpt = '<wxr:encoded xmlns:wxr="http://wordpress.org/export/1.2/excerpt/"><![CDATA[Native excerpt marker]]></wxr:encoded>';
+        file_put_contents($xml, str_replace('</item>', $excerpt.'</item>', $fixture));
+        [$exit, $excerptBytes] = $run($blog);
+        $withExcerpt = ImportPlan::restore($excerptBytes);
+        expect($exit)->toBe(0)
+            ->and($withExcerpt->records)->toBe($plan->records)
+            ->and($withExcerpt->sourceNotices)->toContain(['position' => 1, 'code' => 'wordpress-excerpt-not-imported', 'source_id' => '17'])
+            ->and($excerptBytes)->not->toContain('Native excerpt marker');
+
+        file_put_contents($xml, str_replace('</item>', str_replace('Native excerpt marker', '', $excerpt).'</item>', $fixture));
+        [$exit, $blankExcerpt] = $run($blog);
+        expect($exit)->toBe(0)->and(ImportPlan::restore($blankExcerpt)->sourceNotices)->toBe($plan->sourceNotices)
+            ->and(Entry::count())->toBe(0);
+        file_put_contents($xml, $fixture);
+
         file_put_contents($xml, str_replace('<wp:post_parent>0', '<wp:post_parent>1', $fixture));
         [$exit, $bytes] = $run($blog);
         $child = ImportPlan::restore($bytes);
@@ -1860,6 +1875,20 @@ it('streams a local WXR export through the operator command for the confirmed bl
             ->and($child->sourceNotices)->toContain(['position' => 1, 'code' => 'wordpress-parent-link-not-imported', 'source_id' => '17'])
             ->and($child->digest())->not->toBe($plan->digest())
             ->and(Entry::count())->toBe(0);
+
+        $featured = '<wp:postmeta><wp:meta_key>_thumbnail_id</wp:meta_key><wp:meta_value>9182736455</wp:meta_value></wp:postmeta>';
+        file_put_contents($xml, str_replace('</item>', $featured.'</item>', $fixture));
+        [$exit, $featuredBytes] = $run($blog);
+        $featuredPlan = ImportPlan::restore($featuredBytes);
+        expect($exit)->toBe(0)
+            ->and($featuredPlan->records)->toBe($plan->records)
+            ->and($featuredPlan->sourceNotices)->toContain(['position' => 1, 'code' => 'wordpress-featured-image-not-imported', 'source_id' => '17'])
+            ->and($featuredBytes)->not->toContain('9182736455')
+            ->and(Entry::count())->toBe(0);
+
+        file_put_contents($xml, str_replace('</item>', str_replace('9182736455', '0', $featured).'</item>', $fixture));
+        [$exit, $withoutImage] = $run($blog);
+        expect($exit)->toBe(0)->and(ImportPlan::restore($withoutImage)->sourceNotices)->toBe($plan->sourceNotices);
 
         $taggedItem = <<<'XML'
             <item><title>Taxonomy article</title><wp:post_id>18</wp:post_id><wp:post_type>post</wp:post_type>
@@ -2185,6 +2214,7 @@ it('previews offline WordPress taxonomy from a read-only source snapshot', funct
             ['meta_id' => 15, 'post_id' => 20, 'meta_key' => 'subtitle', 'meta_value' => 'Résumé'],
             ['meta_id' => 16, 'post_id' => 20, 'meta_key' => '_subtitle', 'meta_value' => 'field_subtitle'],
             ['meta_id' => 17, 'post_id' => 99, 'meta_key' => 'subtitle', 'meta_value' => 'Missing post'],
+            ['meta_id' => 18, 'post_id' => 20, 'meta_key' => '_thumbnail_id', 'meta_value' => '9182736455'],
         ]);
         $source->table($prefix.'terms')->insert([
             ['term_id' => 20, 'name' => 'Club', 'slug' => 'club'],
@@ -2234,6 +2264,8 @@ it('previews offline WordPress taxonomy from a read-only source snapshot', funct
         $plan = ImportPlan::restore($bytes);
         expect($status)->toBe(0)->and($plan->complete)->toBeTrue()
             ->and(array_column($plan->sourceNotices, 'code'))->not->toContain('wordpress-taxonomy-links-not-imported')
+            ->and($plan->sourceNotices)->toContain(['position' => 1, 'code' => 'wordpress-featured-image-not-imported', 'source_id' => '20'])
+            ->and($bytes)->not->toContain('9182736455')
             ->and($preview()[1])->toBe($bytes)
             ->and($source->getPdo()->inTransaction())->toBeFalse()
             ->and(Entry::count())->toBe(0);
@@ -2245,6 +2277,24 @@ it('previews offline WordPress taxonomy from a read-only source snapshot', funct
             ->and($review->sourceReview?->addressLimitation)->toBe('wordpress-database-address-inventory-unavailable')
             ->and($review->coverage)->toBe(['content', 'media'])
             ->and($source->getPdo()->inTransaction())->toBeFalse();
+
+        $source->statement("ALTER TABLE `{$prefix}posts` ADD COLUMN post_excerpt TEXT NULL");
+        expect($preview())->toBe([0, $bytes]);
+        $source->table($prefix.'posts')->where('ID', 20)->update(['post_excerpt' => 'Native excerpt marker']);
+        [$status, $excerptBytes] = $preview();
+        $excerptPlan = ImportPlan::restore($excerptBytes);
+        expect($status)->toBe(0)
+            ->and($excerptPlan->records)->toBe($plan->records)
+            ->and($excerptPlan->sourceNotices)->toContain(['position' => 1, 'code' => 'wordpress-excerpt-not-imported', 'source_id' => '20'])
+            ->and($excerptBytes)->not->toContain('Native excerpt marker');
+        $source->table($prefix.'posts')->where('ID', 20)->update(['post_excerpt' => 'Changed source excerpt']);
+        [$status, $changedExcerpt] = $preview();
+        expect($status)->toBe(0)
+            ->and(ImportPlan::restore($changedExcerpt)->digest())->not->toBe($excerptPlan->digest())
+            ->and($changedExcerpt)->not->toContain('Changed source excerpt');
+        $source->table($prefix.'posts')->where('ID', 20)->update(['post_excerpt' => '']);
+        expect($preview())->toBe([0, $bytes])->and(Entry::count())->toBe(0);
+
         $writer = $source->getPdo();
         $writer->exec('SET SESSION lock_wait_timeout = 1');
         $checkpoint = new class($source->getConfig(), $writer, $prefix) extends PDO
@@ -2560,6 +2610,44 @@ it('maps reviewed WXR memberships and term parents through the draft command', f
             ->and(array_column($plan->records, 'source_type'))->toBe(['post', 'wp.term.category', 'wp.term.category', 'wp.term.post_tag'])
             ->and($plan->sourceNotices)->toContain(['position' => 1, 'code' => 'wordpress-taxonomy-links-not-imported', 'source_id' => '20'])
             ->and(Entry::count())->toBe(0);
+
+        $aliases = <<<'XML'
+            <wp:term>
+              <wp:term_id>20</wp:term_id><wp:term_taxonomy>category</wp:term_taxonomy>
+              <wp:term_slug>club</wp:term_slug><wp:term_parent/><wp:term_name>Club</wp:term_name>
+            </wp:term>
+            <wp:term>
+              <wp:term_id>21</wp:term_id><wp:term_taxonomy>category</wp:term_taxonomy>
+              <wp:term_slug>news</wp:term_slug><wp:term_parent>club</wp:term_parent><wp:term_name>News</wp:term_name>
+            </wp:term>
+            <wp:term>
+              <wp:term_id>20</wp:term_id><wp:term_taxonomy>post_tag</wp:term_taxonomy>
+              <wp:term_slug>club</wp:term_slug><wp:term_parent/><wp:term_name>Club Tag</wp:term_name>
+            </wp:term>
+            XML;
+        $firstCategory = '<wp:category>'."\n".'      <wp:term_id>20';
+        foreach ([
+            str_replace('<item>', $aliases.'<item>', $fixture),
+            str_replace($firstCategory, $aliases.$firstCategory, $fixture),
+        ] as $paired) {
+            [$exit, $report] = $runPreview($paired);
+            expect($exit)->toBe(0);
+            $pairedPlan = ImportPlan::restore($report);
+            expect($pairedPlan->records)->toBe($plan->records)
+                ->and($pairedPlan->digest())->not->toBe($plan->digest());
+        }
+        foreach ([
+            str_replace('<wp:term_name>Club</wp:term_name>', '<wp:term_name>Conflicting</wp:term_name>', $aliases),
+            str_replace('<wp:term_parent>club</wp:term_parent>', '<wp:term_parent/>', $aliases),
+            str_replace('<wp:term_name>Club Tag</wp:term_name>', '<wp:term_name>Conflicting tag</wp:term_name>', $aliases),
+            $aliases.$aliases,
+        ] as $invalid) {
+            [$exit, $error] = $runPreview(str_replace('<item>', $invalid.'<item>', $fixture));
+            expect($exit)->toBe(1)->and($error)->toContain('invalid term identity');
+            [$exit, $error] = $runPreview(str_replace($firstCategory, $invalid.$firstCategory, $fixture));
+            expect($exit)->toBe(1)->and($error)->toContain('invalid term identity');
+        }
+        expect(Entry::count())->toBe(0);
 
         $this->context->setSite($this->sibling);
         expect(fn () => $this->journal->apply($plan->report(), $plan->digest()))->toThrow(DomainException::class);
