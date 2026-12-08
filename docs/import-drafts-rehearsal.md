@@ -52,6 +52,11 @@ available at the destination Site. A disabled type stops the action and leaves c
 On a host with read replicas, the command reads destination data from the write connection
 so preview, apply and status use current mappings and receipts.
 
+When the approved preview contains reviewed WordPress row omissions, `apply` and `status`
+include a `source_omissions` list with each original notice position, code, and source ID in
+the preview's notice order. Draft and relation outcomes appear in `records`, and file
+outcomes appear in `media` when the approval includes files.
+
 If database contention interrupts `apply`, run `status` with the saved report and approval
 to see which actions committed. Once the competing database work clears, retry `apply`
 with the same report and approval to continue the pending actions.
