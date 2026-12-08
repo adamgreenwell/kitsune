@@ -181,6 +181,48 @@ repeatable-read snapshot. It fingerprints all post metadata in the snapshot and
 keeps only the keys needed for the reviewed field and attachment mappings.
 Configure source credentials in the host environment.
 
+## Review WordPress rows outside the migration
+
+The database preview holds records whose types or statuses do not match the
+draft import. An operator can supply `--wordpress-exclusions=reviewed-rows.json`
+with individually reviewed source rows. The source key, exact blog address and
+table prefix must match the preview invocation. For each row, record the string
+post ID, exact post type and status, and the SHA-256 of its UTF-8 post content.
+For a source with the `wp_` prefix, a read-only inspection can select those
+values with the following query.
+
+```sql
+SELECT CAST(ID AS CHAR) AS source_id, post_type, post_status,
+       SHA2(CONVERT(post_content USING utf8mb4), 256) AS content_sha256
+FROM wp_posts
+WHERE ID IN (42);
+```
+
+```json
+{
+  "format": 1,
+  "source_key": "editorial-archive",
+  "source_blog": "https://source.example.test",
+  "table_prefix": "wp_",
+  "rows": [
+    {
+      "source_id": "42",
+      "post_type": "post",
+      "post_status": "auto-draft",
+      "content_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ]
+}
+```
+
+The report lists each accepted omission by source ID. It identifies editor
+auto-drafts and revisions separately from other reviewed rows, including pending
+posts. A missing row or mismatched type, status, or content hash blocks approval.
+Exclusions for attachments or importable records also block approval. The approval
+digest covers the full database snapshot and the exact exclusion file. Apply uses
+the saved report. A reviewed source copy remains available when the migration
+needs additional preparation.
+
 ## Review WordPress taxonomy links
 
 Use `--wordpress-taxonomy=reviewed-taxonomy.json` with a local WXR or an
