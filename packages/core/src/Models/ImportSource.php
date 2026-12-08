@@ -17,6 +17,9 @@ use Kitsune\Core\Tenancy\Concerns\EnforcesScope;
 /**
  * @internal
  *
+ * @property int $org_id
+ * @property int $site_id
+ * @property string $source_key
  * @property ?int $active_execution_id
  */
 #[SiteScoped]

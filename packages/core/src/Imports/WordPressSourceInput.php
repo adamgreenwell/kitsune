@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 namespace Kitsune\Core\Imports;
 
+use Closure;
 use DomainException;
 use DOMComment;
 use DOMDocument;
@@ -25,6 +26,8 @@ use Kitsune\Core\Fields\Types\RichTextType;
  *
  * @phpstan-import-type Source from WordPressWxrExport
  * @phpstan-import-type SourceRow from WordPressWxrExport
+ *
+ * @phpstan-type AcfFields array<string, array<string, array{key: string, kind: string, required: bool}>>
  */
 final readonly class WordPressSourceInput
 {
@@ -42,11 +45,14 @@ final readonly class WordPressSourceInput
 
     public function __construct(private WordPressDraftInput $drafts) {}
 
-    /** @return array<string, array<string, true>> */
-    public static function metadataKeys(string $acfSchema): array
+    /**
+     * @param  AcfFields  $definitions
+     * @return array<string, array<string, true>>
+     */
+    private static function metadataKeys(array $definitions): array
     {
         $keys = [];
-        foreach (self::fields($acfSchema) as $type => $fields) {
+        foreach ($definitions as $type => $fields) {
             foreach (array_keys($fields) as $handle) {
                 $keys[$type][$handle] = true;
                 $keys[$type]['_'.$handle] = true;
@@ -58,20 +64,19 @@ final readonly class WordPressSourceInput
     }
 
     /**
-     * @param  Source  $source
+     * @param  Source|Closure(array<string, array<string, true>>): Source  $source
      * @param  array<string, int>  $destinationTypes
      * @param  list<ImportMediaAsset>  $media
      * @param  array<string, string>  $bodyFields
      */
     public function preview(
-        string $mode, array $source, string $sourceKey, string $acfSchema, array $destinationTypes,
+        string $mode, array|Closure $source, string $sourceKey, string $acfSchema, array $destinationTypes,
         bool $complete, array $media, ?string $mediaRoot, array $bodyFields = [], ?string $inlineInventory = null, ?WordPressTaxonomyMap $taxonomy = null,
         ?WordPressRowExclusions $exclusions = null,
     ): ImportPlan {
         if ($exclusions !== null && $mode !== 'direct') {
             throw new InvalidArgumentException('WordPress row exclusions require an offline database snapshot.');
         }
-        $exclusions?->confirmSource($sourceKey, $source['blog'], $source['table_prefix'] ?? null);
         $fields = self::fields($acfSchema);
         $descriptors = array_column($media, null, 'sourceId');
         foreach ($bodyFields as $type => $field) {
@@ -80,6 +85,8 @@ final readonly class WordPressSourceInput
             }
         }
         $inventory = $inlineInventory === null ? [] : WordPressInlineImages::read($inlineInventory);
+        $source = $source instanceof Closure ? $source(self::metadataKeys($fields)) : $source;
+        $exclusions?->confirmSource($sourceKey, $source['blog'], $source['table_prefix'] ?? null);
         if ($taxonomy !== null && ! isset($source['terms'])) {
             throw new InvalidArgumentException('Reviewed taxonomy import requires term definitions from the raw WordPress source.');
         }

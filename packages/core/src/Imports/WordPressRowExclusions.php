@@ -28,6 +28,15 @@ final readonly class WordPressRowExclusions
 
     public static function read(string $bytes, string $sourceKey, string $blog, string $prefix): self
     {
+        $exclusions = self::forSource($bytes, $sourceKey);
+        $exclusions->confirmSource($sourceKey, $blog, $prefix);
+
+        return $exclusions;
+    }
+
+    /** Parse the reviewed inventory before resolving the selected source connection. */
+    public static function forSource(string $bytes, string $sourceKey): self
+    {
         try {
             $inventory = ImportJson::decode($bytes, depth: 8);
         } catch (JsonException $failure) {
@@ -39,6 +48,9 @@ final readonly class WordPressRowExclusions
             || ! is_string($inventory->table_prefix ?? null)
             || array_diff(array_keys(get_object_vars($inventory)), ['format', 'source_key', 'source_blog', 'table_prefix', 'rows']) !== []) {
             throw new InvalidArgumentException('Provide a format 1 WordPress row exclusion inventory.');
+        }
+        if ($inventory->source_key !== $sourceKey) {
+            throw new InvalidArgumentException('The WordPress row exclusions must identify the selected source, blog and table prefix.');
         }
 
         $rows = [];
@@ -56,10 +68,7 @@ final readonly class WordPressRowExclusions
             ];
         }
 
-        $exclusions = new self(hash('sha256', $bytes), $rows, $inventory->source_key, $inventory->source_blog, $inventory->table_prefix);
-        $exclusions->confirmSource($sourceKey, $blog, $prefix);
-
-        return $exclusions;
+        return new self(hash('sha256', $bytes), $rows, $inventory->source_key, $inventory->source_blog, $inventory->table_prefix);
     }
 
     public function confirmSource(string $sourceKey, string $blog, ?string $prefix): void

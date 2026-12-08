@@ -280,6 +280,42 @@ Detached relationships on mapped posts block approval, including
 when the deleted taxonomy row leaves no way to identify the original object
 type. Previously projected WordPress inputs cannot accept a taxonomy map.
 
+### Store access for an offline WordPress copy
+
+The host can also register the internal `Kitsune\Core\Console\ImportSourceConfigurationCommand` and
+admit named offline profiles under `kitsune.imports.offline_wordpress` in the application's configuration.
+Each profile contains `database` and either a canonical absolute `unix_socket` or a `host` and integer
+`port`. Use an explicit socket path or the TCP address `127.0.0.1` for a local copy. The host controls
+access to local and private-network profiles and verifies that each points to an offline copy separate
+from its own database. Use an account with SELECT access limited to the reviewed WordPress tables.
+
+The following example uses a host-admitted profile called `offline-copy`. At the hidden prompt, enter a
+single JSON object with `blog`, `prefix`, `username` and `password`. For automation, pipe one bounded JSON
+line from approved secret storage and add `--stdin --no-interaction`.
+
+```sh
+php artisan kitsune:import-source set --org=demo --site=catalogue --source=offline-blog --profile=offline-copy
+php artisan kitsune:import-drafts preview acf.json --org=demo --site=catalogue --source=offline-blog \
+  --format=wordpress-database --stored-wordpress-source --type=post=article --complete > review.json
+```
+
+Keep the saved profile and reviewed blog and prefix for that source. Re-run `set` to replace its login.
+Use `kitsune:import-source remove --org=demo --site=catalogue --source=offline-blog --force` to remove the
+login while retaining mapping history. For a different endpoint or source identity, choose a new source key.
+Review and approve the resulting report through the ordinary draft workflow.
+
+Stored access accepts `--wordpress-taxonomy` and `--wordpress-exclusions` with the same reviewed files
+and SELECT grants as the environment-configured database connection. The selected source key, saved blog
+address and saved table prefix must match the exclusion inventory before opening the offline connection.
+
+During an application-key rotation, retain the previous keys in `APP_PREVIOUS_KEYS`. Use
+`kitsune:import-source status` for installation-wide counts and
+`kitsune:import-source reencrypt --org=demo --site=catalogue --source=offline-blog` for each retained
+source. Refresh cached configuration and restart workers before checking key usage. Keep previous keys
+until both the import and credential censuses clear and the matching backups
+have expired. The import census checks key availability. A successful preview checks the saved envelope
+and source access. Keep the matching keys with backups and replace the login if its sealing key is lost.
+
 ## Review WordPress body fields
 
 Use `--wordpress-body=post=body` in raw WXR or offline database preview to map
