@@ -42,6 +42,21 @@ final readonly class WordPressSourceInput
 
     public function __construct(private WordPressDraftInput $drafts) {}
 
+    /** @return array<string, array<string, true>> */
+    public static function metadataKeys(string $acfSchema): array
+    {
+        $keys = [];
+        foreach (self::fields($acfSchema) as $type => $fields) {
+            foreach (array_keys($fields) as $handle) {
+                $keys[$type][$handle] = true;
+                $keys[$type]['_'.$handle] = true;
+            }
+        }
+        $keys['attachment'] = ['_wp_attached_file' => true];
+
+        return $keys;
+    }
+
     /**
      * @param  Source  $source
      * @param  array<string, int>  $destinationTypes

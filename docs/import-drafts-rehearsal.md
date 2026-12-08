@@ -177,7 +177,9 @@ tables. Use `--format=wordpress-database --wordpress-connection=NAME` and pass t
 confirmed blog URL, exact `--wordpress-prefix`, reviewed ACF report, and type map.
 The positional path in database mode is the reviewed ACF report. The reader confirms
 the source URL against the prefix's `home` option and requires InnoDB for a read-only
-repeatable-read snapshot. Configure source credentials in the host environment.
+repeatable-read snapshot. It fingerprints all post metadata in the snapshot and
+keeps only the keys needed for the reviewed field and attachment mappings.
+Configure source credentials in the host environment.
 
 ## Review WordPress taxonomy links
 

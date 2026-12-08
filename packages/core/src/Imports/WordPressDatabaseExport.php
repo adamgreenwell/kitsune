@@ -12,7 +12,9 @@ namespace Kitsune\Core\Imports;
 
 use InvalidArgumentException;
 use PDO;
+use Pdo\Mysql;
 use PDOException;
+use Throwable;
 
 /**
  * @internal
@@ -23,9 +25,14 @@ use PDOException;
  */
 final class WordPressDatabaseExport
 {
-    /** @return Source */
-    public function read(PDO $source, string $prefix, string $blog, ?WordPressBodyRead $bodies = null, bool $taxonomies = false): array
-    {
+    /**
+     * @param  array<string, array<string, true>>|null  $metadataKeys
+     * @return Source
+     */
+    public function read(
+        PDO $source, string $prefix, string $blog, ?WordPressBodyRead $bodies = null,
+        bool $taxonomies = false, ?array $metadataKeys = null,
+    ): array {
         if ($source->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'mysql' || $source->inTransaction()
             || preg_match('/^[a-zA-Z0-9_]{1,54}$/D', $prefix) !== 1 || $blog === ''
             || ($taxonomies && strlen($prefix.'term_relationships') > 64)) {
@@ -38,6 +45,7 @@ final class WordPressDatabaseExport
                 throw new InvalidArgumentException('Unable to start a read-only WordPress snapshot.');
             }
 
+            $readFailed = false;
             try {
                 $tables = ['options', 'posts', 'postmeta'];
                 if ($taxonomies) {
@@ -52,10 +60,20 @@ final class WordPressDatabaseExport
                 if ($taxonomies) {
                     $rows = $this->attachMemberships($source, $prefix, $rows);
                 }
-                $rows = array_values($rows);
+                [$digest, $rows] = $this->readMetadata($source, $prefix, $blog, $rows, $terms, $metadataKeys);
+            } catch (Throwable $failure) {
+                $readFailed = true;
+
+                throw $failure;
             } finally {
-                if ($source->exec('ROLLBACK') === false) {
-                    throw new InvalidArgumentException('Unable to close the read-only WordPress snapshot.');
+                try {
+                    if ($source->exec('ROLLBACK') === false) {
+                        throw new InvalidArgumentException('Unable to close the read-only WordPress snapshot.');
+                    }
+                } catch (Throwable $failure) {
+                    if (! $readFailed) {
+                        throw $failure;
+                    }
                 }
             }
         } catch (PDOException) {
@@ -63,7 +81,7 @@ final class WordPressDatabaseExport
         }
 
         return [
-            'sha256' => hash('sha256', json_encode([$prefix, $blog, $rows, ...($terms === null ? [] : [$terms])], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)),
+            'sha256' => $digest,
             'blog' => $blog,
             'rows' => $rows,
             ...($terms === null ? [] : ['terms' => $terms]),
@@ -125,7 +143,7 @@ final class WordPressDatabaseExport
         $posts = $source->query("SELECT CAST(ID AS CHAR) AS id, post_type AS type, post_status AS status,
             CAST(post_parent AS CHAR) AS parent, post_name AS slug, post_title AS title, post_date_gmt AS utc,
             SHA2(CONVERT(post_content USING utf8mb4), 256) AS content_sha256
-            FROM `{$prefix}posts` ORDER BY ID");
+            FROM `{$prefix}posts` ORDER BY CAST(ID AS CHAR)");
         if ($posts === false) {
             throw new InvalidArgumentException('Unable to read WordPress posts.');
         }
@@ -135,21 +153,84 @@ final class WordPressDatabaseExport
             $row['meta'] = [];
             $rows[$row['id']] = $row;
         }
-        if ($bodies !== null) {
-            $rows = $this->readBodies($source, $prefix, $rows, $bodies);
-        }
-        $metadata = $source->query("SELECT CAST(post_id AS CHAR) AS post_id, meta_key, meta_value
-            FROM `{$prefix}postmeta` ORDER BY meta_id");
-        if ($metadata === false) {
-            throw new InvalidArgumentException('Unable to read WordPress metadata.');
-        }
-        while (($row = $metadata->fetch(PDO::FETCH_ASSOC)) !== false) {
-            if (isset($rows[$row['post_id']]) && is_string($row['meta_key'])) {
-                $rows[$row['post_id']]['meta'][$row['meta_key']][] = $row['meta_value'];
+
+        return $bodies === null ? $rows : $this->readBodies($source, $prefix, $rows, $bodies);
+    }
+
+    /**
+     * Hash the same complete source JSON in post order while retaining only the reviewed metadata.
+     * Preserve the meta ID order within each post, including repeated values.
+     *
+     * @param  array<array-key, SourceRow>  $rows
+     * @param  list<Term>|null  $terms
+     * @param  array<string, array<string, true>>|null  $metadataKeys
+     * @return array{string, list<SourceRow>}
+     */
+    private function readMetadata(PDO $source, string $prefix, string $blog, array $rows, ?array $terms, ?array $metadataKeys): array
+    {
+        $buffering = (bool) $source->getAttribute(Mysql::ATTR_USE_BUFFERED_QUERY);
+        $metadata = false;
+        $readFailed = false;
+        try {
+            if (! $source->setAttribute(Mysql::ATTR_USE_BUFFERED_QUERY, false)) {
+                throw new InvalidArgumentException('Unable to stream the WordPress metadata snapshot.');
+            }
+            // The source digest has always ordered posts by the selected text ID.
+            $metadata = $source->query("SELECT CAST(m.post_id AS CHAR) AS post_id, m.meta_key, m.meta_value
+                FROM `{$prefix}postmeta` AS m JOIN `{$prefix}posts` AS p ON p.ID = m.post_id
+                ORDER BY CAST(m.post_id AS CHAR), m.meta_id");
+            if ($metadata === false) {
+                throw new InvalidArgumentException('Unable to read WordPress metadata.');
+            }
+
+            $flags = JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE;
+            $hash = hash_init('sha256');
+            hash_update($hash, '['.json_encode($prefix, $flags).','.json_encode($blog, $flags).',[');
+            $separator = '';
+            $next = $metadata->fetch(PDO::FETCH_ASSOC);
+            foreach ($rows as $id => $row) {
+                while ($next !== false && (string) $next['post_id'] === (string) $id) {
+                    if (is_string($next['meta_key'])) {
+                        $row['meta'][$next['meta_key']][] = $next['meta_value'];
+                    }
+                    $next = $metadata->fetch(PDO::FETCH_ASSOC);
+                }
+                hash_update($hash, $separator.json_encode($row, $flags));
+                $separator = ',';
+                $rows[$id]['meta'] = $metadataKeys === null
+                    ? $row['meta']
+                    : array_intersect_key($row['meta'], $metadataKeys[$row['type']] ?? []);
+            }
+            if ($next !== false) {
+                throw new InvalidArgumentException('The WordPress metadata did not match the ordered post snapshot.');
+            }
+            if (! in_array($metadata->errorCode(), [null, '00000'], true)) {
+                throw new InvalidArgumentException('Unable to finish reading WordPress metadata.');
+            }
+            hash_update($hash, ']'.($terms === null ? '' : ','.json_encode($terms, $flags)).']');
+
+            return [hash_final($hash), array_values($rows)];
+        } catch (Throwable $failure) {
+            $readFailed = true;
+
+            throw $failure;
+        } finally {
+            try {
+                try {
+                    if ($metadata !== false && ! $metadata->closeCursor()) {
+                        throw new InvalidArgumentException('Unable to close the WordPress metadata cursor.');
+                    }
+                } finally {
+                    if (! $source->setAttribute(Mysql::ATTR_USE_BUFFERED_QUERY, $buffering)) {
+                        throw new InvalidArgumentException('Unable to restore WordPress source buffering.');
+                    }
+                }
+            } catch (Throwable $failure) {
+                if (! $readFailed) {
+                    throw $failure;
+                }
             }
         }
-
-        return $rows;
     }
 
     /** @return list<Term> */

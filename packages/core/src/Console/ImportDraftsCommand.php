@@ -153,20 +153,23 @@ final class ImportDraftsCommand extends Command
                 $inline = $inlinePath === null ? null : $this->readLocalFile($inlinePath);
                 $complete = (bool) $this->option('complete');
                 $mediaRoot = $media === [] ? null : $this->requiredOption('media-root');
-                $plan = match ($format) {
-                    'wxr', 'wordpress-database' => $sourceInput->preview(
-                        $format === 'wxr' ? 'wxr' : 'direct', $this->wordpressSource($format, $site, $bodyRead, $taxonomy !== null), $source,
-                        $format === 'wxr' ? $this->readLocalFile($this->requiredOption('acf-schema')) : $this->readInput(),
+                if (in_array($format, ['wxr', 'wordpress-database'], true)) {
+                    [$snapshot, $acfSchema] = $this->wordpressSourceAndSchema($format, $site, $bodyRead, $taxonomy !== null);
+                    $plan = $sourceInput->preview(
+                        $format === 'wxr' ? 'wxr' : 'direct', $snapshot, $source, $acfSchema,
                         $destination, $complete, $media, $mediaRoot, $bodyFields, $inline, $taxonomy,
-                    ),
-                    'wordpress-direct', 'wordpress-wxr' => $wordPress->preview(
-                        substr($format, strlen('wordpress-')), $source, $this->readInput(), $destination, $complete, $media, $mediaRoot,
-                    ),
-                    default => $input->preview(
-                        $format, $source, $this->readInput(), $destination, $complete, $media, $mediaRoot,
-                        mediaIncluded: $this->option('media-manifest') !== null,
-                    ),
-                };
+                    );
+                } else {
+                    $plan = match ($format) {
+                        'wordpress-direct', 'wordpress-wxr' => $wordPress->preview(
+                            substr($format, strlen('wordpress-')), $source, $this->readInput(), $destination, $complete, $media, $mediaRoot,
+                        ),
+                        default => $input->preview(
+                            $format, $source, $this->readInput(), $destination, $complete, $media, $mediaRoot,
+                            mediaIncluded: $this->option('media-manifest') !== null,
+                        ),
+                    };
+                }
                 $this->output->write($plan->report(), false, OutputInterface::OUTPUT_RAW);
 
                 return $plan->complete ? self::SUCCESS : self::FAILURE;
@@ -269,12 +272,15 @@ final class ImportDraftsCommand extends Command
         }
     }
 
-    /** @return WordPressSource */
-    private function wordpressSource(string $format, Site $site, ?WordPressBodyRead $bodies, bool $taxonomies): array
+    /** @return array{WordPressSource, string} */
+    private function wordpressSourceAndSchema(string $format, Site $site, ?WordPressBodyRead $bodies, bool $taxonomies): array
     {
         $blog = $this->requiredOption('wordpress-blog');
         if ($format === 'wxr') {
-            return app(WordPressWxrExport::class)->read((string) $this->argument('path'), $blog, $bodies, taxonomies: $taxonomies);
+            return [
+                app(WordPressWxrExport::class)->read((string) $this->argument('path'), $blog, $bodies, taxonomies: $taxonomies),
+                $this->readLocalFile($this->requiredOption('acf-schema')),
+            ];
         }
 
         $name = $this->requiredOption('wordpress-connection');
@@ -282,7 +288,13 @@ final class ImportDraftsCommand extends Command
             throw new InvalidArgumentException('Choose a separate connection for the offline WordPress database.');
         }
 
-        return app(WordPressDatabaseExport::class)->read(DB::connection($name)->getPdo(), $this->requiredOption('wordpress-prefix'), $blog, $bodies, $taxonomies);
+        $acfSchema = $this->readInput();
+        $snapshot = app(WordPressDatabaseExport::class)->read(
+            DB::connection($name)->getPdo(), $this->requiredOption('wordpress-prefix'), $blog,
+            $bodies, $taxonomies, WordPressSourceInput::metadataKeys($acfSchema),
+        );
+
+        return [$snapshot, $acfSchema];
     }
 
     /**
