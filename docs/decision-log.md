@@ -1575,6 +1575,19 @@ entitlements page (ADR-037 decision 1, Adam): `hidden` or `shown`.
 Resolution itself is unchanged — every level may still override every other key. `locked_keys`, this entry's open
 question, is the general form of a key a lower level may not hold; this one was decided ahead of it, by the guard.
 
+### Amendment — preserve instants in open admin forms, 2026-12-08
+
+The earlier picker observations are the baseline for this change. Entry forms and the entitlement grant form
+keep the opening Site timezone and the original instants in Livewire's locked state. Each repeater item keeps
+its own original instant, including through a reorder. Leaving a displayed value untouched preserves its
+instant and fractional seconds. If the Site timezone changes while the form is open, a dated submission asks
+the operator to reopen the form before saving.
+
+New wall times must identify one instant. A skipped time or an ambiguous time in a repeated hour prompts the
+operator to choose another time. Clients that have a specific offset can supply it through the date-time API
+format. When the application timezone itself repeats the chosen time, the picker carries the offset through to
+the write. Calendar dates keep their existing date-only handling. The settings provenance UI remains open.
+
 ---
 
 ## ADR-023 — Governance: stated BDFL, with binding commitments and a disclosed conflict

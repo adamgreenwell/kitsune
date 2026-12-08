@@ -42,6 +42,7 @@ use Kitsune\Core\Models\Entitlement;
 use Kitsune\Core\Models\Org;
 use Kitsune\Core\Models\Site;
 use Kitsune\Core\Settings\SettingsResolver;
+use Kitsune\Core\Settings\SettingsWriter;
 use Kitsune\Core\Settings\SiteTimezone;
 use Kitsune\Core\Tenancy\Context;
 use Kitsune\Core\Tests\Fixtures\EntitlementFixture as Fx;
@@ -732,6 +733,37 @@ it('reads the picker\'s end in the site\'s timezone, through the application\'s,
     Entitlements::giveComp($this->id, 'course.b', '2026-12-01 08:00:00');
 
     expect(pageEntitlementUtc(Entitlement::query()->where('entitlement', 'course.b')->sole()->expires_at))->toBe('2026-12-01 14:00:00');
+});
+
+it('keeps a comp expiry when the application timezone repeats the selected instant', function (): void {
+    config(['app.timezone' => 'America/Chicago']);
+    app(SettingsWriter::class)->set($this->site, 'timezone', 'UTC');
+
+    $page = pageEntitlementComp(entitlementsPage(), [
+        'reader' => $this->id, 'entitlement' => 'course.a', 'ends' => 'on', 'until' => '2026-11-01 07:30:00',
+    ]);
+
+    expect($page->mountedActions)->toBe([])
+        ->and(pageEntitlementUtc(Entitlement::query()->sole()->expires_at))->toBe('2026-11-01 07:30:00');
+});
+
+it('requires reopening the comp form after the Site timezone changes', function (): void {
+    $page = entitlementsPage();
+    $page->mountAction('comp');
+    $page->mountedActions[0]['data'] = [
+        'reader' => $this->id, 'entitlement' => 'course.a', 'ends' => 'on', 'until' => '2026-12-01 09:00:00',
+    ];
+    app(SettingsWriter::class)->set($this->site, 'timezone', 'Asia/Tokyo');
+
+    expect(fn () => $page->callMountedAction())->toThrow(ValidationException::class, __('kitsune::fields.timezone_changed'))
+        ->and(Entitlement::query()->count())->toBe(0);
+
+    $page->unmountAction();
+    pageEntitlementComp($page, [
+        'reader' => $this->id, 'entitlement' => 'course.a', 'ends' => 'on', 'until' => '2026-12-01 09:00:00',
+    ]);
+
+    expect(pageEntitlementUtc(Entitlement::query()->sole()->expires_at))->toBe('2026-12-01 00:00:00');
 });
 
 /* 10. A refusal. */

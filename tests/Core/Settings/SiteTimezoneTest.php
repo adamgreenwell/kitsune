@@ -21,7 +21,9 @@ use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Table;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Kitsune\Core\Fields\FieldConfig;
+use Kitsune\Core\Filament\Concerns\RemembersSiteTime;
 use Kitsune\Core\Filament\Resources\Entries\EntryResource;
 use Kitsune\Core\Filament\Resources\Entries\RelationManagers\RevisionsRelationManager;
 use Kitsune\Core\Filament\Schemas\FieldValueRenderer;
@@ -88,6 +90,7 @@ function timezoneHost(): Component&HasSchemas&HasTable
         use InteractsWithActions;
         use InteractsWithSchemas;
         use InteractsWithTable;
+        use RemembersSiteTime;
 
         /** @var array<string, mixed> */
         public ?array $data = [];
@@ -351,62 +354,68 @@ describe('a date', function (): void {
     });
 });
 
-describe('what the picker does not resolve yet — stated in ADR-022\'s amendment as open', function (): void {
-    /*
-     * ⚠️ THESE PIN DEFECTS, NOT DESIGN. The picker holds a wall-clock time with no offset, and what to do about a time
-     * that names two instants or none is not decided. Each test measures what happens today so the statement in
-     * `SiteTime::picker()` and the ADR stays true; the day one is fixed, its test fails and the statement goes.
-     */
-    it('saves a wall-clock time in the repeated hour as its first occurrence, even untouched', function (): void {
-        /*
-         * ⚠️ THIS PINS A KNOWN DEFECT, NOT A DESIRED BEHAVIOUR. An untouched save must not change what is stored —
-         * the multi-value case above is that rule, fixed — and here it does: the second 01:30 of the night is
-         * rewritten as the first, and a revision is recorded for a change nobody made. It is pinned so it is
-         * seen rather than discovered, and so a fix shows up as this assertion failing ON PURPOSE. When it
-         * does, change the expectation to the stored instant, do not restore the old one.
-         *
-         * Unreachable today: every site resolves to the default, UTC, which repeats no hour, and nothing but code
-         * can set another zone. ADR-022 makes fixing this a precondition of any admin screen that can.
-         */
-        // 06:30 UTC on 2026-11-01 is 01:30 EST, the second 01:30 in New York that night.
-        $entry = Entry::create(['entry_type_id' => $this->type->id, 'title' => 'Late', 'values' => ['starts_at' => '2026-11-01 06:30:00']]);
+describe('local times at a timezone change', function (): void {
+    it('preserves the second occurrence and fractional seconds on an untouched save', function (): void {
+        $entry = Entry::create([
+            'entry_type_id' => $this->type->id, 'title' => 'Late',
+            'values' => ['starts_at' => '2026-11-01T06:30:00.123456+00:00'],
+        ]);
         $revisions = EntryRevision::query()->where('entry_id', $entry->id)->count();
 
         $shown = openAndSaveUntouched($entry, $this->startsAt);
 
         expect($shown['starts_at'])->toBe('2026-11-01 01:30:00')
-            ->and(storedValuesOf($entry)['starts_at'])->toBe('2026-11-01T05:30:00.000000+00:00')
-            ->and(EntryRevision::query()->where('entry_id', $entry->id)->count())->toBe($revisions + 1);
+            ->and(storedValuesOf($entry)['starts_at'])->toBe('2026-11-01T06:30:00.123456+00:00')
+            ->and(EntryRevision::query()->where('entry_id', $entry->id)->count())->toBe($revisions);
     });
 
-    it('moves a wall-clock time in the skipped hour forward, and says nothing', function (): void {
+    it('keeps both repeater occurrences with their item when reordered', function (): void {
+        $entry = Entry::create([
+            'entry_type_id' => $this->type->id, 'title' => 'Sessions',
+            'values' => ['sessions' => ['2026-11-01T05:30:00+00:00', '2026-11-01T06:30:00+00:00']],
+        ]);
+        $host = timezoneHost();
+        $form = timezoneForm($host, FieldValueRenderer::formComponent($this->sessions));
+        $form->fill($entry->attributesToArray());
+
+        expect(array_values(array_column($host->data['values']['sessions'], 'value')))->toBe([
+            '2026-11-01 01:30:00', '2026-11-01 01:30:00',
+        ]);
+
+        $host->data['values']['sessions'] = array_reverse($host->data['values']['sessions'], preserve_keys: true);
+        expect($form->getState()['values']['sessions'])->toBe(['2026-11-01 06:30:00', '2026-11-01 05:30:00']);
+    });
+
+    it('refuses an entered time that names either no instant or two', function (string $time, string $error): void {
         $host = timezoneHost();
         $form = timezoneForm($host, FieldValueRenderer::formComponent($this->startsAt));
-
         $form->fill(['values' => ['starts_at' => null]]);
-        $host->data['values']['starts_at'] = '2026-03-08 02:30:00';
-        $entered = $form->getState()['values']['starts_at'];
+        $host->data['values']['starts_at'] = $time;
 
-        $reopened = timezoneHost();
-        timezoneForm($reopened, FieldValueRenderer::formComponent($this->startsAt))
-            ->fill(['values' => ['starts_at' => $entered]]);
+        expect(fn () => $form->getState())->toThrow(ValidationException::class, __($error));
+    })->with([
+        'skipped hour' => ['2026-03-08 02:30:00', 'kitsune::fields.skipped_wall_time'],
+        'repeated hour' => ['2026-11-01T01:30', 'kitsune::fields.repeated_wall_time'],
+    ]);
 
-        expect($entered)->toBe('2026-03-08 07:30:00')
-            ->and($reopened->data['values']['starts_at'])->toBe('2026-03-08 03:30:00');
-    });
-
-    it('reads an open form\'s untouched instant in the zone the site has when it is saved', function (): void {
+    it('refuses a submission from an open form after its Site timezone changes', function (): void {
         $host = timezoneHost();
         timezoneForm($host, FieldValueRenderer::formComponent($this->startsAt))
             ->fill(['values' => ['starts_at' => '2026-09-18T13:00:00.000000+00:00']]);
 
-        // The next request: the site's zone changed while the form was open, and the form posts back what it showed.
         app(SettingsWriter::class)->set($this->site, 'timezone', 'Asia/Tokyo');
         $posted = timezoneHost();
         $posted->data = $host->data;
+        $posted->siteTimeForms = $host->siteTimeForms;
 
         expect($host->data['values']['starts_at'])->toBe('2026-09-18 09:00:00')
-            ->and(timezoneForm($posted, FieldValueRenderer::formComponent($this->startsAt))->getState()['values']['starts_at'])
-            ->toBe('2026-09-18 00:00:00');
+            ->and(fn () => timezoneForm($posted, FieldValueRenderer::formComponent($this->startsAt))->getState())
+            ->toThrow(ValidationException::class, __('kitsune::fields.timezone_changed'));
+
+        $reopened = timezoneHost();
+        $form = timezoneForm($reopened, FieldValueRenderer::formComponent($this->startsAt));
+        $form->fill(['values' => ['starts_at' => '2026-09-18T13:00:00.000000+00:00']]);
+        expect($reopened->data['values']['starts_at'])->toBe('2026-09-18 22:00:00')
+            ->and($form->getState()['values']['starts_at'])->toBe('2026-09-18 13:00:00');
     });
 });
