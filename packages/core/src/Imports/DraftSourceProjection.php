@@ -12,12 +12,13 @@ namespace Kitsune\Core\Imports;
 
 /**
  * Materialized reader output. Source files and transactions have already closed.
+ * Row blockers use one-based positions in records. Report an omitted row in blockers.
  *
  * @internal
  *
  * @phpstan-import-type Finding from ImportPlan
  *
- * @phpstan-type Diagnostics array{blockers: list<Finding>, notices: list<Finding>, row_blockers?: array<int, list<array{code: string, field?: string}>>}
+ * @phpstan-type Diagnostics array{blockers: list<Finding>, notices: list<Finding>, row_blockers?: array<array-key, list<array{code: string, field?: string}>>}
  */
 final readonly class DraftSourceProjection implements MigrationSnapshot
 {

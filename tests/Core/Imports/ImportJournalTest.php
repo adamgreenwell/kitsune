@@ -465,6 +465,40 @@ it('holds a registered reader failure or inconsistent adapter identity before cr
     }
 })->with([true, false]);
 
+it('refuses a registered reader row blocker outside the projected records', function (int|string $position): void {
+    $path = tempnam(sys_get_temp_dir(), 'kitsune-adapter-row-finding-');
+    if ($path === false) {
+        throw new RuntimeException('Could not create the adapter input fixture.');
+    }
+
+    try {
+        $row = ['source_type' => 'item', 'source_id' => '0042', 'entry_type' => 'item', 'title' => 'Fixture device', 'slug' => 'fixture-device'];
+        $projection = new DraftSourceProjection('fixture-reader:v1', hash('sha256', 'fixture'), [$row], [], [
+            'blockers' => [],
+            'notices' => [],
+            'row_blockers' => [$position => [['code' => 'fixture-fatal-row']]],
+        ], false);
+        $snapshot = Mockery::mock(MigrationSnapshot::class);
+        $snapshot->shouldReceive('read')->once()->ordered()->andReturn($projection);
+        $snapshot->shouldReceive('close')->once()->ordered();
+        $adapter = Mockery::mock(MigrationAdapter::class);
+        $adapter->shouldReceive('open')->once()->andReturn($snapshot);
+        app(MigrationAdapterRegistry::class)->register('fixture-reader', static fn (): MigrationAdapter => $adapter);
+        $kernel = app(Kernel::class);
+        $kernel->registerCommand(app(ImportDraftsCommand::class));
+        $output = new BufferedOutput;
+        $status = $kernel->call('kitsune:import-drafts', [
+            'action' => 'preview', 'path' => $path, '--org' => 'home', '--site' => 'home',
+            '--source' => 'fixture-catalogue', '--format' => 'fixture-reader', '--type' => ['item=catalogue'], '--complete' => true,
+        ], $output);
+
+        expect($status)->toBe(1)->and($output->fetch())->toContain('An import row finding must identify a projected record.')
+            ->not->toContain('"records"')->and(ImportSource::count())->toBe(0)->and(Entry::count())->toBe(0);
+    } finally {
+        unlink($path);
+    }
+})->with(['zero' => 0, 'past the final row' => 2, 'non-integer position' => '1.5']);
+
 it('rejects duplicate members in a reviewed inline image inventory', function (): void {
     $inventory = '[{"source_type":"post","source_id":"17","source_id":"18","body_sha256":"'.str_repeat('a', 64)
         .'","relation":"illustration","images":[]}]';
