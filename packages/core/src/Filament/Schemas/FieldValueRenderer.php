@@ -180,7 +180,8 @@ final class FieldValueRenderer
                     continue;
                 }
 
-                foreach ($picker->getStateCasts() as $cast) {
+                $itemPicker = $component->getChildSchema($key)?->getComponents()[0] ?? $picker;
+                foreach ($itemPicker->getStateCasts() as $cast) {
                     $item[$name] = $cast->set($item[$name]);
                 }
 
