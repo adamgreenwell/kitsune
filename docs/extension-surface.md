@@ -74,11 +74,17 @@ export or leave it first-party.
 
 | Existing surface | Disposition for this proposal |
 | --- | --- |
-| `ModuleServiceProvider`, `ModuleEnabled`, and `ModuleDisabled` | Evaluate the specific protected provider hooks above. Keep the events first-party pending exact payload and timing checks. |
-| `ProvisionsMembership` | Keep the existing first-owner host exception. Review the signature and host upgrade fixture separately. |
+| `ModuleServiceProvider`, `ModuleEnabled`, and `ModuleDisabled` | The [installed module rehearsal](extension-compatibility.md#rehearse-an-installed-module-lifecycle) exercises the provider lifecycle. Keep the switch events first-party while [#235](https://github.com/adamgreenwell/kitsune/issues/235) reviews nested transactions and queued delivery. |
+| `ProvisionsMembership` | Retain the first-owner host exception. The signature tests pin `provisionAccount()`, `admitToOrg()`, and `admitToSite()`. The stock skeleton test exercises the sign-in lookup before Org selection, the Org and Site memberships, and the owner audit entry. Qualify the copied host model separately through the [upgrade workflow](upgrades.md). |
 | `kitsune.readers.guard`, `ReaderAccount`, and `ReaderRoutes::register()` | Keep the existing host placement and account contract. Review additions through optional capabilities and leave reader-session internals outside theme and plugin projections. |
 | `CatalogueRoutes::register()`, `CartRoutes::register()`, and `BoundedWebhookRequest::capture()` | Keep their existing first-party host placement. Provider admission, payments, and commerce data internals require separate qualification. |
 | `SiteApiRoutes::register()` | The skeleton calls this internal entry point from its bootstrap. Keep it a first-party dependency while reviewing host upgrades. Qualify documented HTTP routes and token behavior with API consumers. [Site API tokens](api-tokens.md) |
+
+In current first-party use, each switch event carries the package handle. For
+a standalone switch, a listener failure is reported after the receipt commits.
+In a caller-owned transaction, the operator checks the final receipt because
+the caller or a listener can end the transaction. A failure can leave later
+listeners uncalled. Repeating the same saved switch skips notification. [Module switch decisions](decision-log.md#adr-038--a-module-is-a-composer-package-core-keeps-a-receipt-for-and-the-kernel-is-a-record-and-a-refusal)
 
 The skeleton and first-party modules also call implementation classes directly.
 The copied reader model implements `AnchorsReaderErasure` and uses
