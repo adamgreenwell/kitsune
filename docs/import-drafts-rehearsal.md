@@ -265,6 +265,10 @@ Preview blocks approval if selected term definitions are absent from the source,
 mapped membership or parent is unresolved, or parent links form a cycle. Unmapped
 assignments remain visible as notices. WordPress can omit term definitions
 from filtered exports. Check the coverage before confirming `--complete`.
+A WXR export can describe a category or tag in both its dedicated element and a
+generic term element. The reader accepts a pair when the taxonomy, ID, slug, title
+and parent agree. In a mapped taxonomy, conflicting definitions or repeats of the
+same element stop preview.
 The reviewed map and source snapshot contribute to the report's approval. To
 use the map with the offline database reader, grant SELECT on the same prefix's
 `terms`, `term_taxonomy` and `term_relationships` tables in addition to its

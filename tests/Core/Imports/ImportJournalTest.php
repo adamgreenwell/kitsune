@@ -2040,6 +2040,44 @@ it('maps reviewed WXR memberships and term parents through the draft command', f
             ->and($plan->sourceNotices)->toContain(['position' => 1, 'code' => 'wordpress-taxonomy-links-not-imported', 'source_id' => '20'])
             ->and(Entry::count())->toBe(0);
 
+        $aliases = <<<'XML'
+            <wp:term>
+              <wp:term_id>20</wp:term_id><wp:term_taxonomy>category</wp:term_taxonomy>
+              <wp:term_slug>club</wp:term_slug><wp:term_parent/><wp:term_name>Club</wp:term_name>
+            </wp:term>
+            <wp:term>
+              <wp:term_id>21</wp:term_id><wp:term_taxonomy>category</wp:term_taxonomy>
+              <wp:term_slug>news</wp:term_slug><wp:term_parent>club</wp:term_parent><wp:term_name>News</wp:term_name>
+            </wp:term>
+            <wp:term>
+              <wp:term_id>20</wp:term_id><wp:term_taxonomy>post_tag</wp:term_taxonomy>
+              <wp:term_slug>club</wp:term_slug><wp:term_parent/><wp:term_name>Club Tag</wp:term_name>
+            </wp:term>
+            XML;
+        $firstCategory = '<wp:category>'."\n".'      <wp:term_id>20';
+        foreach ([
+            str_replace('<item>', $aliases.'<item>', $fixture),
+            str_replace($firstCategory, $aliases.$firstCategory, $fixture),
+        ] as $paired) {
+            [$exit, $report] = $runPreview($paired);
+            expect($exit)->toBe(0);
+            $pairedPlan = ImportPlan::restore($report);
+            expect($pairedPlan->records)->toBe($plan->records)
+                ->and($pairedPlan->digest())->not->toBe($plan->digest());
+        }
+        foreach ([
+            str_replace('<wp:term_name>Club</wp:term_name>', '<wp:term_name>Conflicting</wp:term_name>', $aliases),
+            str_replace('<wp:term_parent>club</wp:term_parent>', '<wp:term_parent/>', $aliases),
+            str_replace('<wp:term_name>Club Tag</wp:term_name>', '<wp:term_name>Conflicting tag</wp:term_name>', $aliases),
+            $aliases.$aliases,
+        ] as $invalid) {
+            [$exit, $error] = $runPreview(str_replace('<item>', $invalid.'<item>', $fixture));
+            expect($exit)->toBe(1)->and($error)->toContain('invalid term identity');
+            [$exit, $error] = $runPreview(str_replace($firstCategory, $invalid.$firstCategory, $fixture));
+            expect($exit)->toBe(1)->and($error)->toContain('invalid term identity');
+        }
+        expect(Entry::count())->toBe(0);
+
         $this->context->setSite($this->sibling);
         expect(fn () => $this->journal->apply($plan->report(), $plan->digest()))->toThrow(DomainException::class);
         $this->context->setSite($this->home);

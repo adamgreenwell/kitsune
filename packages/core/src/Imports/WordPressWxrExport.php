@@ -139,6 +139,7 @@ final class WordPressWxrExport
         $channelSeen = false;
         $rows = [];
         $terms = [];
+        $termDeclarations = [];
         while ($reader->read()) {
             if ($reader->nodeType === XMLReader::DOC_TYPE) {
                 throw new InvalidArgumentException('A WXR export cannot declare a document type.');
@@ -184,7 +185,7 @@ final class WordPressWxrExport
                 if ($namespace !== $reader->namespaceURI) {
                     throw new InvalidArgumentException('WXR source metadata must precede its term declarations in the same namespace.');
                 }
-                $terms[] = self::term($reader, $namespace);
+                self::appendTerm($terms, $termDeclarations, self::term($reader, $namespace), $reader->localName === 'term');
             }
         }
         if (libxml_get_last_error() !== false || $version !== '1.2' || $address !== $blog || $rows === []) {
@@ -275,6 +276,29 @@ final class WordPressWxrExport
         }
 
         return $url;
+    }
+
+    /**
+     * WordPress can describe a category or tag in both its dedicated element and a generic term element.
+     * Keep conflicts and repeated declarations of the same kind for the taxonomy map to refuse.
+     *
+     * @param  list<Term>  $terms
+     * @param  array<string, array{index: int, generic: bool, paired: bool}>  $declarations
+     * @param  Term  $term
+     */
+    private static function appendTerm(array &$terms, array &$declarations, array $term, bool $generic): void
+    {
+        $key = $term['taxonomy']."\0".$term['id'];
+        $first = $declarations[$key] ?? null;
+        if ($first === null) {
+            $declarations[$key] = ['index' => count($terms), 'generic' => $generic, 'paired' => false];
+        } elseif (! $first['paired'] && $first['generic'] !== $generic && $terms[$first['index']] === $term) {
+            $declarations[$key]['paired'] = true;
+
+            return;
+        }
+
+        $terms[] = $term;
     }
 
     /** @return Term */
