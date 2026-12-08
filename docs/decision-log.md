@@ -296,6 +296,12 @@ It preserves the reviewed blog and table prefix across credential replacement or
 admitted offline copy and one source snapshot. Existing approved actions resume from the saved report.
 The CLI, table, and internal profile shape are rehearsal surfaces. The adapter contract remains under #242.
 
+**Amended 2026-12-08 — Reviewable schema proposals in the first adapter contract.** A source describes its
+types and fields for review. Core previews content against the Site's existing schema. An operator who needs to
+change that schema uses the separate Blueprint workflow, then prepares a fresh content preview. This keeps the
+same destination preconditions for CSV, JSON and WordPress. A migration-specific schema writer would need its own
+approval, failure recovery and replay evidence on each supported database. See [#242](https://github.com/adamgreenwell/kitsune/issues/242).
+
 ---
 
 ## ADR-008 — Build on full Filament v5 panels
