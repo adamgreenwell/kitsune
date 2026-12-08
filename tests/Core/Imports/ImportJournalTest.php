@@ -634,8 +634,10 @@ it('recovers a partly applied plan from its durable action receipts', function (
     $nextJournal = new ImportJournal($this->context);
     $progress = $nextJournal->progress($plan->report(), $plan->digest());
     $firstId = Entry::query()->firstOrFail()->getKey();
+    $firstRevisionId = (int) ImportActionReceipt::query()->sole()->entry_revision_id;
     expect(array_column($progress, 'outcome'))->toBe(['created', 'pending'])
         ->and(array_column($progress, 'entry_id'))->toBe([$firstId, null])
+        ->and(array_column($progress, 'revision_id'))->toBe([$firstRevisionId, null])
         ->and(array_column($progress, 'source_id'))->toBe(['first', 'second']);
 
     $interrupt = false;

@@ -44,8 +44,12 @@ beforeEach(function (): void {
 });
 
 afterEach(function (): void {
-    $this->context->forget();
-    unlink($this->reviewFile);
+    if (isset($this->context)) {
+        $this->context->forget();
+    }
+    if (isset($this->reviewFile) && is_string($this->reviewFile) && is_file($this->reviewFile)) {
+        unlink($this->reviewFile);
+    }
 });
 
 function diagnosticDraft(EntryType $type, string $id): array

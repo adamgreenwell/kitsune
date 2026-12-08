@@ -51,7 +51,7 @@ use Throwable;
  * @phpstan-import-type Placement from InlineMediaPlacement
  *
  * @phpstan-type ActionProgress array{position: int, source_type: string, source_id: string, outcome: string, entry_id: ?int, revision_id: ?int, reason?: string}
- * @phpstan-type ActionStatus object{position: int, outcome: ?string, entry_id: ?int, entry_revision_id: ?int, reason_code: ?string}
+ * @phpstan-type ActionStatus object{position: int|numeric-string, outcome: ?string, entry_id: int|numeric-string|null, entry_revision_id: int|numeric-string|null, reason_code: ?string}
  */
 final readonly class ImportJournal
 {
@@ -661,8 +661,9 @@ final readonly class ImportJournal
             'source_type' => $action['source_type'],
             'source_id' => $action['source_id'],
             'outcome' => $receipt->outcome ?? $reason?->outcome() ?? 'pending',
-            'entry_id' => $receipt?->entry_id,
-            'revision_id' => $receipt?->entry_revision_id,
+            // Some MariaDB versions return UNION columns as strings even when the receipt stores integers.
+            'entry_id' => isset($receipt->entry_id) ? (int) $receipt->entry_id : null,
+            'revision_id' => isset($receipt->entry_revision_id) ? (int) $receipt->entry_revision_id : null,
             ...($reason === null ? [] : ['reason' => $reason->value]),
         ];
     }
