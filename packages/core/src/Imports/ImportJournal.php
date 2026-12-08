@@ -549,6 +549,7 @@ final readonly class ImportJournal
      * @return array{
      *     state: string,
      *     records: list<ActionProgress>,
+     *     source_omissions?: list<array{position: int, code: string, source_id: string}>,
      *     media?: list<array{source_type: string, source_id: string, outcome: string, entry_id: ?int}>
      * }
      */
@@ -572,6 +573,19 @@ final readonly class ImportJournal
         }
 
         $report = ['state' => $execution->state ?? 'not-started', 'records' => $progress];
+        foreach ($plan->sourceNotices as $notice) {
+            if (isset($notice['source_id']) && in_array($notice['code'], [
+                'wordpress-reviewed-source-row-omitted',
+                'wordpress-reviewed-operational-row-omitted',
+            ], true)) {
+                $report['source_omissions'][] = [
+                    'position' => $notice['position'],
+                    'code' => $notice['code'],
+                    'source_id' => $notice['source_id'],
+                ];
+            }
+        }
+
         if ($plan->media === []) {
             return $report;
         }

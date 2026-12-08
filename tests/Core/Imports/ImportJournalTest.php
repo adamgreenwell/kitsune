@@ -1085,8 +1085,18 @@ it('approves a local WordPress projection through the command and refuses its so
             ->and($wxr->sourceNotices)->toHaveCount(5)
             ->toContain(['position' => 1, 'code' => 'wordpress-parent-link-not-imported', 'source_id' => '17']);
         file_put_contents($path, $bytes);
-        expect($run('apply', ['--approval' => $wxr->digest()])[0])->toBe(0);
+        $approval = ['--approval' => $wxr->digest()];
+        [$exit, $applied] = $run('apply', $approval);
         $destinationId = Entry::query()->sole()->id;
+        expect($exit)->toBe(0)
+            ->and(json_decode($applied, true, flags: JSON_THROW_ON_ERROR))->toBe([
+                'state' => 'completed',
+                'records' => [[
+                    'position' => 1, 'source_type' => 'post', 'source_id' => '17', 'outcome' => 'created',
+                    'entry_id' => $destinationId, 'revision_id' => ImportActionReceipt::query()->sole()->entry_revision_id,
+                ]],
+            ])
+            ->and($run('status', $approval))->toBe([0, $applied]);
 
         file_put_contents($path, json_encode($projection, JSON_THROW_ON_ERROR));
         [$exit, $bytes] = $run('preview', array_replace($options, ['--format' => 'wordpress-direct']));
@@ -1155,12 +1165,14 @@ it('omits only exact reviewed WordPress rows and binds the inventory to approval
     $bytes = $inventory([$rows[1], $rows[2]]);
     $exclusions = WordPressRowExclusions::read($bytes, $key, $blog, 'wp_');
     $approved = $preview($rows, $exclusions);
+    $omissions = [
+        ['position' => 0, 'code' => 'wordpress-reviewed-operational-row-omitted', 'source_id' => '2'],
+        ['position' => 0, 'code' => 'wordpress-reviewed-source-row-omitted', 'source_id' => '3'],
+    ];
     expect($approved->complete)->toBeTrue()
         ->and(array_column($approved->records, 'source_id'))->toBe(['1'])
-        ->and($approved->sourceNotices)->toContain(
-            ['position' => 0, 'code' => 'wordpress-reviewed-operational-row-omitted', 'source_id' => '2'],
-            ['position' => 0, 'code' => 'wordpress-reviewed-source-row-omitted', 'source_id' => '3'],
-        )
+        ->and($approved->sourceNotices)->toContain(...$omissions)
+        ->toContain(['position' => 0, 'code' => 'wordpress-body-conversion-not-performed'])
         ->and($preview($rows, WordPressRowExclusions::read($bytes."\n", $key, $blog, 'wp_'))->digest())->not->toBe($approved->digest());
 
     $changed = array_replace($rows, [1 => array_replace($rows[1], ['content_sha256' => hash('sha256', 'Changed content')])]);
@@ -1187,8 +1199,73 @@ it('omits only exact reviewed WordPress rows and binds the inventory to approval
         ->toThrow(InvalidArgumentException::class)
         ->and(Entry::count())->toBe(0);
 
-    $this->journal->apply($approved->report(), $approved->digest());
-    expect(Entry::query()->sole()->title)->toBe('Published');
+    $kernel = app(Kernel::class);
+    $kernel->registerCommand(app(ImportDraftsCommand::class));
+    $path = tempnam(sys_get_temp_dir(), 'kitsune-reviewed-omissions-');
+    if ($path === false) {
+        throw new RuntimeException('Could not allocate fixture input.');
+    }
+
+    $report = $approved->report();
+    $digest = $approved->digest();
+    $run = static function (string $action, string $org = 'home', string $site = 'home') use ($kernel, $path, $digest): array {
+        $output = new BufferedOutput;
+        $exit = $kernel->call('kitsune:import-drafts', [
+            'action' => $action, 'path' => $path, '--org' => $org, '--site' => $site,
+            ...($action === 'digest' ? [] : ['--approval' => $digest]),
+        ], $output);
+
+        return [$exit, $output->fetch()];
+    };
+
+    try {
+        file_put_contents($path, $report);
+        [$exit, $pending] = $run('status');
+        expect($exit)->toBe(0)
+            ->and(json_decode($pending, true, flags: JSON_THROW_ON_ERROR))->toBe([
+                'state' => 'not-started',
+                'records' => [[
+                    'position' => 1, 'source_type' => 'post', 'source_id' => '1', 'outcome' => 'pending',
+                    'entry_id' => null, 'revision_id' => null,
+                ]],
+                'source_omissions' => $omissions,
+            ])
+            ->and(ImportExecution::count())->toBe(0)
+            ->and($run('digest'))->toBe([0, $digest.PHP_EOL]);
+
+        [$exit, $applied] = $run('apply');
+        $entry = Entry::query()->sole();
+        expect($exit)->toBe(0)
+            ->and($entry->title)->toBe('Published')
+            ->and(json_decode($applied, true, flags: JSON_THROW_ON_ERROR))->toBe([
+                'state' => 'completed',
+                'records' => [[
+                    'position' => 1, 'source_type' => 'post', 'source_id' => '1', 'outcome' => 'created',
+                    'entry_id' => $entry->id, 'revision_id' => ImportActionReceipt::query()->sole()->entry_revision_id,
+                ]],
+                'source_omissions' => $omissions,
+            ])
+            ->and($run('status'))->toBe([0, $applied])
+            ->and($run('apply'))->toBe([0, $applied]);
+
+        foreach ([['home', 'sibling'], ['other', 'foreign']] as [$org, $site]) {
+            foreach (['apply', 'status'] as $action) {
+                [$exit, $refused] = $run($action, $org, $site);
+                expect($exit)->toBe(1)
+                    ->and($refused)->toContain('The import report belongs to a different Org or Site.')
+                    ->not->toContain('source_omissions');
+            }
+        }
+
+        expect(Entry::query()->sole()->id)->toBe($entry->id)
+            ->and(ImportExecution::count())->toBe(1)
+            ->and(ImportMapping::count())->toBe(1)
+            ->and(ImportActionReceipt::count())->toBe(1)
+            ->and(file_get_contents($path))->toBe($report)
+            ->and($run('digest'))->toBe([0, $digest.PHP_EOL]);
+    } finally {
+        unlink($path);
+    }
 });
 
 it('only accepts WordPress row exclusions for an offline database preview', function (): void {
