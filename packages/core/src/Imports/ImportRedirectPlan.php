@@ -39,12 +39,16 @@ final readonly class ImportRedirectPlan
 
     public static function digest(string $report): string
     {
-        return hash('sha256', "kitsune.import-redirects.v1\0".$report);
+        $digest = hash_init('sha256');
+        hash_update($digest, "kitsune.import-redirects.v1\0");
+        hash_update($digest, $report);
+
+        return hash_final($digest);
     }
 
     public function preview(Site $site, string $approvedReport, string $approval, ?string $inventory, string $entryRoute): string
     {
-        return $this->report($site, $approvedReport, $approval, $inventory, $entryRoute, lock: false);
+        return self::encodeReport($this->report($site, $approvedReport, $approval, $inventory, $entryRoute, lock: false));
     }
 
     /** @return list<int> */
@@ -55,19 +59,22 @@ final readonly class ImportRedirectPlan
             throw new DomainException('The redirect approval does not match the reviewed report.');
         }
 
-        return $site->getConnection()->transaction(function () use ($site, $approvedReport, $approval, $inventory, $entryRoute, $reviewed): array {
+        // The existing approval binds the exact bytes, so the transaction only needs the digest.
+        unset($reviewed);
+
+        return $site->getConnection()->transaction(function () use ($site, $approvedReport, $approval, $inventory, $entryRoute, $redirectApproval): array {
             $destination = Site::query()->where('org_id', $site->org_id)->whereKey($site->id)->lockForUpdate()->first();
             if ($destination === null) {
                 throw new DomainException('The redirect destination Site is unavailable.');
             }
 
             $current = $this->report($destination, $approvedReport, $approval, $inventory, $entryRoute, lock: true);
-            if (! hash_equals($reviewed, $current)) {
+            if (! hash_equals($redirectApproval, self::digest(self::encodeReport($current)))) {
                 throw new DomainException('The former addresses or destinations changed. Review a new redirect report.');
             }
 
             $ids = [];
-            foreach (json_decode($current, true, flags: JSON_THROW_ON_ERROR)['rows'] as $row) {
+            foreach ($current['rows'] as $row) {
                 if ($row['disposition'] !== 'candidate') {
                     continue;
                 }
@@ -87,7 +94,8 @@ final readonly class ImportRedirectPlan
         }, attempts: 3);
     }
 
-    private function report(Site $site, string $approvedReport, string $approval, ?string $inventory, string $entryRoute, bool $lock): string
+    /** @return array{version: int, org_id: int, site_id: int, source_key: string, approved_import: string, inventory_sha256: string, source_blog: string, entry_route: string, rows: list<array<string, mixed>>} */
+    private function report(Site $site, string $approvedReport, string $approval, ?string $inventory, string $entryRoute, bool $lock): array
     {
         $plan = ImportPlan::restore($approvedReport);
         if ($plan->orgId !== $site->org_id || $plan->siteId !== $site->id) {
@@ -97,6 +105,11 @@ final readonly class ImportRedirectPlan
 
         $identityBasis = $inventory === null ? 'source-observed' : 'inventory-asserted';
         $inventory ??= self::sourceInventory($plan);
+        $sourceKey = $plan->sourceKey;
+        $sourceAddress = $plan->sourceAddress;
+        // Redirect review needs the approved identities and URLs, not the decoded draft actions.
+        unset($plan);
+
         try {
             $input = ImportJson::decode($inventory, depth: 32);
         } catch (JsonException $failure) {
@@ -104,15 +117,19 @@ final readonly class ImportRedirectPlan
         }
 
         if (! $input instanceof stdClass || array_diff(array_keys(get_object_vars($input)), ['source_key', 'source_blog', 'addresses']) !== []
-            || ($input->source_key ?? null) !== $plan->sourceKey || ! is_string($input->source_blog ?? null)
+            || ($input->source_key ?? null) !== $sourceKey || ! is_string($input->source_blog ?? null)
             || ! is_array($input->addresses ?? null) || ! array_is_list($input->addresses)) {
             throw new InvalidArgumentException('Supply a redirect inventory for the completed import source.');
         }
         $blog = self::address($input->source_blog);
-        $confirmed = $plan->sourceAddress === null ? null : self::address($plan->sourceAddress);
+        $confirmed = $sourceAddress === null ? null : self::address($sourceAddress);
         if ($blog === null || $confirmed === null || $blog['origin'] !== $confirmed['origin'] || $blog['path'] !== $confirmed['path'] || $blog['query'] !== null || $blog['fragment'] !== null) {
             throw new InvalidArgumentException('Supply the confirmed source blog URL in the redirect inventory.');
         }
+
+        $inventoryDigest = hash('sha256', $inventory);
+        $sourceBlog = $input->source_blog;
+        unset($inventory);
 
         $destinations = $this->destinations($site, array_values($receipts), $lock);
         $origin = ReaderLinks::origin($site) ?? ($site->canonical_host === '' ? config('app.url') : null);
@@ -154,6 +171,8 @@ final readonly class ImportRedirectPlan
                 'host_route' => $hostRoute,
             ];
         }
+        unset($input, $receipts, $destinations);
+
         foreach ($keys as $positions) {
             if (count($positions) === 1) {
                 continue;
@@ -175,6 +194,8 @@ final readonly class ImportRedirectPlan
                 }
             }
         }
+
+        unset($keys, $handoffKeys);
 
         if ($handoffPaths !== []) {
             $formerRequest = Request::create($blog['origin']);
@@ -198,13 +219,21 @@ final readonly class ImportRedirectPlan
             }
         }
 
-        return json_encode([
+        unset($handoffPaths, $owners);
+
+        return [
             'version' => 1,
-            'org_id' => $site->org_id, 'site_id' => $site->id, 'source_key' => $plan->sourceKey,
-            'approved_import' => $approval, 'inventory_sha256' => hash('sha256', $inventory),
-            'source_blog' => $input->source_blog, 'entry_route' => $entryRoute,
+            'org_id' => $site->org_id, 'site_id' => $site->id, 'source_key' => $sourceKey,
+            'approved_import' => $approval, 'inventory_sha256' => $inventoryDigest,
+            'source_blog' => $sourceBlog, 'entry_route' => $entryRoute,
             'rows' => $rows,
-        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        ];
+    }
+
+    /** @param array<string, mixed> $report */
+    private static function encodeReport(array $report): string
+    {
+        return json_encode($report, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     }
 
     private static function sourceInventory(ImportPlan $plan): string
