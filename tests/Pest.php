@@ -29,7 +29,7 @@ uses(SiteTokenUuidTestCase::class)->in(__DIR__.'/SiteTokensUuid');
 uses(CommerceTestCase::class)->in(__DIR__.'/Commerce');
 
 // Actual outer commits and bounded provider I/O on the default SQLite floor and all supported test engines.
-uses(CommerceLifecycleTestCase::class)->in(__DIR__.'/CommerceLifecycle');
+uses(CommerceLifecycleTestCase::class)->group('commerce-lifecycle')->in(__DIR__.'/CommerceLifecycle');
 
 // Interrupted teardown must commit before failed DDL; exercise that ordering on every supported engine.
 uses(ModuleLifecycleTestCase::class)->in(__DIR__.'/ModuleLifecycle');
