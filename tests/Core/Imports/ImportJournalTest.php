@@ -2218,7 +2218,7 @@ it('previews offline WordPress taxonomy from a read-only source snapshot', funct
         ]);
         $source->table($prefix.'terms')->insert([
             ['term_id' => 20, 'name' => 'Club', 'slug' => 'club'],
-            ['term_id' => 21, 'name' => 'News', 'slug' => 'news'],
+            ['term_id' => 21, 'name' => 'News &amp; Views &amp;amp; notes', 'slug' => 'news'],
             ['term_id' => 22, 'name' => 'Blogroll', 'slug' => 'blogroll'],
         ]);
         $source->table($prefix.'term_taxonomy')->insert([
@@ -2263,6 +2263,7 @@ it('previews offline WordPress taxonomy from a read-only source snapshot', funct
         [$status, $bytes] = $preview();
         $plan = ImportPlan::restore($bytes);
         expect($status)->toBe(0)->and($plan->complete)->toBeTrue()
+            ->and(array_column($plan->records, 'title'))->toContain('News & Views &amp; notes')
             ->and(array_column($plan->sourceNotices, 'code'))->not->toContain('wordpress-taxonomy-links-not-imported')
             ->and($plan->sourceNotices)->toContain(['position' => 1, 'code' => 'wordpress-featured-image-not-imported', 'source_id' => '20'])
             ->and($bytes)->not->toContain('9182736455')
@@ -2531,7 +2532,7 @@ it('maps reviewed WXR memberships and term parents through the draft command', f
             </wp:category>
             <wp:category>
               <wp:term_id>21</wp:term_id><wp:category_nicename>news</wp:category_nicename>
-              <wp:category_parent>club</wp:category_parent><wp:cat_name>News</wp:cat_name>
+              <wp:category_parent>club</wp:category_parent><wp:cat_name><![CDATA[News &amp; Views &amp;amp; notes]]></wp:cat_name>
             </wp:category>
             <wp:tag>
               <wp:term_id>20</wp:term_id><wp:tag_slug>club</wp:tag_slug><wp:tag_name>Club Tag</wp:tag_name>
@@ -2608,6 +2609,7 @@ it('maps reviewed WXR memberships and term parents through the draft command', f
         [$exit, $plan] = $preview($fixture);
         expect($exit)->toBe(0)->and($plan->complete)->toBeTrue()
             ->and(array_column($plan->records, 'source_type'))->toBe(['post', 'wp.term.category', 'wp.term.category', 'wp.term.post_tag'])
+            ->and(array_column($plan->records, 'title'))->toBe(['Article', 'Club', 'News & Views &amp; notes', 'Club Tag'])
             ->and($plan->sourceNotices)->toContain(['position' => 1, 'code' => 'wordpress-taxonomy-links-not-imported', 'source_id' => '20'])
             ->and(Entry::count())->toBe(0);
 
@@ -2618,7 +2620,7 @@ it('maps reviewed WXR memberships and term parents through the draft command', f
             </wp:term>
             <wp:term>
               <wp:term_id>21</wp:term_id><wp:term_taxonomy>category</wp:term_taxonomy>
-              <wp:term_slug>news</wp:term_slug><wp:term_parent>club</wp:term_parent><wp:term_name>News</wp:term_name>
+              <wp:term_slug>news</wp:term_slug><wp:term_parent>club</wp:term_parent><wp:term_name>News &amp; Views &amp;amp; notes</wp:term_name>
             </wp:term>
             <wp:term>
               <wp:term_id>20</wp:term_id><wp:term_taxonomy>post_tag</wp:term_taxonomy>

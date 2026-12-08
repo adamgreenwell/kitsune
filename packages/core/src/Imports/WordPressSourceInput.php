@@ -115,7 +115,9 @@ final readonly class WordPressSourceInput
         if ($taxonomy !== null && ! isset($source['terms'])) {
             throw new InvalidArgumentException('Reviewed taxonomy import requires term definitions from the raw WordPress source.');
         }
-        [$termDrafts, $termIds, $taxonomyFindings, $notices] = $taxonomy?->terms($source['terms'] ?? []) ?? [[], [], [], []];
+        [$termDrafts, $termIds, $taxonomyFindings, $notices] = $taxonomy?->terms(
+            $source['terms'] ?? [], decodeStoredTitles: $mode === 'direct',
+        ) ?? [[], [], [], []];
         $termLinks = [];
         $placements = [];
         $findings = [];

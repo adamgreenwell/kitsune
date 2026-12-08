@@ -336,7 +336,8 @@ final class WordPressWxrExport
 
         return [
             'taxonomy' => $taxonomy, 'id' => self::one($xpath, 'wp:term_id', $term),
-            'slug' => self::one($xpath, $slug, $term), 'title' => self::one($xpath, $title, $term, optional: true),
+            'slug' => self::one($xpath, $slug, $term),
+            'title' => self::one($xpath, $title, $term, optional: true, decodeCdata: true),
             // Navigation menu terms emitted by WordPress omit the parent element.
             'parent' => $parent === null ? '' : self::one($xpath, $parent, $term, optional: $taxonomy === 'nav_menu'),
         ];

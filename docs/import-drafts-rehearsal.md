@@ -190,9 +190,10 @@ local file and streams items. It does not retrieve attachment URLs. The approved
 binds the export bytes, the reviewed ACF report and the projected records. Only the WXR
 path needs PHP XMLReader.
 
-Raw previews decode HTML character references once in WordPress CDATA titles and
-stored database titles. Review the resulting titles in the draft report. To correct
-an earlier title on an imported draft, make and approve a fresh preview.
+Raw previews decode HTML character references once in post titles and term names
+from WordPress CDATA or stored database values. Review the resulting titles in the
+draft report. To correct an earlier title on an imported draft, make and approve a
+fresh preview.
 
 A reviewed optional ACF number or image stored as an empty string clears the mapped value or
 relationship. A missing optional value leaves the destination field alone. Required values and
