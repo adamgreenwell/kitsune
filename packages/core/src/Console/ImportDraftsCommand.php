@@ -64,7 +64,7 @@ final class ImportDraftsCommand extends Command
         {--acf-schema= : Reviewed ACF field report for WordPress preview}
         {--wordpress-body=* : Map a raw WordPress post type as source-type=rich-text-field}
         {--wordpress-inline-media= : Reviewed local inventory of inline images}
-        {--wordpress-taxonomy= : Reviewed local WXR taxonomy map}
+        {--wordpress-taxonomy= : Reviewed local WordPress taxonomy map}
         {--type=* : Map a source type as source-name=destination-handle}
         {--complete : Confirm that the supplied rows cover the intended draft import}
         {--media-manifest= : Local JSON list of media descriptors for preview}
@@ -129,7 +129,7 @@ final class ImportDraftsCommand extends Command
 
             $taxonomyPath = $this->option('wordpress-taxonomy');
             if ($taxonomyPath !== null && $action !== 'preview') {
-                throw new InvalidArgumentException('Select the WXR taxonomy map when previewing the source.');
+                throw new InvalidArgumentException('Select the WordPress taxonomy map when previewing the source.');
             }
             if ($action !== 'preview' && ($this->option('wordpress-body') !== [] || $this->option('wordpress-inline-media') !== null)) {
                 throw new InvalidArgumentException('Select WordPress body fields when previewing the source.');
@@ -138,8 +138,8 @@ final class ImportDraftsCommand extends Command
             if ($action === 'preview') {
                 $media = $this->mediaManifest();
                 $format = $this->requiredOption('format');
-                if ($taxonomyPath !== null && $format !== 'wxr') {
-                    throw new InvalidArgumentException('WordPress taxonomy mapping requires a raw WXR export.');
+                if ($taxonomyPath !== null && ! in_array($format, ['wxr', 'wordpress-database'], true)) {
+                    throw new InvalidArgumentException('WordPress taxonomy mapping requires a raw WXR or offline database source.');
                 }
                 $taxonomy = $taxonomyPath === null ? null : WordPressTaxonomyMap::read($this->readLocalFile($taxonomyPath));
                 $source = $this->requiredOption('source');
@@ -282,7 +282,7 @@ final class ImportDraftsCommand extends Command
             throw new InvalidArgumentException('Choose a separate connection for the offline WordPress database.');
         }
 
-        return app(WordPressDatabaseExport::class)->read(DB::connection($name)->getPdo(), $this->requiredOption('wordpress-prefix'), $blog, $bodies);
+        return app(WordPressDatabaseExport::class)->read(DB::connection($name)->getPdo(), $this->requiredOption('wordpress-prefix'), $blog, $bodies, $taxonomies);
     }
 
     /**

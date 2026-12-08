@@ -30,6 +30,7 @@ use Kitsune\Core\Imports\ImportRedirectPlan;
 use Kitsune\Core\Imports\ImportSchema;
 use Kitsune\Core\Imports\InlineMediaPlacement;
 use Kitsune\Core\Imports\StructuredDraftInput;
+use Kitsune\Core\Imports\WordPressDatabaseExport;
 use Kitsune\Core\Imports\WordPressInlineImages;
 use Kitsune\Core\Imports\WordPressSourceInput;
 use Kitsune\Core\Imports\WordPressWxrExport;
@@ -1450,6 +1451,220 @@ it('previews quoted CSV records independently of the PHP regex limits', function
         ->and(ImportSource::count())->toBe(0);
 });
 
+it('previews offline WordPress taxonomy from a read-only source snapshot', function (): void {
+    $category = EntryType::create(['handle' => 'category', 'name' => 'Category', 'plural_name' => 'Categories']);
+    $storage = FieldStorage::create([
+        'handle' => 'categories', 'type' => 'relation', 'settings' => ['targetTypes' => ['category']],
+        'pii_class' => 'none', 'cardinality' => 2,
+    ]);
+    Field::create(['entry_type_id' => $this->type->id, 'field_storage_id' => $storage->id, 'label' => 'Categories']);
+    $parent = FieldStorage::create([
+        'handle' => 'parent_category', 'type' => 'relation', 'settings' => ['targetTypes' => ['category']],
+        'pii_class' => 'none', 'cardinality' => 1,
+    ]);
+    Field::create(['entry_type_id' => $category->id, 'field_storage_id' => $parent->id, 'label' => 'Parent']);
+
+    $name = 'wordpress_taxonomy_fixture';
+    config()->set('database.connections.'.$name, config('database.connections.'.DB::getDefaultConnection()));
+    $source = DB::connection($name);
+    $prefix = 'wp_'.bin2hex(random_bytes(5)).'_';
+    $created = [];
+    $temporary = sys_get_temp_dir().'/kitsune-offline-taxonomy-'.bin2hex(random_bytes(8));
+    mkdir($temporary, 0700);
+    try {
+        $definitions = [
+            'options' => 'option_name VARCHAR(191) PRIMARY KEY, option_value TEXT NOT NULL',
+            'posts' => 'ID BIGINT UNSIGNED PRIMARY KEY, post_type VARCHAR(20), post_status VARCHAR(20), post_parent BIGINT UNSIGNED, post_name VARCHAR(200), post_title TEXT, post_date_gmt DATETIME, post_content TEXT',
+            'postmeta' => 'meta_id BIGINT UNSIGNED PRIMARY KEY, post_id BIGINT UNSIGNED, meta_key VARCHAR(255), meta_value TEXT',
+            'terms' => 'term_id BIGINT UNSIGNED PRIMARY KEY, name VARCHAR(200), slug VARCHAR(200)',
+            'term_taxonomy' => 'term_taxonomy_id BIGINT UNSIGNED PRIMARY KEY, term_id BIGINT UNSIGNED, taxonomy VARCHAR(32), parent BIGINT UNSIGNED, UNIQUE KEY term_id_taxonomy (term_id, taxonomy)',
+            'term_relationships' => 'object_id BIGINT UNSIGNED, term_taxonomy_id BIGINT UNSIGNED, term_order INT, PRIMARY KEY (object_id, term_taxonomy_id)',
+        ];
+        foreach ($definitions as $table => $columns) {
+            $source->statement("CREATE TABLE `{$prefix}{$table}` ({$columns}) ENGINE=InnoDB");
+            $created[] = $table;
+        }
+        $blog = 'https://fixture.example.test/blog';
+        $source->table($prefix.'options')->insert(['option_name' => 'home', 'option_value' => $blog]);
+        $source->table($prefix.'posts')->insert([
+            'ID' => 20, 'post_type' => 'post', 'post_status' => 'publish', 'post_parent' => 0,
+            'post_name' => 'article', 'post_title' => 'Article', 'post_date_gmt' => '2025-01-01 12:00:00', 'post_content' => 'Original',
+        ]);
+        $source->table($prefix.'terms')->insert([
+            ['term_id' => 20, 'name' => 'Club', 'slug' => 'club'],
+            ['term_id' => 21, 'name' => 'News', 'slug' => 'news'],
+            ['term_id' => 22, 'name' => 'Blogroll', 'slug' => 'blogroll'],
+        ]);
+        $source->table($prefix.'term_taxonomy')->insert([
+            ['term_taxonomy_id' => 500, 'term_id' => 20, 'taxonomy' => 'category', 'parent' => 0],
+            ['term_taxonomy_id' => 501, 'term_id' => 21, 'taxonomy' => 'category', 'parent' => 20],
+            ['term_taxonomy_id' => 502, 'term_id' => 22, 'taxonomy' => 'link_category', 'parent' => 0],
+        ]);
+        $source->table($prefix.'term_relationships')->insert([
+            ['object_id' => 20, 'term_taxonomy_id' => 500, 'term_order' => 5],
+            ['object_id' => 20, 'term_taxonomy_id' => 501, 'term_order' => 1],
+            ['object_id' => 20, 'term_taxonomy_id' => 502, 'term_order' => 3],
+        ]);
+        file_put_contents($temporary.'/acf.json', '{"blocked":false,"groups":[]}');
+        $mapPath = $temporary.'/taxonomy.json';
+        $map = ['format' => 1, 'terms' => ['category' => 'parent_category'], 'memberships' => ['post' => ['category' => 'categories']]];
+        file_put_contents($mapPath, json_encode($map, JSON_THROW_ON_ERROR));
+        $kernel = app(Kernel::class);
+        $kernel->registerCommand(app(ImportDraftsCommand::class));
+        $preview = static function (array $overrides = []) use ($kernel, $name, $prefix, $blog, $temporary): array {
+            $output = new BufferedOutput;
+            $status = $kernel->call('kitsune:import-drafts', array_replace([
+                'action' => 'preview', 'path' => $temporary.'/acf.json', '--org' => 'home', '--site' => 'home',
+                '--source' => 'offline-wordpress-taxonomy', '--format' => 'wordpress-database',
+                '--wordpress-blog' => $blog, '--wordpress-connection' => $name, '--wordpress-prefix' => $prefix,
+                '--wordpress-taxonomy' => $temporary.'/taxonomy.json',
+                '--type' => ['post=catalogue', 'wp.term.category=category'], '--complete' => true,
+            ], $overrides), $output);
+
+            return [$status, $output->fetch()];
+        };
+
+        [$status, $bytes] = $preview(['--wordpress-taxonomy' => null]);
+        expect($status)->toBe(0)->and(ImportPlan::restore($bytes)->records)->toHaveCount(1);
+        [$status, $bytes] = $preview(['--wordpress-blog' => $blog.'/wrong']);
+        expect($status)->toBe(1)->and($bytes)->toContain('does not match');
+        $source->statement("ALTER TABLE `{$prefix}term_relationships` ENGINE=MyISAM");
+        [$status, $bytes] = $preview();
+        expect($status)->toBe(1)->and($bytes)->toMatch('/consistent InnoDB\s+snapshot/');
+        $source->statement("ALTER TABLE `{$prefix}term_relationships` ENGINE=InnoDB");
+        [$status, $bytes] = $preview();
+        $plan = ImportPlan::restore($bytes);
+        expect($status)->toBe(0)->and($plan->complete)->toBeTrue()
+            ->and(array_column($plan->sourceNotices, 'code'))->not->toContain('wordpress-taxonomy-links-not-imported')
+            ->and($preview()[1])->toBe($bytes)
+            ->and($source->getPdo()->inTransaction())->toBeFalse()
+            ->and(Entry::count())->toBe(0);
+        $writer = $source->getPdo();
+        $writer->exec('SET SESSION lock_wait_timeout = 1');
+        $checkpoint = new class($source->getConfig(), $writer, $prefix) extends PDO
+        {
+            public ?int $lockError = null;
+
+            private bool $attempted = false;
+
+            public function __construct(array $config, private PDO $writer, private string $prefix)
+            {
+                parent::__construct(
+                    'mysql:host='.$config['host'].';port='.$config['port'].';dbname='.$config['database'].';charset=utf8mb4',
+                    $config['username'],
+                    $config['password'],
+                );
+            }
+
+            public function query(string $query, ?int $fetchMode = null, mixed ...$fetchModeArgs): PDOStatement|false
+            {
+                if (! $this->attempted && str_contains($query, "FROM `{$this->prefix}term_taxonomy` AS tt")) {
+                    $this->attempted = true;
+                    try {
+                        $this->writer->exec("ALTER TABLE `{$this->prefix}terms` ENGINE=MyISAM");
+                    } catch (PDOException $failure) {
+                        $this->lockError = (int) ($failure->errorInfo[1] ?? 0);
+                    }
+                }
+
+                return parent::query($query, $fetchMode, ...$fetchModeArgs);
+            }
+        };
+        $locked = app(WordPressDatabaseExport::class)->read($checkpoint, $prefix, $blog, taxonomies: true);
+        expect($checkpoint->lockError)->toBe(1205)
+            ->and($checkpoint->inTransaction())->toBeFalse()
+            ->and($locked['rows'][0]['memberships'])->toHaveCount(2);
+        $writer->exec("ALTER TABLE `{$prefix}terms` ENGINE=MyISAM");
+        $writer->exec("ALTER TABLE `{$prefix}terms` ENGINE=InnoDB");
+
+        [$article, $root, $child] = $ids = $this->journal->apply($bytes, $plan->digest());
+        expect(Entry::findOrFail($article)->relationState())->toBe([$storage->id => [$child, $root]])
+            ->and(Entry::findOrFail($child)->relationState())->toBe([$parent->id => [$root]]);
+
+        // An absent taxonomy must not silently clear a previously imported relation.
+        file_put_contents($mapPath, str_replace('"category":', '"categroy":', json_encode($map, JSON_THROW_ON_ERROR)));
+        [$status, $bytes] = $preview(['--type' => ['post=catalogue', 'wp.term.categroy=category']]);
+        $typo = ImportPlan::restore($bytes);
+        expect($status)->toBe(1)->and($typo->complete)->toBeFalse()
+            ->and($typo->findings)->toBe([
+                ['position' => 0, 'code' => 'wordpress-taxonomy-definitions-unavailable', 'field' => 'categroy'],
+            ])
+            ->and(fn () => $this->journal->apply($bytes, $typo->digest()))->toThrow(DomainException::class, 'incomplete report')
+            ->and(Entry::findOrFail($article)->relationState())->toBe([$storage->id => [$child, $root]]);
+        file_put_contents($mapPath, json_encode($map, JSON_THROW_ON_ERROR));
+
+        $source->table($prefix.'term_relationships')->where('term_taxonomy_id', 501)->delete();
+        [$status, $bytes] = $preview();
+        $changed = ImportPlan::restore($bytes);
+        expect($status)->toBe(0)->and($changed->digest())->not->toBe($plan->digest())
+            ->and($this->journal->apply($bytes, $changed->digest()))->toBe($ids)
+            ->and(Entry::findOrFail($article)->relationState())->toBe([$storage->id => [$root]])
+            ->and(ImportMapping::count())->toBe(3);
+
+        $source->table($prefix.'term_relationships')->insert(['object_id' => 20, 'term_taxonomy_id' => 999, 'term_order' => 0]);
+        [$status, $bytes] = $preview();
+        expect($status)->toBe(1)->and(ImportPlan::restore($bytes)->findings)->toBe([
+            ['position' => 1, 'code' => 'wordpress-finding-taxonomy-relationship-target-unavailable', 'source_id' => '20'],
+        ]);
+        $source->table($prefix.'term_relationships')->where('term_taxonomy_id', 999)->delete();
+
+        $source->table($prefix.'term_taxonomy')->where('term_id', 21)->update(['parent' => 99]);
+        [$status, $bytes] = $preview();
+        expect($status)->toBe(1)->and(ImportPlan::restore($bytes)->findings)->toBe([
+            ['position' => 0, 'code' => 'wordpress-taxonomy-parent-unmapped', 'source_id' => '21', 'field' => 'category'],
+        ]);
+        $source->table($prefix.'term_taxonomy')->where('term_id', 21)->update(['parent' => 20]);
+
+        $source->table($prefix.'term_taxonomy')->insert([
+            'term_taxonomy_id' => 503, 'term_id' => 23, 'taxonomy' => 'category', 'parent' => 0,
+        ]);
+        [$status, $bytes] = $preview();
+        $blocked = ImportPlan::restore($bytes);
+        expect($status)->toBe(1)->and($blocked->complete)->toBeFalse()
+            ->and($blocked->findings)->toBe([
+                ['position' => 0, 'code' => 'wordpress-taxonomy-term-unavailable', 'source_id' => '23', 'field' => 'category'],
+            ])
+            ->and($source->getPdo()->inTransaction())->toBeFalse();
+
+        $source->table($prefix.'term_relationships')->where('term_taxonomy_id', 500)->delete();
+        $source->table($prefix.'term_taxonomy')->where('taxonomy', 'category')->delete();
+        [$status, $bytes] = $preview();
+        $unreviewedEmpty = ImportPlan::restore($bytes);
+        expect($status)->toBe(1)->and($unreviewedEmpty->complete)->toBeFalse()
+            ->and($unreviewedEmpty->findings)->toBe([
+                ['position' => 0, 'code' => 'wordpress-taxonomy-definitions-unavailable', 'field' => 'category'],
+            ])
+            ->and(Entry::findOrFail($article)->relationState())->toBe([$storage->id => [$root]]);
+
+        file_put_contents($mapPath, json_encode($map + ['allow_empty_terms' => ['category']], JSON_THROW_ON_ERROR));
+        [$status, $bytes] = $preview();
+        $empty = ImportPlan::restore($bytes);
+        expect($status)->toBe(0)->and($empty->complete)->toBeTrue()
+            ->and($empty->sourceNotices)->toContain([
+                'position' => 0, 'code' => 'wordpress-taxonomy-empty-allowed', 'field' => 'category',
+            ])
+            ->and($empty->digest())->not->toBe($unreviewedEmpty->digest())
+            ->and(fn () => $this->journal->apply($bytes, $unreviewedEmpty->digest()))->toThrow(DomainException::class, 'differs from the approved report')
+            ->and($this->journal->apply($bytes, $empty->digest()))->toBe([$article])
+            ->and(Entry::findOrFail($article)->relationState())->toBe([])
+            ->and(ImportMapping::count())->toBe(3);
+
+        $source->statement("DROP TABLE `{$prefix}term_relationships`");
+        array_pop($created);
+        [$status, $bytes] = $preview();
+        expect($status)->toBe(1)->and($bytes)->toMatch('/missing or\s+unreadable/');
+        [$status, $bytes] = $preview(['--wordpress-taxonomy' => null]);
+        expect($status)->toBe(0)->and(ImportPlan::restore($bytes)->records)->toHaveCount(1);
+    } finally {
+        foreach (array_reverse($created) as $table) {
+            $source->statement("DROP TABLE `{$prefix}{$table}`");
+        }
+        DB::purge($name);
+        config()->set('database.connections.'.$name, null);
+        (new Filesystem)->deleteDirectory($temporary);
+    }
+})->skip(fn (): bool => ! in_array(env('DB_CONNECTION', 'testing'), ['mysql', 'mariadb'], true), 'Requires an isolated MySQL or MariaDB test service.');
+
 it('maps reviewed WXR memberships and term parents through the draft command', function (): void {
     if (! class_exists(XMLReader::class)) {
         $this->markTestSkipped('This import format requires PHP XMLReader.');
@@ -1550,6 +1765,10 @@ it('maps reviewed WXR memberships and term parents through the draft command', f
         $tagless = preg_replace('~<wp:tag>.*?</wp:tag>|<category domain="post_tag".*?</category>~s', '', $fixture);
         [$exit, $noDefinitions] = $preview($tagless);
         expect($exit)->toBe(1)->and(array_column($noDefinitions->findings, 'code'))->toContain('wordpress-taxonomy-definitions-unavailable');
+        file_put_contents($map, substr($mapBytes, 0, -1).',"allow_empty_terms":["post_tag"]}');
+        [$exit, $error] = $runPreview($tagless);
+        expect($exit)->toBe(1)->and($error)->toContain('Allow empty taxonomies only for a reviewed offline');
+        file_put_contents($map, $mapBytes);
 
         [$exit, $plan] = $preview($fixture);
         expect($exit)->toBe(0)->and($plan->complete)->toBeTrue()

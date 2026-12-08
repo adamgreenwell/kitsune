@@ -60,16 +60,16 @@ final readonly class WordPressSourceInput
             }
         }
         $inventory = $inlineInventory === null ? [] : WordPressInlineImages::read($inlineInventory);
-        if ($taxonomy !== null && ($mode !== 'wxr' || ! isset($source['terms']))) {
-            throw new InvalidArgumentException('Reviewed taxonomy import requires the raw WXR term declarations.');
+        if ($taxonomy !== null && ! isset($source['terms'])) {
+            throw new InvalidArgumentException('Reviewed taxonomy import requires term definitions from the raw WordPress source.');
         }
-        [$termDrafts, $termIds, $taxonomyFindings] = $taxonomy?->terms($source['terms'] ?? [], $destinationTypes) ?? [[], [], []];
+        [$termDrafts, $termIds, $taxonomyFindings, $notices] = $taxonomy?->terms($source['terms'] ?? [], $destinationTypes, offlineDatabase: $mode === 'direct') ?? [[], [], [], []];
         $termLinks = [];
         $placements = [];
         $findings = [];
-        $notices = $bodyFields === [] ? [] : [[
-            'position' => 0, 'code' => 'wordpress-body-source-rendering-not-reproduced',
-        ]];
+        if ($bodyFields !== []) {
+            $notices[] = ['position' => 0, 'code' => 'wordpress-body-source-rendering-not-reproduced'];
+        }
         $bodyBytes = 0;
         $metadataOnly = $bodyFields === [];
         $records = [];
@@ -155,6 +155,13 @@ final readonly class WordPressSourceInput
             $omitted = isset($row['has_taxonomy_links']);
             if ($taxonomy !== null) {
                 [$membershipLinks, $missing, $omitted] = $taxonomy->links($row['type'], $row['memberships'] ?? [], $termIds);
+                if (isset($row['unresolved_taxonomy_membership'])) {
+                    if ($membershipLinks === []) {
+                        $omitted = true;
+                    } else {
+                        $findings[] = ['code' => 'taxonomy-relationship-target-unavailable', 'source_id' => $id];
+                    }
+                }
                 foreach ($missing as $field) {
                     $findings[] = ['code' => 'taxonomy-membership-unmapped', 'source_id' => $id, 'field' => $field];
                 }
