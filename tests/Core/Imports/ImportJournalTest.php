@@ -1346,6 +1346,21 @@ it('streams a local WXR export through the operator command for the confirmed bl
             ->and($bytes)->not->toContain('Original body')
             ->and(Entry::count())->toBe(0);
 
+        $excerpt = '<wxr:encoded xmlns:wxr="http://wordpress.org/export/1.2/excerpt/"><![CDATA[Native excerpt marker]]></wxr:encoded>';
+        file_put_contents($xml, str_replace('</item>', $excerpt.'</item>', $fixture));
+        [$exit, $excerptBytes] = $run($blog);
+        $withExcerpt = ImportPlan::restore($excerptBytes);
+        expect($exit)->toBe(0)
+            ->and($withExcerpt->records)->toBe($plan->records)
+            ->and($withExcerpt->sourceNotices)->toContain(['position' => 1, 'code' => 'wordpress-excerpt-not-imported', 'source_id' => '17'])
+            ->and($excerptBytes)->not->toContain('Native excerpt marker');
+
+        file_put_contents($xml, str_replace('</item>', str_replace('Native excerpt marker', '', $excerpt).'</item>', $fixture));
+        [$exit, $blankExcerpt] = $run($blog);
+        expect($exit)->toBe(0)->and(ImportPlan::restore($blankExcerpt)->sourceNotices)->toBe($plan->sourceNotices)
+            ->and(Entry::count())->toBe(0);
+        file_put_contents($xml, $fixture);
+
         file_put_contents($xml, str_replace('<wp:post_parent>0', '<wp:post_parent>1', $fixture));
         [$exit, $bytes] = $run($blog);
         $child = ImportPlan::restore($bytes);
@@ -1724,6 +1739,24 @@ it('previews offline WordPress taxonomy from a read-only source snapshot', funct
             ->and($preview()[1])->toBe($bytes)
             ->and($source->getPdo()->inTransaction())->toBeFalse()
             ->and(Entry::count())->toBe(0);
+
+        $source->statement("ALTER TABLE `{$prefix}posts` ADD COLUMN post_excerpt TEXT NULL");
+        expect($preview())->toBe([0, $bytes]);
+        $source->table($prefix.'posts')->where('ID', 20)->update(['post_excerpt' => 'Native excerpt marker']);
+        [$status, $excerptBytes] = $preview();
+        $excerptPlan = ImportPlan::restore($excerptBytes);
+        expect($status)->toBe(0)
+            ->and($excerptPlan->records)->toBe($plan->records)
+            ->and($excerptPlan->sourceNotices)->toContain(['position' => 1, 'code' => 'wordpress-excerpt-not-imported', 'source_id' => '20'])
+            ->and($excerptBytes)->not->toContain('Native excerpt marker');
+        $source->table($prefix.'posts')->where('ID', 20)->update(['post_excerpt' => 'Changed source excerpt']);
+        [$status, $changedExcerpt] = $preview();
+        expect($status)->toBe(0)
+            ->and(ImportPlan::restore($changedExcerpt)->digest())->not->toBe($excerptPlan->digest())
+            ->and($changedExcerpt)->not->toContain('Changed source excerpt');
+        $source->table($prefix.'posts')->where('ID', 20)->update(['post_excerpt' => '']);
+        expect($preview())->toBe([0, $bytes])->and(Entry::count())->toBe(0);
+
         $writer = $source->getPdo();
         $writer->exec('SET SESSION lock_wait_timeout = 1');
         $checkpoint = new class($source->getConfig(), $writer, $prefix) extends PDO

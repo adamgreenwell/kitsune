@@ -134,6 +134,12 @@ final readonly class WordPressSourceInput
                 continue;
             }
 
+            if (isset($row['excerpt_sha256'])) {
+                $notices[] = [
+                    'position' => count($records) + 1, 'code' => 'wordpress-excerpt-not-imported', 'source_id' => $id,
+                ];
+            }
+
             [$values, $links, $issues] = self::recordFields($fields[$row['type']] ?? [], $row['meta']);
             foreach ($issues as $field => $code) {
                 $findings[] = ['code' => $code, 'source_id' => $id, 'field' => (string) $field];
@@ -251,9 +257,13 @@ final readonly class WordPressSourceInput
             .($exclusions === null ? '' : "\0exclusions\0".$exclusions->digest)
             .($taxonomy === null ? '' : "\0taxonomy\0".$taxonomy->digest));
 
+        $sourceBlog = $source['blog'];
+        // The draft reader decodes the projection. Drop the raw and intermediate rows first.
+        unset($source, $records, $attachments, $findings);
+
         return $this->drafts->preview(
             $mode, $sourceKey, $projection, $destinationTypes, $complete, $approved, $mediaRoot, $snapshot,
-            $source['blog'], $notices, $metadataOnly, $bodyFields, $placements, $termDrafts, $termLinks, $taxonomyFindings,
+            $sourceBlog, $notices, $metadataOnly, $bodyFields, $placements, $termDrafts, $termLinks, $taxonomyFindings,
         );
     }
 

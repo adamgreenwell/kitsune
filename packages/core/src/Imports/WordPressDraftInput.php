@@ -159,8 +159,12 @@ final readonly class WordPressDraftInput
             $notices[$diagnostic] = ['position' => 0, 'code' => $diagnostic];
         }
 
+        $snapshot ??= hash('sha256', $projection);
+        // Keep only the normalized draft data while the journal builds its report.
+        unset($projection, $report, $positions);
+
         return $this->journal->preview(
-            $sourceKey, 'wordpress:'.$mode.':v1', $snapshot ?? hash('sha256', $projection), $drafts, $complete,
+            $sourceKey, 'wordpress:'.$mode.':v1', $snapshot, $drafts, $complete,
             $media, $mediaRoot,
             ['blockers' => $blockers, 'notices' => [...array_values($notices), ...$bodyNotices, ...$hierarchyNotices]], $confirmedBlog,
             mediaIncluded: true,

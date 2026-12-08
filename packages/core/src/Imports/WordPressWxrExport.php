@@ -25,7 +25,7 @@ use XMLReader;
  * @phpstan-type Term array{taxonomy: string, id: string, slug: string, title: string, parent: string, missing_definition?: true, parent_id?: string}
  * @phpstan-type Membership array{taxonomy: string, slug: string}
  * @phpstan-type Source array{sha256: string, blog: string, rows: list<SourceRow>, terms?: list<Term>, table_prefix?: string}
- * @phpstan-type SourceRow array{id: string, type: string, status: string, parent: string, slug: string, title: string, utc: string, content_sha256: string, body?: string, body_finding?: string, permalink?: string, has_taxonomy_links?: true, memberships?: list<Membership>, unresolved_taxonomy_membership?: true, meta: array<string, list<?string>>}
+ * @phpstan-type SourceRow array{id: string, type: string, status: string, parent: string, slug: string, title: string, utc: string, content_sha256: string, excerpt_sha256?: string, body?: string, body_finding?: string, permalink?: string, has_taxonomy_links?: true, memberships?: list<Membership>, unresolved_taxonomy_membership?: true, meta: array<string, list<?string>>}
  */
 final class WordPressWxrExport
 {
@@ -215,9 +215,15 @@ final class WordPressWxrExport
         $xpath = new DOMXPath($document, false);
         $xpath->registerNamespace('wp', $namespace);
         $xpath->registerNamespace('content', 'http://purl.org/rss/1.0/modules/content/');
+        $xpath->registerNamespace('excerpt', 'http://wordpress.org/export/1.2/excerpt/');
+        $xpath->registerNamespace('secure_excerpt', 'https://wordpress.org/export/1.2/excerpt/');
         $parts = [];
         foreach (self::FIELDS as $key => $selector) {
             $parts[$key] = self::one($xpath, $selector, $item);
+        }
+        $excerpt = $xpath->evaluate('string((excerpt:encoded | secure_excerpt:encoded)[string-length(.) > 0])', $item);
+        if (is_string($excerpt) && $excerpt !== '') {
+            $parts['excerpt_sha256'] = hash('sha256', $excerpt);
         }
         if (preg_match('/^[1-9][0-9]{0,63}$/D', $parts['id']) !== 1) {
             throw new InvalidArgumentException('A WXR item has an invalid post ID.');

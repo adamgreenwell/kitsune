@@ -161,6 +161,10 @@ source parent. It identifies the child by source ID and record position. Review
 each reported relationship before approval and map it explicitly in the
 destination when the target content needs that hierarchy.
 
+Raw WordPress previews report `wordpress-excerpt-not-imported` for mapped
+records with a native excerpt. Review the affected source records and carry the
+excerpt into a destination field when it matters to the migration.
+
 The raw WXR preview uses `wordpress-taxonomy-links-not-imported` for records
 with WordPress term assignments. These include default categories, tags, post
 formats and custom taxonomies. The notice identifies the post and its position
