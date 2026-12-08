@@ -137,11 +137,14 @@ final readonly class ImportRedirectPlan
             if ($address !== null && $address['fragment'] === null) {
                 $handoffKeys[$address['origin'].$address['path'].'?'.($address['query'] ?? '')][] = count($rows);
             }
+            $flatObservedPath = $identityBasis === 'source-observed' && $blog['path'] === ''
+                && $address !== null && self::isFlatPermalink($address);
             $hostRoute = $request === null ? null : self::hostRoute(
                 $address, $blog['path'], $row->source_type, $row->source_id, $result, $request->getSchemeAndHttpHost(),
+                $flatObservedPath,
             );
             if ($hostRoute !== null && $address !== null) {
-                $handoffPaths[count($rows)] = $address['path'];
+                $handoffPaths[count($rows)] = ['path' => $address['path'], 'flat_observed' => $flatObservedPath];
             }
             $rows[] = [
                 'identity_basis' => $identityBasis,
@@ -181,16 +184,18 @@ final readonly class ImportRedirectPlan
             $formerHost = $formerRequest->getHost();
             $knownHost = Site::requestHost($formerHost) === Site::requestHost($request?->getHost() ?? '')
                 || $this->siteAddresses->hasNamedClaim($formerHost);
-            $owners = $this->siteAddresses->resolvePaths($formerHost, array_values($handoffPaths));
+            $owners = $this->siteAddresses->resolvePaths($formerHost, array_column($handoffPaths, 'path'));
             foreach (array_combine(array_keys($handoffPaths), $owners) as $position => $owner) {
+                $handoff = $handoffPaths[$position];
                 $boundEntryRoute = $knownHost ? null : $this->paths->boundHostRouteUses(
-                    $formerRequest, $handoffPaths[$position], $entryRoute,
+                    $formerRequest, $handoff['path'], $entryRoute,
                 );
                 // A bound route also makes a hostless Site claim reachable on an external host.
-                $claimedByAnotherSite = $owner !== null && $owner->id !== $site->id
+                $claimedSitePath = $owner !== null
+                    && ($owner->id !== $site->id || ($handoff['flat_observed'] && $owner->path_prefix === $handoff['path']))
                     && ($owner->canonical_host !== '' || $knownHost || $boundEntryRoute !== null);
-                if ($claimedByAnotherSite
-                    || ($knownHost && ! $this->paths->routesThrough($formerRequest, $handoffPaths[$position], $entryRoute))
+                if ($claimedSitePath
+                    || ($knownHost && ! $this->paths->routesThrough($formerRequest, $handoff['path'], $entryRoute))
                     || $boundEntryRoute === false) {
                     $rows[$position]['findings'][] = 'former-address-not-owned';
                     $rows[$position]['host_route'] = null;
@@ -327,8 +332,9 @@ final readonly class ImportRedirectPlan
      * @param  array{disposition: string, findings: list<string>, former_path: ?string, former_type: ?string, former_slug: ?string, target_path: ?string}  $row
      * @return array{origin: string, request_uri: string, location: string}|null
      */
-    private static function hostRoute(?array $address, string $blogPath, string $sourceType, string $sourceId, array $row, string $destinationOrigin): ?array
-    {
+    private static function hostRoute(
+        ?array $address, string $blogPath, string $sourceType, string $sourceId, array $row, string $destinationOrigin, bool $flatObservedPath,
+    ): ?array {
         if ($address === null || $address['fragment'] !== null || $row['disposition'] !== 'held' || $row['target_path'] === null
             || array_diff($row['findings'], ['unsupported-former-address', 'old-origin-needs-host-routing', 'old-path-needs-host-routing']) !== []) {
             return null;
@@ -345,7 +351,7 @@ final readonly class ImportRedirectPlan
                     default => preg_match('/^[a-z0-9_-]{1,20}$/D', $sourceType) === 1
                         && $address['query'] === 'post_type='.$sourceType.'&p='.$sourceId,
                 };
-            if (! $dated && ! $byId) {
+            if (! $dated && ! $flatObservedPath && ! $byId) {
                 return null;
             }
         }
@@ -355,6 +361,16 @@ final readonly class ImportRedirectPlan
             'request_uri' => $address['request_uri'],
             'location' => $destinationOrigin.$row['target_path'],
         ];
+    }
+
+    /** @param array{path: string, request_uri: string, query: ?string} $address */
+    private static function isFlatPermalink(array $address): bool
+    {
+        $path = $address['path'];
+
+        return $address['query'] === null && strlen($path) <= 256
+            && in_array($address['request_uri'], [$path, $path.'/'], true)
+            && preg_match('~^/[a-z0-9]+(?:-[a-z0-9]+)*$~D', $path) === 1;
     }
 
     /** @return array{origin: string, path: string, request_uri: string, query: ?string, fragment: ?string}|null */

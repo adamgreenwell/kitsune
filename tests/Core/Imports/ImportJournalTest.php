@@ -2749,6 +2749,77 @@ it('requires complete review and a confirmed URL to plan observed former address
     expect($empty['rows'])->toBe([])->and(SiteEntryRedirect::count())->toBe(0);
 });
 
+it('offers a hosting proposal for a reviewed flat former permalink without activating it', function (): void {
+    $theme = sys_get_temp_dir().'/kitsune-import-flat-address-'.bin2hex(random_bytes(8));
+    mkdir($theme.'/journal', 0700, true);
+    file_put_contents($theme.'/journal/theme.json', '{"entry_types":["catalogue"]}');
+    file_put_contents($theme.'/journal/home.blade.php', 'Home');
+    file_put_contents($theme.'/journal/entry.blade.php', 'Entry {{ $entry->title }}');
+    app()->instance(ThemeRegistry::class, new ThemeRegistry($theme));
+
+    try {
+        $origin = 'https://example.test';
+        $this->home->update(['base_url' => $origin.'/destination', 'theme' => 'journal']);
+        $this->context->setSite($this->home);
+        Route::get('/claimed', fn () => 'Host')->name('claimed-host-page');
+        Route::get('/admin', fn () => 'Staff')->name('host-admin');
+        Route::fallback(function (Request $request, Context $context, PublicThemePage $theme) {
+            return $context->site() === null ? abort(404) : ($theme->render($request, $context->site(), 'site.home') ?? abort(404));
+        })->middleware([ResolveSiteFromRequest::class, SetSiteLocale::class])->name('site.home');
+
+        $addresses = array_map(static fn (string $url): array => ['source_type' => 'post', 'source_id' => '17', 'url' => $url], [
+            "$origin/old-story/",
+            "$origin/claimed/",
+            "$origin/unrecognized?preview=true",
+            "$origin/duplicate",
+            "$origin/duplicate/",
+            'https://different.example.test/old-story/',
+            "$origin//repeated-prefix",
+            "$origin/repeated-suffix//",
+            "$origin/destination/",
+            "$origin/admin/",
+        ]);
+        $addresses[4]['source_id'] = '18';
+        $plan = $this->journal->preview('reviewed-fixture', 'wordpress:wxr:v1', hash('sha256', 'source'),
+            [journalFixtureDraft($this->type, 'new-story', 'post', '17'), journalFixtureDraft($this->type, 'other-story', 'post', '18')], true,
+            sourceAddress: $origin, sourceReview: new SourceReview(formerAddresses: $addresses));
+        $ids = $this->journal->apply($plan->report(), $plan->digest());
+        $planner = app(ImportRedirectPlan::class);
+        $preview = fn (?string $inventory = null): string => $planner->preview(
+            $this->home, $plan->report(), $plan->digest(), $inventory, 'site.home',
+        );
+        $draft = json_decode($preview(), true, flags: JSON_THROW_ON_ERROR)['rows'][0];
+        expect($draft['host_route'])->toBeNull()->and($draft['findings'])->toContain('destination-unpublished');
+
+        foreach ($ids as $id) {
+            Entry::query()->findOrFail($id)->update(['status' => 'published']);
+        }
+        $report = $preview();
+        $rows = json_decode($report, true, flags: JSON_THROW_ON_ERROR)['rows'];
+        expect($rows[0]['disposition'])->toBe('held')
+            ->and($rows[0]['host_route'])->toBe([
+                'origin' => $origin, 'request_uri' => '/old-story/', 'location' => "$origin/destination/catalogue/new-story",
+            ])
+            ->and($rows[1]['findings'])->toContain('former-address-not-owned')
+            ->and($rows[3]['findings'])->toContain('duplicate-old-request')
+            ->and($rows[4]['findings'])->toContain('duplicate-old-request')
+            ->and($rows[8]['findings'])->toContain('former-address-not-owned')
+            ->and($rows[9]['findings'])->toContain('former-address-not-owned')
+            ->and(array_column(array_slice($rows, 1), 'host_route'))->toBe(array_fill(0, 9, null))
+            ->and($planner->apply($this->home, $plan->report(), $plan->digest(), null, 'site.home', $report, ImportRedirectPlan::digest($report)))->toBe([])
+            ->and(SiteEntryRedirect::query()->count())->toBe(0);
+
+        $legacy = json_decode(
+            $preview(json_encode(['source_key' => 'reviewed-fixture', 'source_blog' => $origin, 'addresses' => $addresses], JSON_THROW_ON_ERROR)),
+            true, flags: JSON_THROW_ON_ERROR,
+        )['rows'];
+        expect($legacy[0]['identity_basis'])->toBe('inventory-asserted')
+            ->and($legacy[0]['host_route'])->toBeNull();
+    } finally {
+        (new Filesystem)->deleteDirectory($theme);
+    }
+});
+
 it('plans former addresses from committed import identities and holds unroutable paths', function (): void {
     $theme = sys_get_temp_dir().'/kitsune-import-redirect-theme-'.bin2hex(random_bytes(8));
     mkdir($theme.'/journal', 0700, true);
@@ -2798,6 +2869,7 @@ it('plans former addresses from committed import identities and holds unroutable
         foreach ($plainAddresses as [$sourceType, $sourceId, $query]) {
             $input['addresses'][] = ['source_type' => $sourceType, 'source_id' => $sourceId, 'url' => 'https://example.test/news/?'.$query];
         }
+        $input['addresses'][] = ['source_type' => 'post', 'source_id' => '100', 'url' => 'https://example.test/news/legacy-flat/'];
         $plan = $this->journal->preview('wordpress-fixture', 'wordpress:direct:v1', hash('sha256', 'source'), [
             journalFixtureDraft($this->type, 'story', 'post', '100'),
             journalFixtureDraft($this->type, 'about', 'page', '101'),
@@ -2837,13 +2909,15 @@ it('plans former addresses from committed import identities and holds unroutable
             '--approval' => $plan->digest(),
         ], $output))->toBe(0);
         $observedReport = $output->fetch();
+        $observed = json_decode($observedReport, true, flags: JSON_THROW_ON_ERROR);
         $expectedObserved = json_decode($report, true, flags: JSON_THROW_ON_ERROR);
         $expectedObserved['inventory_sha256'] = hash('sha256', json_encode($input, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
         foreach ($expectedObserved['rows'] as &$row) {
             $row['identity_basis'] = 'source-observed';
         }
         unset($row);
-        expect(json_decode($observedReport, true, flags: JSON_THROW_ON_ERROR))->toBe($expectedObserved)
+        expect($observed)->toBe($expectedObserved)
+            ->and($observed['rows'][array_key_last($observed['rows'])]['host_route'])->toBeNull()
             ->and(fn () => $planner->preview($this->sibling, $plan->report(), $plan->digest(), null, 'site.home'))
             ->toThrow(DomainException::class, 'The import approval belongs to a different Org or Site.');
         $read = json_decode($report, true, flags: JSON_THROW_ON_ERROR);

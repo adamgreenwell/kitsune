@@ -302,6 +302,13 @@ change that schema uses the separate Blueprint workflow, then prepares a fresh c
 same destination preconditions for CSV, JSON and WordPress. A migration-specific schema writer would need its own
 approval, failure recovery and replay evidence on each supported database. See [#242](https://github.com/adamgreenwell/kitsune/issues/242).
 
+**Amended 2026-12-08 — Flat legacy permalinks.** Publisher samples use a single slug at the root of the former hostname.
+Core can report these exact observed paths to the hosting operator when the corresponding destination is published
+and routable. The proposal uses a confirmed source snapshot and retains the existing duplicate and ownership checks.
+A flat legacy route that already serves a Site home stays held without a hosting proposal.
+Prefixed paths still use the existing review rules because a first-level prefix and slug can form a live entry address.
+The application redirect writer still handles Site-owned former addresses through its separate approval.
+
 ---
 
 ## ADR-008 — Build on full Filament v5 panels

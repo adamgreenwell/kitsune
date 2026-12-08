@@ -461,6 +461,10 @@ blog path, the supported plain queries are `?p=ID`, `?page_id=ID` for pages, and
 `?post_type=TYPE&p=ID` for custom post types. A known old
 origin or blog prefix change can also produce a proposal. The plan excludes wrong
 source IDs, unrelated origins, duplicate requests and known route conflicts.
+A confirmed source snapshot at the root of the former hostname can also report
+a flat legacy permalink such as `/old-story/`. When its mapped destination is published and routable, the held
+row can carry the exact request URI as a hosting proposal. The hosting operator
+reviews it before activation.
 When another Site or a host application route already serves the old address, the
 report holds it without a hosting proposal.
 This includes routes bound to a separate former hostname; a route on another hostname
