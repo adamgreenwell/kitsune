@@ -112,8 +112,12 @@ final readonly class StructuredDraftInput
             ];
         }
 
+        $snapshot = hash('sha256', $bytes);
+        // Release the source before building the destination actions and encoding the report.
+        unset($bytes, $input, $rows);
+
         return $this->journal->preview(
-            $sourceKey, $format.':v1', hash('sha256', $bytes), $drafts, $complete, $media, $mediaRoot,
+            $sourceKey, $format.':v1', $snapshot, $drafts, $complete, $media, $mediaRoot,
             sourceDiagnostics: ['blockers' => $findings, 'notices' => [], 'row_blockers' => $rowBlockers],
             mediaIncluded: $mediaIncluded,
         );
