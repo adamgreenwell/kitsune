@@ -97,6 +97,17 @@ it('requires an approved placement for references in imported values', function 
         ->toHaveKey('values');
 });
 
+it('preserves empty field objects in a prepared report and its restored actions', function (): void {
+    $draft = journalFixtureDraft($this->type) + ['values' => (object) [], 'links' => (object) []];
+    $plan = $this->journal->preview('catalogue', 'json:v1', hash('sha256', 'fixture source'), [$draft], true);
+    $restored = ImportPlan::restore($plan->report());
+
+    expect($plan->complete)->toBeTrue()
+        ->and($plan->report())->toContain('"values":{},"links":{}')
+        ->and($restored->records)->toBe($plan->records)
+        ->and($restored->digest())->toBe($plan->digest());
+});
+
 it('rejects duplicate members in a reviewed inline image inventory', function (): void {
     $inventory = '[{"source_type":"post","source_id":"17","source_id":"18","body_sha256":"'.str_repeat('a', 64)
         .'","relation":"illustration","images":[]}]';

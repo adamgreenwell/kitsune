@@ -311,13 +311,13 @@ final readonly class ImportJournal
 
         $recorded = $this->executionForPlan($plan, $approvedDigest);
         if ($recorded !== null && $recorded->state === 'completed') {
-            $receipts = $this->receiptQuery($plan->siteId, $recorded->id)
-                ->where('position', '<=', count($plan->records))->orderBy('position')->get();
-            if ($receipts->count() !== count($plan->records)) {
+            $entryIds = $this->receiptQuery($plan->siteId, $recorded->id)
+                ->where('position', '<=', count($plan->records))->orderBy('position')->pluck('entry_id');
+            if ($entryIds->count() !== count($plan->records)) {
                 throw new RuntimeException('The completed import is missing action receipts.');
             }
 
-            return $receipts->pluck('entry_id')->all();
+            return $entryIds->all();
         }
 
         $availableTypes = EntryType::visibleFor($this->context->site(), $plan->orgId)->keyBy('id');
