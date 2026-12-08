@@ -33,7 +33,9 @@ use Kitsune\Core\Imports\StructuredDraftInput;
 use Kitsune\Core\Imports\WordPressBodyRead;
 use Kitsune\Core\Imports\WordPressDatabaseExport;
 use Kitsune\Core\Imports\WordPressDraftInput;
+use Kitsune\Core\Imports\WordPressRowExclusions;
 use Kitsune\Core\Imports\WordPressSourceInput;
+use Kitsune\Core\Imports\WordPressTaxonomyMap;
 use Kitsune\Core\Imports\WordPressWxrExport;
 use Kitsune\Core\Models\EntryType;
 use Kitsune\Core\Models\Org;
@@ -49,7 +51,7 @@ use Throwable;
  *
  * @internal
  *
- * @phpstan-import-type SourceRow from WordPressWxrExport as WordPressSourceRow
+ * @phpstan-import-type Source from WordPressWxrExport as WordPressSource
  */
 final class ImportDraftsCommand extends Command
 {
@@ -67,6 +69,8 @@ final class ImportDraftsCommand extends Command
         {--acf-schema= : Reviewed ACF field report for WordPress preview}
         {--wordpress-body=* : Map a raw WordPress post type as source-type=rich-text-field}
         {--wordpress-inline-media= : Reviewed local inventory of inline images}
+        {--wordpress-taxonomy= : Reviewed local WordPress taxonomy map}
+        {--wordpress-exclusions= : Reviewed local list of exact offline database rows to omit}
         {--type=* : Map a source type as source-name=destination-handle}
         {--complete : Confirm that the supplied rows cover the intended draft import}
         {--media-manifest= : Local JSON list of media descriptors for preview}
@@ -129,12 +133,20 @@ final class ImportDraftsCommand extends Command
             }
             $context->setSite($site);
 
-            if ($this->option('stored-wordpress-source') && ($action !== 'preview' || $this->option('format') !== 'wordpress-database'
+            $storedSource = (bool) $this->option('stored-wordpress-source');
+            if ($storedSource && ($action !== 'preview' || $this->option('format') !== 'wordpress-database'
                 || $this->option('wordpress-connection') !== null || $this->option('wordpress-blog') !== null
                 || $this->option('wordpress-prefix') !== null)) {
                 throw new InvalidArgumentException('Select stored WordPress access only for an offline database preview without source overrides.');
             }
-
+            $taxonomyPath = $this->option('wordpress-taxonomy');
+            if ($taxonomyPath !== null && $action !== 'preview') {
+                throw new InvalidArgumentException('Select the WordPress taxonomy map when previewing the source.');
+            }
+            $exclusionsPath = $this->option('wordpress-exclusions');
+            if ($exclusionsPath !== null && ($action !== 'preview' || $this->option('format') !== 'wordpress-database')) {
+                throw new InvalidArgumentException('WordPress row exclusions are only available when previewing an offline WordPress database.');
+            }
             if ($action !== 'preview' && ($this->option('wordpress-body') !== [] || $this->option('wordpress-inline-media') !== null)) {
                 throw new InvalidArgumentException('Select WordPress body fields when previewing the source.');
             }
@@ -142,8 +154,18 @@ final class ImportDraftsCommand extends Command
             if ($action === 'preview') {
                 $media = $this->mediaManifest();
                 $format = $this->requiredOption('format');
+                if ($taxonomyPath !== null && ! in_array($format, ['wxr', 'wordpress-database'], true)) {
+                    throw new InvalidArgumentException('WordPress taxonomy mapping requires a raw WXR or offline database source.');
+                }
+                $taxonomy = $taxonomyPath === null ? null : WordPressTaxonomyMap::read($this->readLocalFile($taxonomyPath));
                 $source = $this->requiredOption('source');
+                $exclusions = $exclusionsPath === null ? null : WordPressRowExclusions::forSource(
+                    $this->readLocalFile($exclusionsPath), $source,
+                );
                 $destination = $this->destinationTypes($site);
+                if ($storedSource && $destination === []) {
+                    throw new InvalidArgumentException('Map at least one available destination entry type before opening the stored source.');
+                }
                 $bodyFields = $this->wordpressBodyFields($format, $site, $destination);
                 $bodyRead = $bodyFields === [] ? null : new WordPressBodyRead(array_map(strval(...), array_keys($bodyFields)));
                 $inlinePath = $this->option('wordpress-inline-media');
@@ -153,18 +175,22 @@ final class ImportDraftsCommand extends Command
                 $inline = $inlinePath === null ? null : $this->readLocalFile($inlinePath);
                 $complete = (bool) $this->option('complete');
                 $mediaRoot = $media === [] ? null : $this->requiredOption('media-root');
-                $reviewed = $this->option('stored-wordpress-source') ? $this->readInput() : null;
-                if ($reviewed !== null && $destination === []) {
-                    throw new InvalidArgumentException('Map at least one available destination entry type before opening the stored source.');
+                $legacyConnection = null;
+                if ($format === 'wordpress-database' && ! $storedSource) {
+                    $legacyConnection = $this->requiredOption('wordpress-connection');
+                    if ($legacyConnection === $site->getConnection()->getName() || $legacyConnection === DB::getDefaultConnection()) {
+                        throw new InvalidArgumentException('Choose a separate connection for the offline WordPress database.');
+                    }
                 }
                 $plan = match ($format) {
                     'wxr', 'wordpress-database' => $sourceInput->preview(
                         $format === 'wxr' ? 'wxr' : 'direct',
-                        $reviewed === null ? $this->wordpressSource($format, $site, $source, $bodyRead)
-                            : fn () => $this->wordpressSource($format, $site, $source, $bodyRead),
+                        fn (array $metadataKeys): array => $this->wordpressSource(
+                            $format, $legacyConnection, $source, $bodyRead, $taxonomy !== null, $metadataKeys, $exclusions,
+                        ),
                         $source,
-                        $format === 'wxr' ? $this->readLocalFile($this->requiredOption('acf-schema')) : ($reviewed ?? $this->readInput()),
-                        $destination, $complete, $media, $mediaRoot, $bodyFields, $inline,
+                        $format === 'wxr' ? $this->readLocalFile($this->requiredOption('acf-schema')) : $this->readInput(),
+                        $destination, $complete, $media, $mediaRoot, $bodyFields, $inline, $taxonomy, exclusions: $exclusions,
                     ),
                     'wordpress-direct', 'wordpress-wxr' => $wordPress->preview(
                         substr($format, strlen('wordpress-')), $source, $this->readInput(), $destination, $complete, $media, $mediaRoot,
@@ -276,14 +302,24 @@ final class ImportDraftsCommand extends Command
         }
     }
 
-    /** @return array{sha256: string, blog: string, rows: list<WordPressSourceRow>} */
-    private function wordpressSource(string $format, Site $site, string $source, ?WordPressBodyRead $bodies): array
-    {
-        if ($this->option('stored-wordpress-source')) {
+    /**
+     * @param  array<string, array<string, true>>  $metadataKeys
+     * @return WordPressSource
+     */
+    private function wordpressSource(
+        string $format, ?string $legacyConnection, string $source, ?WordPressBodyRead $bodies, bool $taxonomies,
+        array $metadataKeys, ?WordPressRowExclusions $exclusions,
+    ): array {
+        if ($format === 'wxr') {
+            return app(WordPressWxrExport::class)->read(
+                (string) $this->argument('path'), $this->requiredOption('wordpress-blog'), $bodies, taxonomies: $taxonomies,
+            );
+        }
+        if ($legacyConnection === null) {
             try {
                 return ImportSourceOperator::run(app(Context::class), 'preview', $source,
                     fn (ImportSourceOperator $operator): array => app(ImportSourceConfigurations::class)
-                        ->preview($operator, $source, app(WordPressDatabaseExport::class), $bodies));
+                        ->preview($operator, $source, app(WordPressDatabaseExport::class), $bodies, $taxonomies, $metadataKeys, $exclusions));
             } catch (ImportSourceRefused $failure) {
                 throw $failure;
             } catch (Throwable) {
@@ -292,16 +328,10 @@ final class ImportDraftsCommand extends Command
         }
 
         $blog = $this->requiredOption('wordpress-blog');
-        if ($format === 'wxr') {
-            return app(WordPressWxrExport::class)->read((string) $this->argument('path'), $blog, $bodies);
-        }
+        $prefix = $this->requiredOption('wordpress-prefix');
+        $exclusions?->confirmSource($source, $blog, $prefix);
 
-        $name = $this->requiredOption('wordpress-connection');
-        if ($name === $site->getConnection()->getName() || $name === DB::getDefaultConnection()) {
-            throw new InvalidArgumentException('Choose a separate connection for the offline WordPress database.');
-        }
-
-        return app(WordPressDatabaseExport::class)->read(DB::connection($name)->getPdo(), $this->requiredOption('wordpress-prefix'), $blog, $bodies);
+        return app(WordPressDatabaseExport::class)->read(DB::connection($legacyConnection)->getPdo(), $prefix, $blog, $bodies, $taxonomies, $metadataKeys);
     }
 
     /**

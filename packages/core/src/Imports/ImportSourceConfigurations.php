@@ -26,7 +26,7 @@ use stdClass;
  *
  * @internal
  *
- * @phpstan-import-type SourceRow from WordPressWxrExport
+ * @phpstan-import-type Source from WordPressWxrExport
  */
 final readonly class ImportSourceConfigurations
 {
@@ -36,9 +36,14 @@ final readonly class ImportSourceConfigurations
         private Auditor $auditor,
     ) {}
 
-    /** @return array{sha256: string, blog: string, rows: list<SourceRow>} */
-    public function preview(ImportSourceOperator $operator, string $sourceKey, WordPressDatabaseExport $reader, ?WordPressBodyRead $bodies): array
-    {
+    /**
+     * @param  array<string, array<string, true>>  $metadataKeys
+     * @return Source
+     */
+    public function preview(
+        ImportSourceOperator $operator, string $sourceKey, WordPressDatabaseExport $reader, ?WordPressBodyRead $bodies,
+        bool $taxonomies, array $metadataKeys, ?WordPressRowExclusions $exclusions,
+    ): array {
         $site = $this->admit($operator, 'preview', $sourceKey);
         $source = $this->source($site, $sourceKey) ?? throw new ImportSourceRefused('This offline import source is not configured.');
         $row = $this->readable($source);
@@ -51,7 +56,7 @@ final readonly class ImportSourceConfigurations
         $configuration = $this->importSourceCipher->open($this->binding($source, $row), $row->ciphertext, $row->key_id);
         $operator->assertScope($this->context);
 
-        return $endpoint->snapshot($configuration, $reader, $bodies);
+        return $endpoint->snapshot($configuration, $sourceKey, $reader, $bodies, $taxonomies, $metadataKeys, $exclusions);
     }
 
     public function set(ImportSourceOperator $operator, string $sourceKey, string $profile, Secret $configuration): void

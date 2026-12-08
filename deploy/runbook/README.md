@@ -62,6 +62,24 @@ deploy/runbook/run.sh --host forge@stage.example --expect tunnel
 A successful run verifies the selected manifest checks. A full ADR-034 qualification also
 requires evidence for the conditions still tracked in #111.
 
+## After activation
+
+Confirm the reviewed release is active on stage or Forge, then run this command
+against the approved HTTPS origin.
+
+```bash
+deploy/post-activation-smoke.sh https://stage.example.test
+```
+
+The command makes an anonymous GET to `/up` and `/admin/login` at that origin,
+using curl's TLS verification and discarding response bodies. Each request gets
+five seconds to connect and ten seconds total. Both routes must return HTTP 200.
+Any other status or incomplete request reports indeterminate product readiness
+and exits nonzero. This includes an Access redirect or HTTP 503 maintenance response.
+
+Run this as a separate operator step after activation. Use the deployment record
+to identify the active revision. The smoke reports availability of those two routes.
+
 ## Layout
 
 | Path | What it is |

@@ -22,7 +22,7 @@ use Throwable;
  *
  * @internal
  *
- * @phpstan-import-type SourceRow from WordPressWxrExport
+ * @phpstan-import-type Source from WordPressWxrExport
  *
  * @phpstan-type Access array{username: string, password: string, blog: string, prefix: string}
  */
@@ -124,16 +124,22 @@ final readonly class OfflineWordPressSource
         return hash('sha256', json_encode([$values['blog'], $values['prefix']], JSON_THROW_ON_ERROR));
     }
 
-    /** @return array{sha256: string, blog: string, rows: list<SourceRow>} */
-    public function snapshot(Secret $configuration, WordPressDatabaseExport $reader, ?WordPressBodyRead $bodies): array
-    {
+    /**
+     * @param  array<string, array<string, true>>  $metadataKeys
+     * @return Source
+     */
+    public function snapshot(
+        Secret $configuration, string $sourceKey, WordPressDatabaseExport $reader, ?WordPressBodyRead $bodies,
+        bool $taxonomies, array $metadataKeys, ?WordPressRowExclusions $exclusions,
+    ): array {
         $values = self::access($configuration);
-        $pdo = $this->connection($values);
 
         try {
-            return $reader->read($pdo, $values['prefix'], $values['blog'], $bodies);
+            $exclusions?->confirmSource($sourceKey, $values['blog'], $values['prefix']);
+
+            return $reader->read($this->connection($values), $values['prefix'], $values['blog'], $bodies, $taxonomies, $metadataKeys);
         } catch (InvalidArgumentException $refused) {
-            // The fixed reader supplies its own safe refusal strings and strips driver errors.
+            // The inventory and reader use fixed refusal strings. Connector errors stay inside connection().
             throw new ImportSourceRefused($refused->getMessage());
         }
     }

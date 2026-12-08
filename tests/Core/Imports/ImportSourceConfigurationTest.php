@@ -304,14 +304,31 @@ it('keeps private connection failures out of command output', function (): void 
     config(['kitsune.imports.offline_wordpress.offline-copy.port' => $port]);
     expect(importConfigurationSet()[0])->toBe(0);
     $path = tempnam(sys_get_temp_dir(), 'kitsune-offline-acf-');
+    $exclusions = tempnam(sys_get_temp_dir(), 'kitsune-offline-exclusions-');
     file_put_contents($path, '{"blocked":false,"groups":[]}');
 
     try {
-        [$status, $output] = importConfigurationPreview($path);
+        $inventory = [
+            'format' => 1, 'source_key' => 'reviewed-blog', 'source_blog' => 'https://fixture.example.test/blog',
+            'table_prefix' => 'wp_', 'rows' => [[
+                'source_id' => '42', 'post_type' => 'revision', 'post_status' => 'inherit', 'content_sha256' => hash('sha256', 'Reviewed revision'),
+            ]],
+        ];
+        foreach ([
+            ['source_key' => 'other-source'], ['source_blog' => 'https://fixture.example.test/elsewhere'],
+            ['table_prefix' => 'other_'],
+        ] as $mismatch) {
+            file_put_contents($exclusions, json_encode(array_replace($inventory, $mismatch), JSON_THROW_ON_ERROR));
+            [$status, $output] = importConfigurationPreview($path, ['--wordpress-exclusions' => $exclusions]);
+            expect($status)->toBe(1)->and($output)->toContain('The WordPress row exclusions must identify the selected source', 'and table prefix.');
+        }
+        file_put_contents($exclusions, json_encode($inventory, JSON_THROW_ON_ERROR));
+        [$status, $output] = importConfigurationPreview($path, ['--wordpress-exclusions' => $exclusions]);
         expect($status)->toBe(1)->and($output)->toContain('The admitted offline WordPress database could not be opened.')
             ->not->toContain('127.0.0.1', 'SQLSTATE', 'kitsune_source_fixture', 'source_fixture_reader', 'disposable-source-fixture-only');
     } finally {
         unlink($path);
+        unlink($exclusions);
     }
 });
 
