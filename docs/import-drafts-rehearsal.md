@@ -35,13 +35,20 @@ when moving between CSV and JSON so the same Site's mappings can be reused.
 ```sh
 php artisan kitsune:import-drafts preview drafts.csv --org=demo --site=catalogue \
   --source=demo-catalogue --format=csv --type=device=device --complete > review.json
+php artisan kitsune:import-drafts summarize review.json --org=demo --site=catalogue
 php artisan kitsune:import-drafts digest review.json --org=demo --site=catalogue
 php artisan kitsune:import-drafts apply review.json --org=demo --site=catalogue --approval="$approved_digest"
 php artisan kitsune:import-drafts status review.json --org=demo --site=catalogue --approval="$approved_digest"
 ```
 
 Use `--complete` when the input covers the intended import. Review the planned actions and findings
-before approving the digest. WordPress findings can include a source field name.
+before approving the digest. `summarize` reads either a complete or a held report for the selected
+Site. It counts planned draft actions, media descriptors, blocking findings, and source notices.
+The source review summary shows each reported section's state and observation count, including
+findings about incomplete coverage. Version 1 reports show `coverage` as `null`. Approve the
+original report with `digest` after reviewing its full details.
+
+WordPress findings can include a source field name.
 `invalid-field-values` can identify a declared destination field. Keep the exact report and
 approved digest for status checks and restarts. The status output reports committed draft and relation actions.
 An action can also be `held` with a reason for a destination conflict, or `failed` with a reason for an explicit
@@ -161,6 +168,15 @@ source parent. It identifies the child by source ID and record position. Review
 each reported relationship before approval and map it explicitly in the
 destination when the target content needs that hierarchy.
 
+Raw WXR and offline database previews report `wordpress-featured-image-not-imported`
+for a draft whose source has featured-image metadata. Rehosting the approved file
+preserves the attachment bytes. Review the affected source records and add the
+relationship explicitly when the destination uses a featured image.
+
+Raw WordPress previews report `wordpress-excerpt-not-imported` for mapped
+records with a native excerpt. Review the affected source records and carry the
+excerpt into a destination field when it matters to the migration.
+
 The raw WXR preview uses `wordpress-taxonomy-links-not-imported` for records
 with WordPress term assignments. These include default categories, tags, post
 formats and custom taxonomies. The notice identifies the post and its position
@@ -173,6 +189,11 @@ attachments, plus the same explicit destination type map. The reader snapshots t
 local file and streams items. It does not retrieve attachment URLs. The approved digest
 binds the export bytes, the reviewed ACF report and the projected records. Only the WXR
 path needs PHP XMLReader.
+
+Raw previews decode HTML character references once in post titles and term names
+from WordPress CDATA or stored database values. Review the resulting titles in the
+draft report. To correct an earlier title on an imported draft, make and approve a
+fresh preview.
 
 A reviewed optional ACF number or image stored as an empty string clears the mapped value or
 relationship. A missing optional value leaves the destination field alone. Required values and
@@ -282,6 +303,10 @@ Preview blocks approval if selected term definitions are absent from the source,
 mapped membership or parent is unresolved, or parent links form a cycle. Unmapped
 assignments remain visible as notices. WordPress can omit term definitions
 from filtered exports. Check the coverage before confirming `--complete`.
+A WXR export can describe a category or tag in both its dedicated element and a
+generic term element. The reader accepts a pair when the taxonomy, ID, slug, title
+and parent agree. In a mapped taxonomy, conflicting definitions or repeats of the
+same element stop preview.
 The reviewed map and source snapshot contribute to the report's approval. To
 use the map with the offline database reader, grant SELECT on the same prefix's
 `terms`, `term_taxonomy` and `term_relationships` tables in addition to its
@@ -461,6 +486,10 @@ blog path, the supported plain queries are `?p=ID`, `?page_id=ID` for pages, and
 `?post_type=TYPE&p=ID` for custom post types. A known old
 origin or blog prefix change can also produce a proposal. The plan excludes wrong
 source IDs, unrelated origins, duplicate requests and known route conflicts.
+A confirmed source snapshot at the root of the former hostname can also report
+a flat legacy permalink such as `/old-story/`. When its mapped destination is published and routable, the held
+row can carry the exact request URI as a hosting proposal. The hosting operator
+reviews it before activation.
 When another Site or a host application route already serves the old address, the
 report holds it without a hosting proposal.
 This includes routes bound to a separate former hostname; a route on another hostname

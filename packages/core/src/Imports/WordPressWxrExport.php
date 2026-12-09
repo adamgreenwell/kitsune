@@ -10,9 +10,11 @@ declare(strict_types=1);
 
 namespace Kitsune\Core\Imports;
 
+use DOMCdataSection;
 use DOMDocument;
 use DOMElement;
 use DOMNode;
+use DOMText;
 use DOMXPath;
 use InvalidArgumentException;
 use XMLReader;
@@ -25,7 +27,7 @@ use XMLReader;
  * @phpstan-type Term array{taxonomy: string, id: string, slug: string, title: string, parent: string, missing_definition?: true, parent_id?: string}
  * @phpstan-type Membership array{taxonomy: string, slug: string}
  * @phpstan-type Source array{sha256: string, blog: string, rows: list<SourceRow>, terms?: list<Term>, table_prefix?: string}
- * @phpstan-type SourceRow array{id: string, type: string, status: string, parent: string, slug: string, title: string, utc: string, content_sha256: string, body?: string, body_finding?: string, permalink?: string, has_taxonomy_links?: true, memberships?: list<Membership>, unresolved_taxonomy_membership?: true, meta: array<string, list<?string>>}
+ * @phpstan-type SourceRow array{id: string, type: string, status: string, parent: string, slug: string, title: string, utc: string, content_sha256: string, excerpt_sha256?: string, body?: string, body_finding?: string, permalink?: string, has_taxonomy_links?: true, memberships?: list<Membership>, unresolved_taxonomy_membership?: true, meta: array<string, list<?string>>}
  */
 final class WordPressWxrExport
 {
@@ -141,6 +143,7 @@ final class WordPressWxrExport
         $channelSeen = false;
         $rows = [];
         $terms = [];
+        $termDeclarations = [];
         while ($reader->read()) {
             if ($reader->nodeType === XMLReader::DOC_TYPE) {
                 throw new InvalidArgumentException('A WXR export cannot declare a document type.');
@@ -186,7 +189,7 @@ final class WordPressWxrExport
                 if ($namespace !== $reader->namespaceURI) {
                     throw new InvalidArgumentException('WXR source metadata must precede its term declarations in the same namespace.');
                 }
-                $terms[] = self::term($reader, $namespace);
+                self::appendTerm($terms, $termDeclarations, self::term($reader, $namespace), $reader->localName === 'term');
             }
         }
         if (libxml_get_last_error() !== false || $version !== '1.2' || $address !== $blog || $rows === []) {
@@ -217,9 +220,15 @@ final class WordPressWxrExport
         $xpath = new DOMXPath($document, false);
         $xpath->registerNamespace('wp', $namespace);
         $xpath->registerNamespace('content', 'http://purl.org/rss/1.0/modules/content/');
+        $xpath->registerNamespace('excerpt', 'http://wordpress.org/export/1.2/excerpt/');
+        $xpath->registerNamespace('secure_excerpt', 'https://wordpress.org/export/1.2/excerpt/');
         $parts = [];
         foreach (self::FIELDS as $key => $selector) {
-            $parts[$key] = self::one($xpath, $selector, $item);
+            $parts[$key] = self::one($xpath, $selector, $item, decodeCdata: $key === 'title');
+        }
+        $excerpt = $xpath->evaluate('string((excerpt:encoded | secure_excerpt:encoded)[string-length(.) > 0])', $item);
+        if (is_string($excerpt) && $excerpt !== '') {
+            $parts['excerpt_sha256'] = hash('sha256', $excerpt);
         }
         if (preg_match('/^[1-9][0-9]{0,63}$/D', $parts['id']) !== 1) {
             throw new InvalidArgumentException('A WXR item has an invalid post ID.');
@@ -285,6 +294,29 @@ final class WordPressWxrExport
         return $url;
     }
 
+    /**
+     * WordPress can describe a category or tag in both its dedicated element and a generic term element.
+     * Keep conflicts and repeated declarations of the same kind for the taxonomy map to refuse.
+     *
+     * @param  list<Term>  $terms
+     * @param  array<string, array{index: int, generic: bool, paired: bool}>  $declarations
+     * @param  Term  $term
+     */
+    private static function appendTerm(array &$terms, array &$declarations, array $term, bool $generic): void
+    {
+        $key = $term['taxonomy']."\0".$term['id'];
+        $first = $declarations[$key] ?? null;
+        if ($first === null) {
+            $declarations[$key] = ['index' => count($terms), 'generic' => $generic, 'paired' => false];
+        } elseif (! $first['paired'] && $first['generic'] !== $generic && $terms[$first['index']] === $term) {
+            $declarations[$key]['paired'] = true;
+
+            return;
+        }
+
+        $terms[] = $term;
+    }
+
     /** @return Term */
     private static function term(XMLReader $reader, string $namespace): array
     {
@@ -304,7 +336,8 @@ final class WordPressWxrExport
 
         return [
             'taxonomy' => $taxonomy, 'id' => self::one($xpath, 'wp:term_id', $term),
-            'slug' => self::one($xpath, $slug, $term), 'title' => self::one($xpath, $title, $term, optional: true),
+            'slug' => self::one($xpath, $slug, $term),
+            'title' => self::one($xpath, $title, $term, optional: true, decodeCdata: true),
             // Navigation menu terms emitted by WordPress omit the parent element.
             'parent' => $parent === null ? '' : self::one($xpath, $parent, $term, optional: $taxonomy === 'nav_menu'),
         ];
@@ -327,7 +360,7 @@ final class WordPressWxrExport
         return $memberships;
     }
 
-    private static function one(DOMXPath $xpath, string $selector, DOMNode $node, bool $optional = false): string
+    private static function one(DOMXPath $xpath, string $selector, DOMNode $node, bool $optional = false, bool $decodeCdata = false): string
     {
         $result = $xpath->query($selector, $node);
         if ($optional && $result !== false && $result->length === 0) {
@@ -337,20 +370,25 @@ final class WordPressWxrExport
             throw new InvalidArgumentException('A WXR item is missing a required value or repeats it.');
         }
 
-        return self::text($result->item(0));
+        return self::text($result->item(0), $decodeCdata);
     }
 
-    private static function text(mixed $node): string
+    private static function text(mixed $node, bool $decodeCdata = false): string
     {
         if (! $node instanceof DOMElement) {
             throw new InvalidArgumentException('Unable to read a WXR text value.');
         }
+        $decoded = '';
         foreach ($node->childNodes as $child) {
             if ($child instanceof DOMElement) {
                 throw new InvalidArgumentException('A WXR text value contains an unexpected element.');
             }
+            if ($decodeCdata && $child instanceof DOMText) {
+                // WordPress puts its HTML-escaped title in CDATA. The XML parser already decoded ordinary text.
+                $decoded .= $child instanceof DOMCdataSection ? html_entity_decode($child->data, ENT_QUOTES | ENT_HTML5, 'UTF-8') : $child->data;
+            }
         }
 
-        return $node->textContent;
+        return $decodeCdata ? $decoded : $node->textContent;
     }
 }

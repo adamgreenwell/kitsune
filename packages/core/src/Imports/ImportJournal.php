@@ -131,11 +131,17 @@ final readonly class ImportJournal
         $positions = [];
         $identities = [];
         $slugs = [];
+        $blockersByPosition = $sourceDiagnostics['row_blockers'] ?? [];
+        foreach (array_keys($blockersByPosition) as $position) {
+            if (! is_int($position) || $position < 1 || ! array_key_exists($position - 1, $drafts)) {
+                throw new InvalidArgumentException('An import row finding must identify a projected record.');
+            }
+        }
 
         foreach ($drafts as $index => $draft) {
             $position = $index + 1;
 
-            $rowBlockers = $sourceDiagnostics['row_blockers'][$position] ?? [];
+            $rowBlockers = $blockersByPosition[$position] ?? [];
             if ($rowBlockers !== []) {
                 foreach ($rowBlockers as $blocker) {
                     $findings[] = ['position' => $position, ...$blocker];

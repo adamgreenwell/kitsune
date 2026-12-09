@@ -465,6 +465,40 @@ it('holds a registered reader failure or inconsistent adapter identity before cr
     }
 })->with([true, false]);
 
+it('refuses a registered reader row blocker outside the projected records', function (int|string $position): void {
+    $path = tempnam(sys_get_temp_dir(), 'kitsune-adapter-row-finding-');
+    if ($path === false) {
+        throw new RuntimeException('Could not create the adapter input fixture.');
+    }
+
+    try {
+        $row = ['source_type' => 'item', 'source_id' => '0042', 'entry_type' => 'item', 'title' => 'Fixture device', 'slug' => 'fixture-device'];
+        $projection = new DraftSourceProjection('fixture-reader:v1', hash('sha256', 'fixture'), [$row], [], [
+            'blockers' => [],
+            'notices' => [],
+            'row_blockers' => [$position => [['code' => 'fixture-fatal-row']]],
+        ], false);
+        $snapshot = Mockery::mock(MigrationSnapshot::class);
+        $snapshot->shouldReceive('read')->once()->ordered()->andReturn($projection);
+        $snapshot->shouldReceive('close')->once()->ordered();
+        $adapter = Mockery::mock(MigrationAdapter::class);
+        $adapter->shouldReceive('open')->once()->andReturn($snapshot);
+        app(MigrationAdapterRegistry::class)->register('fixture-reader', static fn (): MigrationAdapter => $adapter);
+        $kernel = app(Kernel::class);
+        $kernel->registerCommand(app(ImportDraftsCommand::class));
+        $output = new BufferedOutput;
+        $status = $kernel->call('kitsune:import-drafts', [
+            'action' => 'preview', 'path' => $path, '--org' => 'home', '--site' => 'home',
+            '--source' => 'fixture-catalogue', '--format' => 'fixture-reader', '--type' => ['item=catalogue'], '--complete' => true,
+        ], $output);
+
+        expect($status)->toBe(1)->and($output->fetch())->toContain('An import row finding must identify a projected record.')
+            ->not->toContain('"records"')->and(ImportSource::count())->toBe(0)->and(Entry::count())->toBe(0);
+    } finally {
+        unlink($path);
+    }
+})->with(['zero' => 0, 'past the final row' => 2, 'non-integer position' => '1.5']);
+
 it('rejects duplicate members in a reviewed inline image inventory', function (): void {
     $inventory = '[{"source_type":"post","source_id":"17","source_id":"18","body_sha256":"'.str_repeat('a', 64)
         .'","relation":"illustration","images":[]}]';
@@ -978,6 +1012,81 @@ it('keeps valid structured approval bytes identical to the shared journal', func
         $direct = $this->journal->preview($sourceKey, $format.':v1', hash('sha256', $bytes), [$draft], true);
         expect($parsed->report())->toBe($direct->report())
             ->and($parsed->digest())->toBe($direct->digest());
+    }
+});
+
+it('summarizes held and legacy reports only for the selected Site', function (): void {
+    $kernel = app(Kernel::class);
+    $kernel->registerCommand(app(ImportDraftsCommand::class));
+    $path = tempnam(sys_get_temp_dir(), 'kitsune-import-summary-');
+    if ($path === false) {
+        throw new RuntimeException('Could not allocate an import report.');
+    }
+    $invoke = static function (string $action = 'summarize', string $org = 'home', string $site = 'home') use ($kernel, $path): array {
+        $output = new BufferedOutput;
+        $status = $kernel->call('kitsune:import-drafts', [
+            'action' => $action, 'path' => $path, '--org' => $org, '--site' => $site,
+        ], $output);
+
+        return [$status, $output->fetch()];
+    };
+
+    try {
+        $draft = journalFixtureDraft($this->type, 'first');
+        $held = $this->journal->preview('summary', 'fixture:v1', hash('sha256', 'held'), [
+            $draft, journalFixtureDraft($this->type, 'first', 'article', '43'),
+        ], true, sourceDiagnostics: ['blockers' => [], 'notices' => [['position' => 0, 'code' => 'fixture-review-notice']]],
+            sourceReview: new SourceReview(
+                schema: [['source_type' => 'article', 'fields' => [['handle' => 'caption', 'kind' => 'text', 'cardinality' => 1]]]],
+                formerAddresses: [], schemaLimitation: 'fixture-schema-incomplete',
+            ));
+        file_put_contents($path, $held->report());
+
+        [$status, $json] = $invoke();
+        [$siblingStatus, $siblingError] = $invoke(site: 'sibling');
+        [$foreignStatus, $foreignError] = $invoke(org: 'other', site: 'foreign');
+        expect($status)->toBe(0)
+            ->and(json_decode($json, true, flags: JSON_THROW_ON_ERROR))->toBe([
+                'complete' => false, 'coverage' => ['content', 'former_addresses'], 'record_count' => 1,
+                'media_count' => 0, 'blocking_finding_count' => 1, 'source_notice_count' => 1,
+                'source_review' => [
+                    'schema' => ['state' => 'incomplete', 'finding' => 'fixture-schema-incomplete', 'observation_count' => 1],
+                    'former_addresses' => ['state' => 'reviewed', 'observation_count' => 0],
+                ],
+            ])
+            ->and($siblingStatus)->toBe(1)
+            ->and($siblingError)->toContain('The import report does not belong to the selected Org and Site.')
+            ->and($foreignStatus)->toBe(1)
+            ->and($foreignError)->toContain('The import report does not belong to the selected Org and Site.')
+            ->and($invoke('digest')[0])->toBe(1)
+            ->and(file_get_contents($path))->toBe($held->report());
+
+        $ordinary = $this->journal->preview('summary', 'fixture:v1', hash('sha256', 'clean'), [$draft], true);
+        file_put_contents($path, $ordinary->report());
+        [$status, $json] = $invoke();
+        expect($status)->toBe(0)
+            ->and(json_decode($json, true, flags: JSON_THROW_ON_ERROR))->toMatchArray([
+                'complete' => true, 'coverage' => ['content'], 'record_count' => 1, 'source_review' => [],
+            ]);
+
+        $legacy = json_decode($ordinary->report(), flags: JSON_THROW_ON_ERROR);
+        $legacy->version = 1;
+        unset($legacy->coverage);
+        $legacyBytes = json_encode($legacy, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        file_put_contents($path, $legacyBytes);
+
+        [$status, $json] = $invoke();
+        expect($status)->toBe(0)
+            ->and(json_decode($json, true, flags: JSON_THROW_ON_ERROR))->toBe([
+                'complete' => true, 'coverage' => null, 'record_count' => 1,
+                'media_count' => 0, 'blocking_finding_count' => 0, 'source_notice_count' => 0, 'source_review' => [],
+            ])
+            ->and(trim($invoke('digest')[1]))->toBe(ImportPlan::restore($legacyBytes)->digest())
+            ->and(file_get_contents($path))->toBe($legacyBytes)
+            ->and(Entry::count())->toBe(0)
+            ->and(ImportSource::count())->toBe(0);
+    } finally {
+        unlink($path);
     }
 });
 
@@ -1662,11 +1771,11 @@ it('streams a local WXR export through the operator command for the confirmed bl
         throw new RuntimeException('Could not allocate WXR fixture input.');
     }
     $fixture = <<<'XML'
-        <rss version="2.0" xmlns:wp="https://wordpress.org/export/1.2/" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+        <rss version="2.0" xmlns:wp="http://wordpress.org/export/1.2/" xmlns:content="http://purl.org/rss/1.0/modules/content/">
           <channel>
             <wp:wxr_version>1.2</wp:wxr_version>
             <wp:base_blog_url>https://fixture.example.test/blog</wp:base_blog_url>
-            <item><title>Article</title><wp:post_id>17</wp:post_id><wp:post_type>post</wp:post_type>
+            <item><title><![CDATA[Café &amp; field notes &amp;amp; labels &#8217;]]></title><wp:post_id>17</wp:post_id><wp:post_type>post</wp:post_type>
               <wp:status>publish</wp:status><wp:post_parent>0</wp:post_parent><wp:post_name>article</wp:post_name>
               <link>https://fixture.example.test/blog/2025/01/article/</link>
               <wp:post_date_gmt>2025-01-01 12:00:00</wp:post_date_gmt><content:encoded>Original body</content:encoded>
@@ -1699,9 +1808,20 @@ it('streams a local WXR export through the operator command for the confirmed bl
         $plan = ImportPlan::restore($bytes);
         expect($exit)->toBe(0)->and($plan->sourceNotices)->toHaveCount(4)
             ->and($plan->records[0]['source_id'])->toBe('17')
+            ->and($plan->records[0]['title'])->toBe('Café & field notes &amp; labels ’')
             ->and($plan->sourceAddress)->toBe($blog)
             ->and($bytes)->not->toContain('Original body')
             ->and(Entry::count())->toBe(0);
+
+        file_put_contents($xml, str_replace(
+            '<![CDATA[Café &amp; field notes &amp;amp; labels &#8217;]]>',
+            'Café &amp;amp; field notes <![CDATA[&amp; labels]]>',
+            $fixture,
+        ));
+        [$exit, $mixedBytes] = $run($blog);
+        expect($exit)->toBe(0)
+            ->and(ImportPlan::restore($mixedBytes)->records[0]['title'])->toBe('Café &amp; field notes & labels');
+        file_put_contents($xml, $fixture);
 
         $former = 'https://fixture.example.test/blog/2025/01/article/';
         file_put_contents($schema, '{"blocked":false,"groups":[{"post_types":["post"],"fields":[{"name":"subtitle","source_key":"field_subtitle","required":false,"proposed_kind":"text"}]}]}');
@@ -1733,6 +1853,21 @@ it('streams a local WXR export through the operator command for the confirmed bl
         expect($run($blog))->toBe([0, $plan->report()])
             ->and($run($blog, 'preview', ['--source-review' => true, '--format' => 'json'])[0])->toBe(1);
 
+        $excerpt = '<wxr:encoded xmlns:wxr="http://wordpress.org/export/1.2/excerpt/"><![CDATA[Native excerpt marker]]></wxr:encoded>';
+        file_put_contents($xml, str_replace('</item>', $excerpt.'</item>', $fixture));
+        [$exit, $excerptBytes] = $run($blog);
+        $withExcerpt = ImportPlan::restore($excerptBytes);
+        expect($exit)->toBe(0)
+            ->and($withExcerpt->records)->toBe($plan->records)
+            ->and($withExcerpt->sourceNotices)->toContain(['position' => 1, 'code' => 'wordpress-excerpt-not-imported', 'source_id' => '17'])
+            ->and($excerptBytes)->not->toContain('Native excerpt marker');
+
+        file_put_contents($xml, str_replace('</item>', str_replace('Native excerpt marker', '', $excerpt).'</item>', $fixture));
+        [$exit, $blankExcerpt] = $run($blog);
+        expect($exit)->toBe(0)->and(ImportPlan::restore($blankExcerpt)->sourceNotices)->toBe($plan->sourceNotices)
+            ->and(Entry::count())->toBe(0);
+        file_put_contents($xml, $fixture);
+
         file_put_contents($xml, str_replace('<wp:post_parent>0', '<wp:post_parent>1', $fixture));
         [$exit, $bytes] = $run($blog);
         $child = ImportPlan::restore($bytes);
@@ -1740,6 +1875,20 @@ it('streams a local WXR export through the operator command for the confirmed bl
             ->and($child->sourceNotices)->toContain(['position' => 1, 'code' => 'wordpress-parent-link-not-imported', 'source_id' => '17'])
             ->and($child->digest())->not->toBe($plan->digest())
             ->and(Entry::count())->toBe(0);
+
+        $featured = '<wp:postmeta><wp:meta_key>_thumbnail_id</wp:meta_key><wp:meta_value>9182736455</wp:meta_value></wp:postmeta>';
+        file_put_contents($xml, str_replace('</item>', $featured.'</item>', $fixture));
+        [$exit, $featuredBytes] = $run($blog);
+        $featuredPlan = ImportPlan::restore($featuredBytes);
+        expect($exit)->toBe(0)
+            ->and($featuredPlan->records)->toBe($plan->records)
+            ->and($featuredPlan->sourceNotices)->toContain(['position' => 1, 'code' => 'wordpress-featured-image-not-imported', 'source_id' => '17'])
+            ->and($featuredBytes)->not->toContain('9182736455')
+            ->and(Entry::count())->toBe(0);
+
+        file_put_contents($xml, str_replace('</item>', str_replace('9182736455', '0', $featured).'</item>', $fixture));
+        [$exit, $withoutImage] = $run($blog);
+        expect($exit)->toBe(0)->and(ImportPlan::restore($withoutImage)->sourceNotices)->toBe($plan->sourceNotices);
 
         $taggedItem = <<<'XML'
             <item><title>Taxonomy article</title><wp:post_id>18</wp:post_id><wp:post_type>post</wp:post_type>
@@ -1823,6 +1972,9 @@ it('streams a local WXR export through the operator command for the confirmed bl
         file_put_contents($schema, $inventory);
         $approved = ['--approval' => $plan->digest()];
         expect($run($blog, 'apply', $approved)[0])->toBe(0);
+        expect(Entry::query()->sole()->title)->toBe('Café & field notes &amp; labels ’');
+        expect($run($blog, 'apply', $approved)[0])->toBe(0)
+            ->and(Entry::query()->sole()->title)->toBe('Café & field notes &amp; labels ’');
         [$exit, $redirectPlan] = $run($blog, 'plan-redirects', $approved + ['--redirect-inventory' => $schema]);
         expect($exit)->toBe(0);
         $redirect = json_decode($redirectPlan, true, flags: JSON_THROW_ON_ERROR)['rows'][0];
@@ -2053,7 +2205,8 @@ it('previews offline WordPress taxonomy from a read-only source snapshot', funct
         $source->table($prefix.'options')->insert(['option_name' => 'home', 'option_value' => $blog]);
         $source->table($prefix.'posts')->insert([
             'ID' => 20, 'post_type' => 'post', 'post_status' => 'publish', 'post_parent' => 0,
-            'post_name' => 'article', 'post_title' => 'Article', 'post_date_gmt' => '2025-01-01 12:00:00', 'post_content' => 'Original',
+            'post_name' => 'article', 'post_title' => 'Café &amp; field notes &amp;amp; labels',
+            'post_date_gmt' => '2025-01-01 12:00:00', 'post_content' => 'Original',
         ]);
         $source->table($prefix.'postmeta')->insert([
             ['meta_id' => 13, 'post_id' => 20, 'meta_key' => '_plugin_cache', 'meta_value' => 'First value'],
@@ -2061,10 +2214,11 @@ it('previews offline WordPress taxonomy from a read-only source snapshot', funct
             ['meta_id' => 15, 'post_id' => 20, 'meta_key' => 'subtitle', 'meta_value' => 'Résumé'],
             ['meta_id' => 16, 'post_id' => 20, 'meta_key' => '_subtitle', 'meta_value' => 'field_subtitle'],
             ['meta_id' => 17, 'post_id' => 99, 'meta_key' => 'subtitle', 'meta_value' => 'Missing post'],
+            ['meta_id' => 18, 'post_id' => 20, 'meta_key' => '_thumbnail_id', 'meta_value' => '9182736455'],
         ]);
         $source->table($prefix.'terms')->insert([
             ['term_id' => 20, 'name' => 'Club', 'slug' => 'club'],
-            ['term_id' => 21, 'name' => 'News', 'slug' => 'news'],
+            ['term_id' => 21, 'name' => 'News &amp; Views &amp;amp; notes', 'slug' => 'news'],
             ['term_id' => 22, 'name' => 'Blogroll', 'slug' => 'blogroll'],
         ]);
         $source->table($prefix.'term_taxonomy')->insert([
@@ -2097,7 +2251,9 @@ it('previews offline WordPress taxonomy from a read-only source snapshot', funct
         };
 
         [$status, $bytes] = $preview(['--wordpress-taxonomy' => null]);
-        expect($status)->toBe(0)->and(ImportPlan::restore($bytes)->records)->toHaveCount(1);
+        $records = ImportPlan::restore($bytes)->records;
+        expect($status)->toBe(0)->and($records)->toHaveCount(1)
+            ->and($records[0]['title'])->toBe('Café & field notes &amp; labels');
         [$status, $bytes] = $preview(['--wordpress-blog' => $blog.'/wrong']);
         expect($status)->toBe(1)->and($bytes)->toContain('does not match');
         $source->statement("ALTER TABLE `{$prefix}term_relationships` ENGINE=MyISAM");
@@ -2107,7 +2263,10 @@ it('previews offline WordPress taxonomy from a read-only source snapshot', funct
         [$status, $bytes] = $preview();
         $plan = ImportPlan::restore($bytes);
         expect($status)->toBe(0)->and($plan->complete)->toBeTrue()
+            ->and(array_column($plan->records, 'title'))->toContain('News & Views &amp; notes')
             ->and(array_column($plan->sourceNotices, 'code'))->not->toContain('wordpress-taxonomy-links-not-imported')
+            ->and($plan->sourceNotices)->toContain(['position' => 1, 'code' => 'wordpress-featured-image-not-imported', 'source_id' => '20'])
+            ->and($bytes)->not->toContain('9182736455')
             ->and($preview()[1])->toBe($bytes)
             ->and($source->getPdo()->inTransaction())->toBeFalse()
             ->and(Entry::count())->toBe(0);
@@ -2119,6 +2278,24 @@ it('previews offline WordPress taxonomy from a read-only source snapshot', funct
             ->and($review->sourceReview?->addressLimitation)->toBe('wordpress-database-address-inventory-unavailable')
             ->and($review->coverage)->toBe(['content', 'media'])
             ->and($source->getPdo()->inTransaction())->toBeFalse();
+
+        $source->statement("ALTER TABLE `{$prefix}posts` ADD COLUMN post_excerpt TEXT NULL");
+        expect($preview())->toBe([0, $bytes]);
+        $source->table($prefix.'posts')->where('ID', 20)->update(['post_excerpt' => 'Native excerpt marker']);
+        [$status, $excerptBytes] = $preview();
+        $excerptPlan = ImportPlan::restore($excerptBytes);
+        expect($status)->toBe(0)
+            ->and($excerptPlan->records)->toBe($plan->records)
+            ->and($excerptPlan->sourceNotices)->toContain(['position' => 1, 'code' => 'wordpress-excerpt-not-imported', 'source_id' => '20'])
+            ->and($excerptBytes)->not->toContain('Native excerpt marker');
+        $source->table($prefix.'posts')->where('ID', 20)->update(['post_excerpt' => 'Changed source excerpt']);
+        [$status, $changedExcerpt] = $preview();
+        expect($status)->toBe(0)
+            ->and(ImportPlan::restore($changedExcerpt)->digest())->not->toBe($excerptPlan->digest())
+            ->and($changedExcerpt)->not->toContain('Changed source excerpt');
+        $source->table($prefix.'posts')->where('ID', 20)->update(['post_excerpt' => '']);
+        expect($preview())->toBe([0, $bytes])->and(Entry::count())->toBe(0);
+
         $writer = $source->getPdo();
         $writer->exec('SET SESSION lock_wait_timeout = 1');
         $checkpoint = new class($source->getConfig(), $writer, $prefix) extends PDO
@@ -2355,7 +2532,7 @@ it('maps reviewed WXR memberships and term parents through the draft command', f
             </wp:category>
             <wp:category>
               <wp:term_id>21</wp:term_id><wp:category_nicename>news</wp:category_nicename>
-              <wp:category_parent>club</wp:category_parent><wp:cat_name>News</wp:cat_name>
+              <wp:category_parent>club</wp:category_parent><wp:cat_name><![CDATA[News &amp; Views &amp;amp; notes]]></wp:cat_name>
             </wp:category>
             <wp:tag>
               <wp:term_id>20</wp:term_id><wp:tag_slug>club</wp:tag_slug><wp:tag_name>Club Tag</wp:tag_name>
@@ -2432,8 +2609,47 @@ it('maps reviewed WXR memberships and term parents through the draft command', f
         [$exit, $plan] = $preview($fixture);
         expect($exit)->toBe(0)->and($plan->complete)->toBeTrue()
             ->and(array_column($plan->records, 'source_type'))->toBe(['post', 'wp.term.category', 'wp.term.category', 'wp.term.post_tag'])
+            ->and(array_column($plan->records, 'title'))->toBe(['Article', 'Club', 'News & Views &amp; notes', 'Club Tag'])
             ->and($plan->sourceNotices)->toContain(['position' => 1, 'code' => 'wordpress-taxonomy-links-not-imported', 'source_id' => '20'])
             ->and(Entry::count())->toBe(0);
+
+        $aliases = <<<'XML'
+            <wp:term>
+              <wp:term_id>20</wp:term_id><wp:term_taxonomy>category</wp:term_taxonomy>
+              <wp:term_slug>club</wp:term_slug><wp:term_parent/><wp:term_name>Club</wp:term_name>
+            </wp:term>
+            <wp:term>
+              <wp:term_id>21</wp:term_id><wp:term_taxonomy>category</wp:term_taxonomy>
+              <wp:term_slug>news</wp:term_slug><wp:term_parent>club</wp:term_parent><wp:term_name>News &amp; Views &amp;amp; notes</wp:term_name>
+            </wp:term>
+            <wp:term>
+              <wp:term_id>20</wp:term_id><wp:term_taxonomy>post_tag</wp:term_taxonomy>
+              <wp:term_slug>club</wp:term_slug><wp:term_parent/><wp:term_name>Club Tag</wp:term_name>
+            </wp:term>
+            XML;
+        $firstCategory = '<wp:category>'."\n".'      <wp:term_id>20';
+        foreach ([
+            str_replace('<item>', $aliases.'<item>', $fixture),
+            str_replace($firstCategory, $aliases.$firstCategory, $fixture),
+        ] as $paired) {
+            [$exit, $report] = $runPreview($paired);
+            expect($exit)->toBe(0);
+            $pairedPlan = ImportPlan::restore($report);
+            expect($pairedPlan->records)->toBe($plan->records)
+                ->and($pairedPlan->digest())->not->toBe($plan->digest());
+        }
+        foreach ([
+            str_replace('<wp:term_name>Club</wp:term_name>', '<wp:term_name>Conflicting</wp:term_name>', $aliases),
+            str_replace('<wp:term_parent>club</wp:term_parent>', '<wp:term_parent/>', $aliases),
+            str_replace('<wp:term_name>Club Tag</wp:term_name>', '<wp:term_name>Conflicting tag</wp:term_name>', $aliases),
+            $aliases.$aliases,
+        ] as $invalid) {
+            [$exit, $error] = $runPreview(str_replace('<item>', $invalid.'<item>', $fixture));
+            expect($exit)->toBe(1)->and($error)->toContain('invalid term identity');
+            [$exit, $error] = $runPreview(str_replace($firstCategory, $invalid.$firstCategory, $fixture));
+            expect($exit)->toBe(1)->and($error)->toContain('invalid term identity');
+        }
+        expect(Entry::count())->toBe(0);
 
         $this->context->setSite($this->sibling);
         expect(fn () => $this->journal->apply($plan->report(), $plan->digest()))->toThrow(DomainException::class);
@@ -2749,6 +2965,77 @@ it('requires complete review and a confirmed URL to plan observed former address
     expect($empty['rows'])->toBe([])->and(SiteEntryRedirect::count())->toBe(0);
 });
 
+it('offers a hosting proposal for a reviewed flat former permalink without activating it', function (): void {
+    $theme = sys_get_temp_dir().'/kitsune-import-flat-address-'.bin2hex(random_bytes(8));
+    mkdir($theme.'/journal', 0700, true);
+    file_put_contents($theme.'/journal/theme.json', '{"entry_types":["catalogue"]}');
+    file_put_contents($theme.'/journal/home.blade.php', 'Home');
+    file_put_contents($theme.'/journal/entry.blade.php', 'Entry {{ $entry->title }}');
+    app()->instance(ThemeRegistry::class, new ThemeRegistry($theme));
+
+    try {
+        $origin = 'https://example.test';
+        $this->home->update(['base_url' => $origin.'/destination', 'theme' => 'journal']);
+        $this->context->setSite($this->home);
+        Route::get('/claimed', fn () => 'Host')->name('claimed-host-page');
+        Route::get('/admin', fn () => 'Staff')->name('host-admin');
+        Route::fallback(function (Request $request, Context $context, PublicThemePage $theme) {
+            return $context->site() === null ? abort(404) : ($theme->render($request, $context->site(), 'site.home') ?? abort(404));
+        })->middleware([ResolveSiteFromRequest::class, SetSiteLocale::class])->name('site.home');
+
+        $addresses = array_map(static fn (string $url): array => ['source_type' => 'post', 'source_id' => '17', 'url' => $url], [
+            "$origin/old-story/",
+            "$origin/claimed/",
+            "$origin/unrecognized?preview=true",
+            "$origin/duplicate",
+            "$origin/duplicate/",
+            'https://different.example.test/old-story/',
+            "$origin//repeated-prefix",
+            "$origin/repeated-suffix//",
+            "$origin/destination/",
+            "$origin/admin/",
+        ]);
+        $addresses[4]['source_id'] = '18';
+        $plan = $this->journal->preview('reviewed-fixture', 'wordpress:wxr:v1', hash('sha256', 'source'),
+            [journalFixtureDraft($this->type, 'new-story', 'post', '17'), journalFixtureDraft($this->type, 'other-story', 'post', '18')], true,
+            sourceAddress: $origin, sourceReview: new SourceReview(formerAddresses: $addresses));
+        $ids = $this->journal->apply($plan->report(), $plan->digest());
+        $planner = app(ImportRedirectPlan::class);
+        $preview = fn (?string $inventory = null): string => $planner->preview(
+            $this->home, $plan->report(), $plan->digest(), $inventory, 'site.home',
+        );
+        $draft = json_decode($preview(), true, flags: JSON_THROW_ON_ERROR)['rows'][0];
+        expect($draft['host_route'])->toBeNull()->and($draft['findings'])->toContain('destination-unpublished');
+
+        foreach ($ids as $id) {
+            Entry::query()->findOrFail($id)->update(['status' => 'published']);
+        }
+        $report = $preview();
+        $rows = json_decode($report, true, flags: JSON_THROW_ON_ERROR)['rows'];
+        expect($rows[0]['disposition'])->toBe('held')
+            ->and($rows[0]['host_route'])->toBe([
+                'origin' => $origin, 'request_uri' => '/old-story/', 'location' => "$origin/destination/catalogue/new-story",
+            ])
+            ->and($rows[1]['findings'])->toContain('former-address-not-owned')
+            ->and($rows[3]['findings'])->toContain('duplicate-old-request')
+            ->and($rows[4]['findings'])->toContain('duplicate-old-request')
+            ->and($rows[8]['findings'])->toContain('former-address-not-owned')
+            ->and($rows[9]['findings'])->toContain('former-address-not-owned')
+            ->and(array_column(array_slice($rows, 1), 'host_route'))->toBe(array_fill(0, 9, null))
+            ->and($planner->apply($this->home, $plan->report(), $plan->digest(), null, 'site.home', $report, ImportRedirectPlan::digest($report)))->toBe([])
+            ->and(SiteEntryRedirect::query()->count())->toBe(0);
+
+        $legacy = json_decode(
+            $preview(json_encode(['source_key' => 'reviewed-fixture', 'source_blog' => $origin, 'addresses' => $addresses], JSON_THROW_ON_ERROR)),
+            true, flags: JSON_THROW_ON_ERROR,
+        )['rows'];
+        expect($legacy[0]['identity_basis'])->toBe('inventory-asserted')
+            ->and($legacy[0]['host_route'])->toBeNull();
+    } finally {
+        (new Filesystem)->deleteDirectory($theme);
+    }
+});
+
 it('plans former addresses from committed import identities and holds unroutable paths', function (): void {
     $theme = sys_get_temp_dir().'/kitsune-import-redirect-theme-'.bin2hex(random_bytes(8));
     mkdir($theme.'/journal', 0700, true);
@@ -2798,6 +3085,7 @@ it('plans former addresses from committed import identities and holds unroutable
         foreach ($plainAddresses as [$sourceType, $sourceId, $query]) {
             $input['addresses'][] = ['source_type' => $sourceType, 'source_id' => $sourceId, 'url' => 'https://example.test/news/?'.$query];
         }
+        $input['addresses'][] = ['source_type' => 'post', 'source_id' => '100', 'url' => 'https://example.test/news/legacy-flat/'];
         $plan = $this->journal->preview('wordpress-fixture', 'wordpress:direct:v1', hash('sha256', 'source'), [
             journalFixtureDraft($this->type, 'story', 'post', '100'),
             journalFixtureDraft($this->type, 'about', 'page', '101'),
@@ -2837,13 +3125,15 @@ it('plans former addresses from committed import identities and holds unroutable
             '--approval' => $plan->digest(),
         ], $output))->toBe(0);
         $observedReport = $output->fetch();
+        $observed = json_decode($observedReport, true, flags: JSON_THROW_ON_ERROR);
         $expectedObserved = json_decode($report, true, flags: JSON_THROW_ON_ERROR);
         $expectedObserved['inventory_sha256'] = hash('sha256', json_encode($input, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
         foreach ($expectedObserved['rows'] as &$row) {
             $row['identity_basis'] = 'source-observed';
         }
         unset($row);
-        expect(json_decode($observedReport, true, flags: JSON_THROW_ON_ERROR))->toBe($expectedObserved)
+        expect($observed)->toBe($expectedObserved)
+            ->and($observed['rows'][array_key_last($observed['rows'])]['host_route'])->toBeNull()
             ->and(fn () => $planner->preview($this->sibling, $plan->report(), $plan->digest(), null, 'site.home'))
             ->toThrow(DomainException::class, 'The import approval belongs to a different Org or Site.');
         $read = json_decode($report, true, flags: JSON_THROW_ON_ERROR);

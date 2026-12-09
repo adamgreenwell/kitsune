@@ -119,7 +119,7 @@ final readonly class WordPressTaxonomyMap
      * @param  list<Term>  $terms
      * @return array{list<TermDraft>, array<string, array<string, string>>, list<Finding>, list<Finding>}
      */
-    public function terms(array $terms): array
+    public function terms(array $terms, bool $decodeStoredTitles = false): array
     {
         $ids = [];
         $seen = [];
@@ -180,7 +180,8 @@ final readonly class WordPressTaxonomyMap
             }
             $drafts[] = [
                 'source_type' => $sourceType, 'source_id' => $id, 'entry_type' => $sourceType,
-                'title' => $title, 'slug' => $slug, 'links' => (object) $links,
+                'title' => $decodeStoredTitles ? html_entity_decode($title, ENT_QUOTES | ENT_HTML5, 'UTF-8') : $title,
+                'slug' => $slug, 'links' => (object) $links,
             ];
         }
         foreach ($parents as $taxonomy => $graph) {

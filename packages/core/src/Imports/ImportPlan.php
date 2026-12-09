@@ -252,6 +252,27 @@ final readonly class ImportPlan
         return hash('sha256', "kitsune.draft-import.v{$this->version}\0".$this->bytes);
     }
 
+    /** @return array{complete: bool, coverage: ?list<string>, record_count: int, media_count: int, blocking_finding_count: int, source_notice_count: int, source_review: stdClass} */
+    public function summary(): array
+    {
+        $sections = [];
+        foreach ($this->sourceReview?->envelope() ?? [] as $name => $review) {
+            $review['observation_count'] = count($review['records']);
+            unset($review['records']);
+            $sections[$name] = $review;
+        }
+
+        return [
+            'complete' => $this->complete,
+            'coverage' => $this->coverage,
+            'record_count' => count($this->records),
+            'media_count' => count($this->media),
+            'blocking_finding_count' => count($this->findings),
+            'source_notice_count' => count($this->sourceNotices),
+            'source_review' => (object) $sections,
+        ];
+    }
+
     /** @return DraftAction */
     public static function draft(mixed $record): array
     {

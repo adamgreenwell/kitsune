@@ -141,9 +141,12 @@ final class WordPressDatabaseExport
     /** @return array<array-key, SourceRow> */
     private function rows(PDO $source, string $prefix, ?WordPressBodyRead $bodies): array
     {
+        $excerpt = $this->hasExcerptColumn($source, $prefix.'posts')
+            ? ', CASE WHEN OCTET_LENGTH(post_excerpt) > 0 THEN SHA2(CONVERT(post_excerpt USING utf8mb4), 256) END AS excerpt_sha256'
+            : '';
         $posts = $source->query("SELECT CAST(ID AS CHAR) AS id, post_type AS type, post_status AS status,
             CAST(post_parent AS CHAR) AS parent, post_name AS slug, post_title AS title, post_date_gmt AS utc,
-            SHA2(CONVERT(post_content USING utf8mb4), 256) AS content_sha256
+            SHA2(CONVERT(post_content USING utf8mb4), 256) AS content_sha256{$excerpt}
             FROM `{$prefix}posts` ORDER BY CAST(ID AS CHAR)");
         if ($posts === false) {
             throw new InvalidArgumentException('Unable to read WordPress posts.');
@@ -151,11 +154,25 @@ final class WordPressDatabaseExport
 
         $rows = [];
         while (($row = $posts->fetch(PDO::FETCH_ASSOC)) !== false) {
+            if (! isset($row['excerpt_sha256'])) {
+                unset($row['excerpt_sha256']);
+            }
             $row['meta'] = [];
             $rows[$row['id']] = $row;
         }
 
         return $bodies === null ? $rows : $this->readBodies($source, $prefix, $rows, $bodies);
+    }
+
+    private function hasExcerptColumn(PDO $source, string $postsTable): bool
+    {
+        $column = $source->prepare("SELECT 1 FROM information_schema.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = 'post_excerpt'");
+        if ($column === false || ! $column->execute([$postsTable])) {
+            throw new InvalidArgumentException('Unable to inspect the selected WordPress post columns.');
+        }
+
+        return $column->fetchColumn() !== false;
     }
 
     /**
