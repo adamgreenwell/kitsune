@@ -27,7 +27,7 @@
 # ⚠️ AND PROSE THIS REPOSITORY TESTS IS NOT PROSE. `DerivedWikiPagesTest` reads docs/ off disk and the
 # runbook's manifest tests read deploy/runbook/README.md and manifest.txt, so a docs-only change can
 # genuinely break the suite. The narrow path therefore still runs lint and a full SQLite lane; what it
-# drops is the other seven engine lanes, the bare-clone lanes and the browser lane, none of which a
+# drops is the other engine lanes, the bare-clone lanes and the browser lanes, none of which a
 # markdown file can reach.
 set -euo pipefail
 
