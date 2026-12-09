@@ -63,7 +63,7 @@ cd "$candidate"
 composer config repositories.lesson-outline --json \
   "{\"type\":\"path\",\"url\":\"$kitsune_checkout/tools/extension-compatibility/fixtures/lesson-outline\",\"options\":{\"symlink\":false}}"
 COMPOSER_DISABLE_NETWORK=1 composer require studio/lesson-outline:1.0.0 \
-  --minimal-changes --no-plugins --no-scripts --no-interaction
+  --update-no-dev --minimal-changes --no-plugins --no-scripts --no-interaction
 php "$kitsune_checkout/tools/extension-compatibility/probes/module-lifecycle.php" \
   "$candidate/vendor/autoload.php"
 ```
@@ -103,7 +103,7 @@ php tools/extension-compatibility/probes/blueprint-upgrade.php /path/to/candidat
 
 ## Run the combined rehearsal
 
-The proposed v1.2 inventory covers 63 entries across seven probes. It includes
+The proposed v1.2 inventory covers 64 entries across seven probes. It includes
 both Blade rendering contracts, an installed Composer module, scoped validation,
 Blueprint registration and additive upgrades, scoped draft authoring, and
 ordered Site address changes. These rehearsals prepare the proposal for
