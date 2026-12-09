@@ -1747,6 +1747,13 @@ records the fixture and the application checks. The [PHP 8.4](https://github.com
 [Unicode custody](https://github.com/adamgreenwell/kitsune/actions/runs/47798856567/job/146559513012)
 jobs separately qualify fresh schemas on MariaDB 11.4.14.
 
+**Amended 2026-12-08 — separate MySQL commerce lifecycle checks.** One PHP 8.5 MySQL job reached the 105-minute
+limit. The seven CommerceLifecycle test classes accounted for 47 minutes on that runner. For each PHP version,
+a MySQL job runs that group against its own service and the original MySQL job runs every other test. The two
+selections cover the full test inventory without overlap. SQLite, PostgreSQL and MariaDB still run the full
+suite in their existing jobs, and the default SQLite suite remains service-free.
+[Timed-out MySQL job](https://github.com/adamgreenwell/kitsune/actions/runs/48051195024/job/147425147039)
+
 ---
 
 ## ADR-025 — Laravel Boost: a development dependency, and Kitsune ships guidelines rather than the runtime
