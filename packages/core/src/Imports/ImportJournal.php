@@ -49,6 +49,7 @@ use Throwable;
  * @phpstan-import-type Finding from ImportPlan
  * @phpstan-import-type LinkTargets from ImportPlan
  * @phpstan-import-type Placement from InlineMediaPlacement
+ * @phpstan-import-type Diagnostics from DraftSourceProjection
  *
  * @phpstan-type ActionProgress array{position: int, source_type: string, source_id: string, outcome: string, entry_id: ?int, revision_id: ?int, reason?: string}
  * @phpstan-type ActionStatus object{position: int|numeric-string, outcome: ?string, entry_id: int|numeric-string|null, entry_revision_id: int|numeric-string|null, reason_code: ?string}
@@ -57,15 +58,68 @@ final readonly class ImportJournal
 {
     public function __construct(private Context $context) {}
 
+    /** @param Closure(): MigrationSnapshot $open */
+    public function readSnapshot(Closure $open): DraftSourceProjection
+    {
+        $site = $this->context->site();
+        $siteId = $site?->getKey();
+        $orgId = $this->context->orgId();
+        if ($siteId === null || $orgId === null
+            || ! Site::query()->useWritePdo()->where('org_id', $orgId)->whereKey($siteId)->exists()) {
+            throw new DomainException('Select an available destination Site before opening an import source.');
+        }
+
+        try {
+            $snapshot = $open();
+            $readFailed = false;
+            try {
+                $projection = $snapshot->read();
+            } catch (Throwable $failure) {
+                $readFailed = true;
+
+                throw $failure;
+            } finally {
+                try {
+                    $snapshot->close();
+                } catch (Throwable $failure) {
+                    if (! $readFailed) {
+                        throw $failure;
+                    }
+                }
+            }
+
+            if ($this->context->siteId() !== $siteId || $this->context->orgId() !== $orgId) {
+                throw new DomainException('The import source changed the active destination.');
+            }
+
+            return $projection;
+        } finally {
+            if ($this->context->siteId() !== $siteId || $this->context->orgId() !== $orgId) {
+                $this->context->setSite($site);
+            }
+        }
+    }
+
+    /** @param array<string, int> $destinationTypes */
+    public function previewProjection(
+        string $sourceKey, DraftSourceProjection $source, array $destinationTypes, bool $complete, ?string $mediaRoot,
+    ): ImportPlan {
+        return $this->preview(
+            $sourceKey, $source->adapter, $source->fingerprint, $source->records, $complete, $source->media, $mediaRoot,
+            $source->diagnostics, $source->sourceAddress, $source->mediaIncluded, $destinationTypes, $source->sourceReview,
+        );
+    }
+
     /**
      * @param  list<array<string, mixed>>  $drafts
      * @param  list<ImportMediaAsset>  $media
-     * @param  array{blockers: list<Finding>, notices: list<Finding>, row_blockers?: array<int, list<array{code: string, field?: string}>>}|null  $sourceDiagnostics
+     * @param  Diagnostics|null  $sourceDiagnostics
+     * @param  array<string, int>|null  $destinationTypes  When set, draft rows carry source entry type handles.
      */
     public function preview(
         string $sourceKey, string $adapter, string $snapshot, array $drafts, bool $sourceComplete,
         array $media = [], ?string $mediaRoot = null, ?array $sourceDiagnostics = null, ?string $sourceAddress = null,
-        bool $mediaIncluded = false,
+        bool $mediaIncluded = false, ?array $destinationTypes = null, ?SourceReview $sourceReview = null,
     ): ImportPlan {
         $siteId = $this->siteId();
         $orgId = $this->context->orgId() ?? throw new LogicException('The import journal requires a destination Org.');
@@ -91,6 +145,14 @@ final readonly class ImportJournal
             }
 
             try {
+                if ($destinationTypes !== null) {
+                    $sourceType = $draft['entry_type'] ?? null;
+                    if (! is_string($sourceType) || array_key_exists('entry_type_id', $draft)) {
+                        throw new InvalidArgumentException('An import source record must supply its own entry type handle.');
+                    }
+                    unset($draft['entry_type']);
+                    $draft['entry_type_id'] = $destinationTypes[$sourceType] ?? null;
+                }
                 $action = ImportPlan::draft((object) ($draft + ['expected_revision_id' => null]));
             } catch (InvalidArgumentException) {
                 $findings[] = ['position' => $position, 'code' => 'invalid-record'];
@@ -164,10 +226,11 @@ final readonly class ImportJournal
         array_push($findings, ...$mediaFindings);
 
         $schemaDigest = ImportSchema::digest($availableTypes->only([...array_column($records, 'entry_type_id'), ...array_filter(array_column($media, 'entryTypeId'))]));
+        $schemaComparison = $sourceReview === null ? null : ImportSchemaReview::compare($sourceReview, $destinationTypes ?? [], $availableTypes);
 
         return ImportPlan::prepare(
             $orgId, $siteId, $sourceKey, $adapter, $snapshot, $schemaDigest, $records, $findings, $media,
-            $sourceDiagnostics['notices'] ?? [], $sourceAddress, $mediaIncluded,
+            $sourceDiagnostics['notices'] ?? [], $sourceAddress, $mediaIncluded, $sourceReview, $schemaComparison,
         );
     }
 
@@ -627,6 +690,35 @@ final readonly class ImportJournal
     private function checkedPlan(string $report, string $approvedDigest): ImportPlan
     {
         $plan = ImportPlan::restore($report);
+        $this->requireApprovedScope($plan, $approvedDigest);
+
+        return $plan;
+    }
+
+    /** @return array<string, int> */
+    public function completedDraftIds(ImportPlan $plan, string $approvedDigest): array
+    {
+        $this->requireApprovedScope($plan, $approvedDigest);
+        $execution = $this->executionForPlan($plan, $approvedDigest);
+        if ($execution?->state !== 'completed') {
+            throw new DomainException('Finish the approved draft import before planning redirects.');
+        }
+
+        $entryIds = $this->receiptQuery($plan->siteId, $execution->id)->toBase()
+            ->whereBetween('position', [1, count($plan->records)])->pluck('entry_id', 'position');
+        $drafts = [];
+        foreach ($plan->records as $index => $action) {
+            $entryId = $entryIds->get($index + 1);
+            if ($entryId !== null) {
+                $drafts[DraftRelations::identity($action['source_type'], $action['source_id'])] = (int) $entryId;
+            }
+        }
+
+        return $drafts;
+    }
+
+    private function requireApprovedScope(ImportPlan $plan, string $approvedDigest): void
+    {
         $siteId = $this->siteId();
         if (! hash_equals($plan->digest(), $approvedDigest)) {
             throw new DomainException('The import report differs from the approved report.');
@@ -636,7 +728,6 @@ final readonly class ImportJournal
             throw new DomainException('The import report belongs to a different Org or Site.');
         }
 
-        return $plan;
     }
 
     /** @return Builder<ImportActionReceipt> */

@@ -74,6 +74,7 @@ use Kitsune\Core\Filament\RichText\InlineMediaReference;
 use Kitsune\Core\Http\Api\SiteTokens;
 use Kitsune\Core\Http\Middleware\HoldMediaStaging;
 use Kitsune\Core\Http\MiddlewarePriority;
+use Kitsune\Core\Imports\MigrationAdapterRegistry;
 use Kitsune\Core\Media\MediaCustody;
 use Kitsune\Core\Media\MediaDisks;
 use Kitsune\Core\Media\MediaStaging;
@@ -154,6 +155,7 @@ final class KitsuneServiceProvider extends ServiceProvider
         // against it during boot, which is the extension point ADR-001
         // promises developers.
         $this->app->singleton(FieldTypeRegistry::class, static fn (): FieldTypeRegistry => new FieldTypeRegistry);
+        $this->app->singleton(MigrationAdapterRegistry::class);
 
         /*
          * What enabled modules add to the admin — ADR-038's `@internal` seam. A singleton because the module
