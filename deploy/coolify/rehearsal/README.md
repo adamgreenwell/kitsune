@@ -27,9 +27,10 @@ attached to the app container for administration and fixture requests.
 4. Confirm the app is healthy, then check the resolved commit and image in the
    deployment record. The Dockerfile pins the Kitsune commit and base images.
    The fixture Composer lock adds Sanctum to the skeleton's dependency graph.
-   The paired tag `kitsune-rehearsal:a8cf433ee899-filament-5.12.5-livewire-4.4.12`
+   The paired tag `kitsune-rehearsal:a8cf433ee899-filament-5.12.5-livewire-4.4.12-lock-c2bbfe15961c`
    identifies Kitsune revision `a8cf433ee899b75c43b51edf780d8ba815b1e95b` and the
-   locked Filament and Livewire versions.
+   locked Filament and Livewire versions. The `lock-` suffix uses the first
+   12 characters of the SHA-256 digest of `app-dependencies/composer.lock`.
 
 From the app terminal, with the default host, verify the origin before
 provisioning a fixture owner and Site:
@@ -53,11 +54,14 @@ running a rehearsal. Import plans and approval records belong with the operator.
 
 ## Qualify a profile change
 
-When refreshing the application pin, update both Compose image tags with the
-first 12 characters of the source commit and the locked Filament and Livewire versions.
-Regenerate the fixture lock with the profile's PHP base and Composer against
-the pinned checkout's skeleton, local Core and Person packages, and the
-explicit Sanctum requirement.
+When refreshing the application source or dependency lock, update both Compose
+image tags with the first 12 characters of the source commit, the locked Filament
+and Livewire versions, and the first 12 characters of the SHA-256 digest of
+`app-dependencies/composer.lock` after `lock-`.
+Resolve the fixture lock with the profile's PHP base and Composer against the
+pinned checkout's skeleton, local Core and Person packages, and the explicit
+Sanctum requirement. For a targeted dependency fix, update the named packages
+and dependencies they require, then review the lock diff before building.
 Keep the previous paired image available until the replacement has passed both
 qualification modes and the retained state has been verified.
 

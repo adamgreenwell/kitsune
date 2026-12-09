@@ -43,7 +43,7 @@ final readonly class WordPressSourceInput
     /** Only attribute-free inline wrappers can be unwrapped without losing source meaning. */
     private const SAFE_UNWRAPPED_TAGS = ['span'];
 
-    public function __construct(private WordPressDraftInput $drafts) {}
+    public function __construct(private WordPressDraftInput $drafts, private ImportJournal $journal) {}
 
     /**
      * @param  AcfFields  $definitions
@@ -72,8 +72,25 @@ final readonly class WordPressSourceInput
     public function preview(
         string $mode, array|Closure $source, string $sourceKey, string $acfSchema, array $destinationTypes,
         bool $complete, array $media, ?string $mediaRoot, array $bodyFields = [], ?string $inlineInventory = null, ?WordPressTaxonomyMap $taxonomy = null,
-        ?WordPressRowExclusions $exclusions = null,
+        ?WordPressRowExclusions $exclusions = null, bool $reviewSource = false,
     ): ImportPlan {
+        $projection = $this->journal->readSnapshot(fn (): DraftSourceProjection => $this->project(
+            $mode, $source, $sourceKey, $acfSchema, $destinationTypes, $media, $bodyFields, $inlineInventory, $taxonomy, $exclusions, $reviewSource,
+        ));
+
+        return $this->journal->previewProjection($sourceKey, $projection, $destinationTypes, $complete, $mediaRoot);
+    }
+
+    /**
+     * @param  Source|Closure(array<string, array<string, true>>): Source  $source
+     * @param  array<string, int>  $destinationTypes
+     * @param  list<ImportMediaAsset>  $media
+     * @param  array<string, string>  $bodyFields
+     */
+    private function project(
+        string $mode, array|Closure $source, string $sourceKey, string $acfSchema, array $destinationTypes, array $media,
+        array $bodyFields, ?string $inlineInventory, ?WordPressTaxonomyMap $taxonomy, ?WordPressRowExclusions $exclusions, bool $reviewSource,
+    ): DraftSourceProjection {
         if ($exclusions !== null && $mode !== 'direct') {
             throw new InvalidArgumentException('WordPress row exclusions require an offline database snapshot.');
         }
@@ -85,12 +102,14 @@ final readonly class WordPressSourceInput
             }
         }
         $inventory = $inlineInventory === null ? [] : WordPressInlineImages::read($inlineInventory);
+        $mappedTypes = array_fill_keys(array_keys($destinationTypes), true);
+        $taxonomy?->confirmSelection($mappedTypes, offlineDatabase: $mode === 'direct');
         $source = $source instanceof Closure ? $source(self::metadataKeys($fields)) : $source;
         $exclusions?->confirmSource($sourceKey, $source['blog'], $source['table_prefix'] ?? null);
         if ($taxonomy !== null && ! isset($source['terms'])) {
             throw new InvalidArgumentException('Reviewed taxonomy import requires term definitions from the raw WordPress source.');
         }
-        [$termDrafts, $termIds, $taxonomyFindings, $notices] = $taxonomy?->terms($source['terms'] ?? [], $destinationTypes, offlineDatabase: $mode === 'direct') ?? [[], [], [], []];
+        [$termDrafts, $termIds, $taxonomyFindings, $notices] = $taxonomy?->terms($source['terms'] ?? []) ?? [[], [], [], []];
         $termLinks = [];
         $placements = [];
         $findings = [];
@@ -117,7 +136,7 @@ final readonly class WordPressSourceInput
 
                 continue;
             }
-            if (! isset($destinationTypes[$row['type']]) || ! in_array($row['status'], ['publish', 'draft'], true)) {
+            if (! isset($mappedTypes[$row['type']]) || ! in_array($row['status'], ['publish', 'draft'], true)) {
                 $identity = ['type' => $row['type'], 'status' => $row['status'], 'content_sha256' => $row['content_sha256']];
                 if (($unmatchedExclusions[$id] ?? null) === $identity) {
                     unset($unmatchedExclusions[$id]);
@@ -251,10 +270,54 @@ final readonly class WordPressSourceInput
             .($exclusions === null ? '' : "\0exclusions\0".$exclusions->digest)
             .($taxonomy === null ? '' : "\0taxonomy\0".$taxonomy->digest));
 
-        return $this->drafts->preview(
-            $mode, $sourceKey, $projection, $destinationTypes, $complete, $approved, $mediaRoot, $snapshot,
+        return $this->drafts->project(
+            $mode, $projection, $approved, $snapshot,
             $source['blog'], $notices, $metadataOnly, $bodyFields, $placements, $termDrafts, $termLinks, $taxonomyFindings,
+            $reviewSource ? self::sourceReview($mode, $fields, $source['rows'], $mappedTypes) : null,
         );
+    }
+
+    /**
+     * @param  AcfFields  $fields
+     * @param  list<SourceRow>  $rows
+     * @param  array<string, true>  $mappedTypes
+     */
+    private static function sourceReview(string $mode, array $fields, array $rows, array $mappedTypes): SourceReview
+    {
+        $schema = [];
+        foreach ($fields as $type => $definitions) {
+            $proposals = [];
+            foreach ($definitions as $handle => $field) {
+                $proposals[] = [
+                    'handle' => (string) $handle, 'kind' => $field['kind'], 'cardinality' => 1, 'required' => $field['required'],
+                    ...($field['key'] === '' ? [] : ['source_location' => $field['key']]),
+                ];
+            }
+            $schema[] = ['source_type' => (string) $type, 'fields' => $proposals];
+        }
+
+        $addresses = [];
+        $limitation = null;
+        if ($mode !== 'wxr') {
+            $limitation = 'wordpress-database-address-inventory-unavailable';
+        } elseif ($mappedTypes === []) {
+            $limitation = 'wordpress-former-address-types-unselected';
+        } else {
+            foreach ($rows as $row) {
+                if ($row['type'] === 'attachment' || $row['status'] !== 'publish' || ! isset($mappedTypes[$row['type']])) {
+                    continue;
+                }
+                $url = $row['permalink'] ?? null;
+                if ($url === null || ! SourceReview::validAddress($url)) {
+                    $limitation = 'wordpress-published-links-incomplete';
+
+                    continue;
+                }
+                $addresses[] = ['source_type' => $row['type'], 'source_id' => $row['id'], 'url' => $url];
+            }
+        }
+
+        return new SourceReview($schema, $addresses, 'wordpress-schema-acf-only', $limitation);
     }
 
     /**

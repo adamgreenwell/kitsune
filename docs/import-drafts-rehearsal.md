@@ -189,6 +189,23 @@ repeatable-read snapshot. It fingerprints all post metadata in the snapshot and
 keeps only the keys needed for the reviewed field and attachment mappings.
 Configure source credentials in the host environment.
 
+Add `--source-review` to either raw WordPress preview to attach the reviewed ACF field proposals and
+former-address observations to a version 3 report. The ACF proposals describe the fields in the supplied
+report. The schema section records that other WordPress schema definitions are outside that report's coverage.
+WXR collects the exported links for mapped published posts in the same snapshot. Missing or invalid links
+mark the address section incomplete and preserve the usable observations. An offline database snapshot reports
+the address inventory as unavailable because this reader has no verified permalink source. Draft approval
+continues to cover the content and media actions. Use Blueprint for reviewed schema changes and the separate
+former-address workflow for redirect approval.
+
+Read `schema_comparison` alongside the source proposals. It shows which type the operator mapped and which proposed
+fields are missing or differ in kind, cardinality, requiredness, or option values. Use `records`, `media` and
+`source_review.former_addresses` to review draft actions, media descriptors and observed former links. The draft
+report includes all three when the input supplies them. The separate redirect report checks whether each former
+address can point to a published destination.
+For a host-registered adapter, pass its exact source URL to `--confirm-source-url` during preview before using its
+observations for redirect planning. Raw WordPress sources use the URL confirmed by `--wordpress-blog`.
+
 ## Review WordPress rows outside the migration
 
 The database preview holds records whose types or statuses do not match the
@@ -417,18 +434,22 @@ addresses against the source before using them. For offline database copies, sup
 inventory from the source operator because custom permalink rules can change the paths.
 
 Once an approved draft import is complete, use `plan-redirects` with the same report,
-approval digest, Org and Site. Provide `--redirect-inventory=PATH` with a local JSON
-object containing `source_key`, `source_blog`, and an `addresses` list. Each address
-contains an asserted `source_type`, `source_id`, and absolute `url`. The source blog
-must match the address the raw import reader verified. The report links
-that identity to its committed entry and records the current destination state.
+approval digest, Org and Site. If the approved report has complete former-address
+observations and a confirmed source URL, the planner can read that inventory from
+the report. These rows use `source-observed` as their identity basis.
+
+To review a separate inventory, supply `--redirect-inventory=PATH` with a local
+JSON object containing `source_key`, `source_blog`, and an `addresses` list. Each
+row has an asserted `source_type`, `source_id`, and absolute `url`. The source blog
+must match the URL the raw import reader verified. The redirect report links the
+source identity to its committed entry and records its current destination state.
 
 The report is read-only. It holds unpublished destinations, duplicate addresses,
 host-owned routes and old URLs that the Site's former-address mechanism cannot serve.
 Dated URLs, query-string URLs and URLs on another origin need separate routing review.
 
 Use `redirect-digest` with the exact saved redirect report after reviewing its findings.
-Run `apply-redirects` with the same approved import report, inventory, Org and Site.
+Run `apply-redirects` with the same approved import report, choice of inventory, Org and Site.
 Pass the saved redirect report as `--redirect-report` and its separately approved digest
 as `--redirect-approval`. The writer applies candidates in one transaction and checks the
 current routes and destinations again. Changes require a fresh report. It reuses an

@@ -61,8 +61,10 @@ final class WordPressWxrExport
      * @param  list<string>  $addressTypes
      * @return Source
      */
-    public function read(string $path, string $blog, ?WordPressBodyRead $bodies = null, array $addressTypes = [], bool $taxonomies = false): array
-    {
+    public function read(
+        string $path, string $blog, ?WordPressBodyRead $bodies = null, array $addressTypes = [],
+        bool $taxonomies = false, bool $allowIncompleteAddresses = false,
+    ): array {
         if (! class_exists(XMLReader::class)) {
             throw new InvalidArgumentException('WXR preview requires PHP XMLReader.');
         }
@@ -90,7 +92,7 @@ final class WordPressWxrExport
                 throw new InvalidArgumentException('Unable to fingerprint the local WXR export.');
             }
 
-            return ['sha256' => hash_final($hash), 'blog' => $blog, ...$this->parse($snapshot, $blog, $bodies, $addressTypes, $taxonomies)];
+            return ['sha256' => hash_final($hash), 'blog' => $blog, ...$this->parse($snapshot, $blog, $bodies, $addressTypes, $taxonomies, $allowIncompleteAddresses)];
         } finally {
             fclose($file);
             fclose($snapshot);
@@ -102,7 +104,7 @@ final class WordPressWxrExport
      * @param  list<string>  $addressTypes
      * @return array{rows: list<SourceRow>, terms?: list<Term>}
      */
-    private function parse($snapshot, string $blog, ?WordPressBodyRead $bodies, array $addressTypes, bool $taxonomies): array
+    private function parse($snapshot, string $blog, ?WordPressBodyRead $bodies, array $addressTypes, bool $taxonomies, bool $allowIncompleteAddresses): array
     {
         $previous = libxml_use_internal_errors(true);
         libxml_clear_errors();
@@ -115,7 +117,7 @@ final class WordPressWxrExport
             $reader->setParserProperty(XMLReader::LOADDTD, false);
             $reader->setParserProperty(XMLReader::SUBST_ENTITIES, false);
             try {
-                return $this->rows($reader, $blog, $bodies, $addressTypes, $taxonomies);
+                return $this->rows($reader, $blog, $bodies, $addressTypes, $taxonomies, $allowIncompleteAddresses);
             } finally {
                 $reader->close();
             }
@@ -129,7 +131,7 @@ final class WordPressWxrExport
      * @param  list<string>  $addressTypes
      * @return array{rows: list<SourceRow>, terms?: list<Term>}
      */
-    private function rows(XMLReader $reader, string $blog, ?WordPressBodyRead $bodies, array $addressTypes, bool $taxonomies): array
+    private function rows(XMLReader $reader, string $blog, ?WordPressBodyRead $bodies, array $addressTypes, bool $taxonomies, bool $allowIncompleteAddresses): array
     {
         $version = null;
         $address = null;
@@ -178,7 +180,7 @@ final class WordPressWxrExport
                 if ($namespace === null) {
                     throw new InvalidArgumentException('WXR source metadata must precede its items.');
                 }
-                $rows[] = $this->item($reader, $namespace, $bodies, $addressTypes, $taxonomies);
+                $rows[] = $this->item($reader, $namespace, $bodies, $addressTypes, $taxonomies, $allowIncompleteAddresses);
             } elseif ($taxonomies && in_array($reader->namespaceURI, self::WP, true)
                 && in_array($reader->localName, ['category', 'tag', 'term'], true)) {
                 if ($namespace !== $reader->namespaceURI) {
@@ -203,7 +205,7 @@ final class WordPressWxrExport
      * @param  list<string>  $addressTypes
      * @return SourceRow
      */
-    private function item(XMLReader $reader, string $namespace, ?WordPressBodyRead $bodies, array $addressTypes, bool $taxonomies): array
+    private function item(XMLReader $reader, string $namespace, ?WordPressBodyRead $bodies, array $addressTypes, bool $taxonomies, bool $allowIncompleteAddresses): array
     {
         $document = new DOMDocument;
         $item = $reader->expand($document);
@@ -223,7 +225,13 @@ final class WordPressWxrExport
             throw new InvalidArgumentException('A WXR item has an invalid post ID.');
         }
         if ($parts['type'] !== 'attachment' && $parts['status'] === 'publish' && in_array($parts['type'], $addressTypes, true)) {
-            $parts['permalink'] = self::permalink($xpath, $item, $parts['id']);
+            try {
+                $parts['permalink'] = self::permalink($xpath, $item, $parts['id']);
+            } catch (InvalidArgumentException $failure) {
+                if (! $allowIncompleteAddresses) {
+                    throw $failure;
+                }
+            }
         }
 
         $meta = [];
