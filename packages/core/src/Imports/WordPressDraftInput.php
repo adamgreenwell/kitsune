@@ -36,6 +36,18 @@ final readonly class WordPressDraftInput
     /**
      * @param  array<string, int>  $destinationTypes
      * @param  list<ImportMediaAsset>  $media
+     */
+    public function preview(
+        string $mode, string $sourceKey, string $projection, array $destinationTypes, bool $complete,
+        array $media, ?string $mediaRoot,
+    ): ImportPlan {
+        $source = $this->journal->readSnapshot(fn (): DraftSourceProjection => $this->project($mode, $projection, $media));
+
+        return $this->journal->previewProjection($sourceKey, $source, $destinationTypes, $complete, $mediaRoot);
+    }
+
+    /**
+     * @param  list<ImportMediaAsset>  $media
      * @param  list<Finding>  $bodyNotices
      * @param  array<string, string>  $bodyFields
      * @param  array<array-key, array{relation: string, attachments: list<string>, positions: list<int>}>  $placements
@@ -43,12 +55,11 @@ final readonly class WordPressDraftInput
      * @param  array<array-key, LinkTargets>  $termLinks
      * @param  list<Finding>  $taxonomyFindings
      */
-    public function preview(
-        string $mode, string $sourceKey, string $projection, array $destinationTypes, bool $complete,
-        array $media, ?string $mediaRoot, ?string $snapshot = null, ?string $confirmedBlog = null,
+    public function project(
+        string $mode, string $projection, array $media, ?string $snapshot = null, ?string $confirmedBlog = null,
         array $bodyNotices = [], bool $metadataOnly = true, array $bodyFields = [], array $placements = [],
-        array $termDrafts = [], array $termLinks = [], array $taxonomyFindings = [],
-    ): ImportPlan {
+        array $termDrafts = [], array $termLinks = [], array $taxonomyFindings = [], ?SourceReview $sourceReview = null,
+    ): DraftSourceProjection {
         if (! in_array($mode, ['direct', 'wxr'], true)) {
             throw new InvalidArgumentException('Use a direct or WXR WordPress projection.');
         }
@@ -125,7 +136,7 @@ final readonly class WordPressDraftInput
             $drafts[] = [
                 'source_type' => $row->source->type,
                 'source_id' => $id,
-                'entry_type_id' => $destinationTypes[$row->source->type] ?? null,
+                'entry_type' => $row->source->type,
                 'title' => $row->title ?? null,
                 'slug' => $row->slug ?? null,
                 'values' => (object) $values,
@@ -159,11 +170,10 @@ final readonly class WordPressDraftInput
             $notices[$diagnostic] = ['position' => 0, 'code' => $diagnostic];
         }
 
-        return $this->journal->preview(
-            $sourceKey, 'wordpress:'.$mode.':v1', $snapshot ?? hash('sha256', $projection), $drafts, $complete,
-            $media, $mediaRoot,
-            ['blockers' => $blockers, 'notices' => [...array_values($notices), ...$bodyNotices, ...$hierarchyNotices]], $confirmedBlog,
-            mediaIncluded: true,
+        return new DraftSourceProjection(
+            'wordpress:'.$mode.':v1', $snapshot ?? hash('sha256', $projection), $drafts, $media,
+            ['blockers' => $blockers, 'notices' => [...array_values($notices), ...$bodyNotices, ...$hierarchyNotices]],
+            mediaIncluded: true, sourceAddress: $confirmedBlog, sourceReview: $sourceReview,
         );
     }
 
