@@ -8132,6 +8132,21 @@ The FastCGI deadline is not raised and no cache, worker, service or resource-flo
 Regression qualification, exact-head CI/review, development deployment and actual HTTP observations remain
 separate gates tracked on #303 and #287; this amendment grants no live commerce admission.
 
+### Amendment — Name-only MariaDB commerce readiness checks, 2026-12-09 (#612)
+
+Laravel 13.46 identifies JSON columns in MariaDB by inspecting check constraints when it reads full
+column descriptions. Commerce readiness checks need the column names. They now read those names from
+MariaDB's catalog on the write connection and continue to use the framework for table existence.
+The checks honor the active database, explicit qualifiers and the connection prefix. Column presence
+remains case-insensitive and separate from the existence of a base table or system-versioned table.
+A view can still supply column names. Results stay fresh across DDL and host callbacks. Full schema
+inspection elsewhere continues to use Laravel's JSON-aware descriptions.
+
+On PHP 8.5.12 and disposable MariaDB 11.4.14 databases, the same six historical-order privacy tests
+passed with 26 assertions in a stock, candidate, candidate, stock sequence using the Laravel 13.46 lock.
+Elapsed time was 90.59 and 92.47 seconds with the stock application and 44.97 and 43.27 seconds with
+the name-only checks. This comparison covers the selected test workloads on one host.
+
 ### Amendment — One allowance for a financial status read, 2026-10-20 (#287)
 
 An individual Stripe request's ten-second timeout did not bound a financial status refresh. Account identity,
