@@ -59,9 +59,10 @@ When refreshing the application source or dependency lock, update both Compose
 image tags with the first 12 characters of the source commit, the locked Filament
 and Livewire versions, and the first 12 characters of the SHA-256 digest of
 `app-dependencies/composer.lock` after `lock-`.
-Regenerate the fixture lock with the profile's PHP base and Composer against
-the pinned checkout's skeleton, local Core and Person packages, and the
-explicit Sanctum requirement.
+Resolve the fixture lock with the profile's PHP base and Composer against the
+pinned checkout's skeleton, local Core and Person packages, and the explicit
+Sanctum requirement. For a targeted dependency fix, update the named packages
+and dependencies they require, then review the lock diff before building.
 Keep the previous paired image available until the replacement has passed both
 qualification modes and the retained state has been verified.
 

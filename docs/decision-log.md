@@ -296,6 +296,12 @@ It preserves the reviewed blog and table prefix across credential replacement or
 admitted offline copy and one source snapshot. Existing approved actions resume from the saved report.
 The CLI, table, and internal profile shape are rehearsal surfaces. The adapter contract remains under #242.
 
+**Amended 2026-12-08 — Reviewable schema proposals in the first adapter contract.** A source describes its
+types and fields for review. Core previews content against the Site's existing schema. An operator who needs to
+change that schema uses the separate Blueprint workflow, then prepares a fresh content preview. This keeps the
+same destination preconditions for CSV, JSON and WordPress. A migration-specific schema writer would need its own
+approval, failure recovery and replay evidence on each supported database. See [#242](https://github.com/adamgreenwell/kitsune/issues/242).
+
 ---
 
 ## ADR-008 — Build on full Filament v5 panels
@@ -1740,6 +1746,13 @@ records the fixture and the application checks. The [PHP 8.4](https://github.com
 [PHP 8.5](https://github.com/adamgreenwell/kitsune/actions/runs/47798856567/job/146559513154), and
 [Unicode custody](https://github.com/adamgreenwell/kitsune/actions/runs/47798856567/job/146559513012)
 jobs separately qualify fresh schemas on MariaDB 11.4.14.
+
+**Amended 2026-12-08 — separate MySQL commerce lifecycle checks.** One PHP 8.5 MySQL job reached the 105-minute
+limit. The seven CommerceLifecycle test classes accounted for 47 minutes on that runner. For each PHP version,
+a MySQL job runs that group against its own service and the original MySQL job runs every other test. The two
+selections cover the full test inventory without overlap. SQLite, PostgreSQL and MariaDB still run the full
+suite in their existing jobs, and the default SQLite suite remains service-free.
+[Timed-out MySQL job](https://github.com/adamgreenwell/kitsune/actions/runs/48051195024/job/147425147039)
 
 ---
 
