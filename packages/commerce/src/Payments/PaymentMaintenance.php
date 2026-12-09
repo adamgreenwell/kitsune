@@ -14,6 +14,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Connection;
 use Kitsune\Commerce\Models\Order;
 use Kitsune\Commerce\Orders\OrderLocks;
+use Kitsune\Commerce\Schema\RequiredColumns;
 use Kitsune\Core\Models\Site;
 use Kitsune\Core\Modules\ModuleDiscovery;
 use Kitsune\Core\Tenancy\Context;
@@ -226,7 +227,7 @@ final class PaymentMaintenance
     {
         $module = $connection->table('modules')->useWritePdo()->where('handle', 'kitsune/commerce')->where('is_enabled', true)->first();
         if ($this->context->orgId() === null || $module === null || $module->version !== ModuleDiscovery::version('kitsune/commerce')
-            || ! $connection->getSchemaBuilder()->hasColumn(CheckoutAttempts::TABLE, 'confirmation_replay_count')) {
+            || ! RequiredColumns::present($connection, CheckoutAttempts::TABLE, ['confirmation_replay_count'])) {
             throw new CheckoutRefused('setup');
         }
     }
