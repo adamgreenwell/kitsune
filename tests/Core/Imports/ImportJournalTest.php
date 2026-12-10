@@ -1853,6 +1853,34 @@ it('streams a local WXR export through the operator command for the confirmed bl
         expect($run($blog))->toBe([0, $plan->report()])
             ->and($run($blog, 'preview', ['--source-review' => true, '--format' => 'json'])[0])->toBe(1);
 
+        $creator = '<author:creator xmlns:author="http://purl.org/dc/elements/1.1/"><![CDATA[fixture-post-author]]></author:creator>';
+        file_put_contents($xml, str_replace('</item>', $creator.'</item>', $fixture));
+        [$exit, $authorBytes] = $run($blog);
+        $withAuthor = ImportPlan::restore($authorBytes);
+        expect($exit)->toBe(0)
+            ->and($withAuthor->records)->toBe($plan->records)
+            ->and($withAuthor->sourceNotices)->toBe([...$plan->sourceNotices, ['position' => 0, 'code' => 'wordpress-authorship-not-imported']])
+            ->and($withAuthor->digest())->not->toBe($plan->digest())
+            ->and($authorBytes)->not->toContain('fixture-post-author')
+            ->and(Entry::count())->toBe(0);
+        foreach (['<![CDATA[ ]]>', ''] as $blank) {
+            file_put_contents($xml, str_replace('</item>', str_replace('<![CDATA[fixture-post-author]]>', $blank, $creator).'</item>', $fixture));
+            [$exit, $blankAuthor] = $run($blog);
+            expect($exit)->toBe(0)->and(ImportPlan::restore($blankAuthor)->sourceNotices)->toBe($plan->sourceNotices);
+        }
+        $unmappedAuthor = str_replace(
+            ['<wp:post_type>post</wp:post_type>', '</item>'],
+            ['<wp:post_type>page</wp:post_type>', $creator.'</item>'],
+            $fixture,
+        );
+        file_put_contents($xml, $unmappedAuthor);
+        [$exit, $unmappedBytes] = $run($blog);
+        $unmapped = ImportPlan::restore($unmappedBytes);
+        expect($exit)->toBe(1)->and($unmapped->records)->toBe([])
+            ->and(array_column($unmapped->sourceNotices, 'code'))->not->toContain('wordpress-authorship-not-imported')
+            ->and($unmappedBytes)->not->toContain('fixture-post-author');
+        file_put_contents($xml, $fixture);
+
         $comments = <<<'XML'
             <wp:comment><wp:comment_author>Fixture Reader</wp:comment_author>
               <wp:comment_author_email>reader@example.test</wp:comment_author_email>
@@ -2313,6 +2341,21 @@ it('previews offline WordPress taxonomy from a read-only source snapshot', funct
             ->and(ImportPlan::restore($changedExcerpt)->digest())->not->toBe($excerptPlan->digest())
             ->and($changedExcerpt)->not->toContain('Changed source excerpt');
         $source->table($prefix.'posts')->where('ID', 20)->update(['post_excerpt' => '']);
+        expect($preview())->toBe([0, $bytes])->and(Entry::count())->toBe(0);
+
+        $source->statement("ALTER TABLE `{$prefix}posts` ADD COLUMN POST_AUTHOR BIGINT UNSIGNED NOT NULL DEFAULT 0");
+        expect($preview())->toBe([0, $bytes]);
+        $source->table($prefix.'posts')->where('ID', 20)->update(['post_author' => '7654321980123456789']);
+        [$status, $authorBytes] = $preview();
+        $withAuthor = ImportPlan::restore($authorBytes);
+        expect($status)->toBe(0)
+            ->and($withAuthor->records)->toBe($plan->records)
+            ->and($withAuthor->sourceNotices)->toBe([...$plan->sourceNotices, ['position' => 0, 'code' => 'wordpress-authorship-not-imported']])
+            ->and($withAuthor->digest())->not->toBe($plan->digest())
+            ->and($authorBytes)->not->toContain('7654321980123456789');
+        $source->table($prefix.'posts')->where('ID', 20)->update(['post_author' => 2]);
+        expect($preview())->toBe([0, $authorBytes]);
+        $source->table($prefix.'posts')->where('ID', 20)->update(['post_author' => 0]);
         expect($preview())->toBe([0, $bytes])->and(Entry::count())->toBe(0);
 
         $source->statement("ALTER TABLE `{$prefix}posts` ADD COLUMN COMMENT_COUNT BIGINT UNSIGNED NOT NULL DEFAULT 0");

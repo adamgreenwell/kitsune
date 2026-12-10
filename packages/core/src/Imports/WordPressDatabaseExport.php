@@ -148,12 +148,15 @@ final class WordPressDatabaseExport
         $comments = in_array('comment_count', $columns, true)
             ? ', CASE WHEN comment_count > 0 THEN CAST(comment_count AS CHAR) END AS comment_count'
             : '';
+        $author = in_array('post_author', $columns, true)
+            ? ', CASE WHEN post_author > 0 THEN 1 END AS has_author'
+            : '';
         $protection = in_array('post_password', $columns, true)
             ? ', CASE WHEN OCTET_LENGTH(post_password) > 0 THEN 1 END AS password_protected'
             : '';
         $posts = $source->query("SELECT CAST(ID AS CHAR) AS id, post_type AS type, post_status AS status,
             CAST(post_parent AS CHAR) AS parent, post_name AS slug, post_title AS title, post_date_gmt AS utc,
-            SHA2(CONVERT(post_content USING utf8mb4), 256) AS content_sha256{$excerpt}{$comments}{$protection}
+            SHA2(CONVERT(post_content USING utf8mb4), 256) AS content_sha256{$excerpt}{$comments}{$author}{$protection}
             FROM `{$prefix}posts` ORDER BY CAST(ID AS CHAR)");
         if ($posts === false) {
             throw new InvalidArgumentException('Unable to read WordPress posts.');
@@ -166,6 +169,11 @@ final class WordPressDatabaseExport
             }
             if (! isset($row['comment_count'])) {
                 unset($row['comment_count']);
+            }
+            if (isset($row['has_author'])) {
+                $row['has_author'] = true;
+            } else {
+                unset($row['has_author']);
             }
             if (isset($row['password_protected'])) {
                 $row['password_protected'] = true;
@@ -183,7 +191,7 @@ final class WordPressDatabaseExport
     private function optionalPostColumns(PDO $source, string $postsTable): array
     {
         $columns = $source->prepare("SELECT LOWER(COLUMN_NAME) FROM information_schema.COLUMNS
-            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME IN ('post_excerpt', 'comment_count', 'post_password')");
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME IN ('post_excerpt', 'comment_count', 'post_author', 'post_password')");
         if ($columns === false || ! $columns->execute([$postsTable])) {
             throw new InvalidArgumentException('Unable to inspect the selected WordPress post columns.');
         }

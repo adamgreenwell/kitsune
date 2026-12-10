@@ -129,6 +129,7 @@ final readonly class WordPressSourceInput
         $records = [];
         $attachments = [];
         $approved = [];
+        $hasSourceAuthorship = false;
         $unmatchedExclusions = $exclusions->rows ?? [];
         foreach ($source['rows'] as $row) {
             $id = $row['id'];
@@ -269,6 +270,7 @@ final readonly class WordPressSourceInput
                     'position' => count($records) + 1, 'code' => 'wordpress-taxonomy-links-not-imported', 'source_id' => $id,
                 ];
             }
+            $hasSourceAuthorship = $hasSourceAuthorship || isset($row['has_author']);
             $records[] = [
                 'source' => ['type' => $row['type'], 'id' => $id],
                 'parent_source_id' => $row['parent'],
@@ -280,6 +282,9 @@ final readonly class WordPressSourceInput
                 'slug' => $row['slug'],
                 'values' => (object) $values, 'media_references' => (object) $links,
             ];
+        }
+        if ($hasSourceAuthorship) {
+            $notices[] = ['position' => 0, 'code' => 'wordpress-authorship-not-imported'];
         }
         foreach (array_keys($inventory) as $unused) {
             $findings[] = ['code' => 'unmatched-inline-image-inventory', 'source_id' => (string) $unused];
