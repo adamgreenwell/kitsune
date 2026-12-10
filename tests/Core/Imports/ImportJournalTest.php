@@ -1853,6 +1853,25 @@ it('streams a local WXR export through the operator command for the confirmed bl
         expect($run($blog))->toBe([0, $plan->report()])
             ->and($run($blog, 'preview', ['--source-review' => true, '--format' => 'json'])[0])->toBe(1);
 
+        $comments = <<<'XML'
+            <wp:comment><wp:comment_author>Fixture Reader</wp:comment_author>
+              <wp:comment_author_email>reader@example.test</wp:comment_author_email>
+              <wp:comment_content><![CDATA[First fixture comment]]></wp:comment_content>
+              <wp:comment_approved>1</wp:comment_approved></wp:comment>
+            <wp:comment><wp:comment_content><![CDATA[Pending fixture comment]]></wp:comment_content>
+              <wp:comment_approved>0</wp:comment_approved></wp:comment>
+            XML;
+        file_put_contents($xml, str_replace('</item>', $comments.'</item>', $fixture));
+        [$exit, $commentBytes] = $run($blog);
+        $withComments = ImportPlan::restore($commentBytes);
+        expect($exit)->toBe(0)
+            ->and($withComments->records)->toBe($plan->records)
+            ->and($withComments->sourceNotices)->toHaveCount(count($plan->sourceNotices) + 1)
+            ->and($withComments->sourceNotices)->toContain(['position' => 1, 'code' => 'wordpress-comments-not-imported', 'source_id' => '17'])
+            ->and($withComments->digest())->not->toBe($plan->digest())
+            ->and($commentBytes)->not->toContain('Fixture Reader', 'reader@example.test', 'First fixture comment', 'Pending fixture comment')
+            ->and(Entry::count())->toBe(0);
+
         $excerpt = '<wxr:encoded xmlns:wxr="http://wordpress.org/export/1.2/excerpt/"><![CDATA[Native excerpt marker]]></wxr:encoded>';
         file_put_contents($xml, str_replace('</item>', $excerpt.'</item>', $fixture));
         [$exit, $excerptBytes] = $run($blog);
@@ -2294,6 +2313,25 @@ it('previews offline WordPress taxonomy from a read-only source snapshot', funct
             ->and(ImportPlan::restore($changedExcerpt)->digest())->not->toBe($excerptPlan->digest())
             ->and($changedExcerpt)->not->toContain('Changed source excerpt');
         $source->table($prefix.'posts')->where('ID', 20)->update(['post_excerpt' => '']);
+        expect($preview())->toBe([0, $bytes])->and(Entry::count())->toBe(0);
+
+        $source->statement("ALTER TABLE `{$prefix}posts` ADD COLUMN COMMENT_COUNT BIGINT UNSIGNED NOT NULL DEFAULT 0");
+        expect($preview())->toBe([0, $bytes]);
+        $source->table($prefix.'posts')->where('ID', 20)->update(['comment_count' => 2]);
+        [$status, $commentBytes] = $preview();
+        $withComments = ImportPlan::restore($commentBytes);
+        expect($status)->toBe(0)
+            ->and($withComments->records)->toBe($plan->records)
+            ->and($withComments->sourceNotices)->toHaveCount(count($plan->sourceNotices) + 1)
+            ->and($withComments->sourceNotices)->toContain(['position' => 1, 'code' => 'wordpress-comments-not-imported', 'source_id' => '20'])
+            ->and(json_decode($commentBytes, true, flags: JSON_THROW_ON_ERROR)['snapshot_sha256'])
+            ->not->toBe(json_decode($bytes, true, flags: JSON_THROW_ON_ERROR)['snapshot_sha256']);
+        $source->table($prefix.'posts')->where('ID', 20)->update(['comment_count' => 3]);
+        [$status, $changedComments] = $preview();
+        expect($status)->toBe(0)
+            ->and(json_decode($changedComments, true, flags: JSON_THROW_ON_ERROR)['snapshot_sha256'])
+            ->not->toBe(json_decode($commentBytes, true, flags: JSON_THROW_ON_ERROR)['snapshot_sha256']);
+        $source->table($prefix.'posts')->where('ID', 20)->update(['comment_count' => 0]);
         expect($preview())->toBe([0, $bytes])->and(Entry::count())->toBe(0);
 
         $source->statement("ALTER TABLE `{$prefix}posts` ADD COLUMN POST_PASSWORD VARCHAR(255) NOT NULL DEFAULT ''");

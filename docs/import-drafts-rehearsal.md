@@ -177,6 +177,13 @@ Raw WordPress previews report `wordpress-excerpt-not-imported` for mapped
 records with a native excerpt. Review the affected source records and carry the
 excerpt into a destination field when it matters to the migration.
 
+Raw WordPress previews report `wordpress-comments-not-imported` for mapped records
+with comment entries in the WXR export or a positive stored post comment count in
+an offline database. The notice identifies the affected post by source ID and
+report position. Comment text, identities, IP addresses, and metadata stay in
+source custody. The stored count can omit pending or other uncounted comments.
+Inventory those separately if they are in scope for the migration.
+
 Raw WordPress previews hold mapped posts that have a source password, including
 metadata-only imports. The finding identifies the source ID. The post and its
 former address stay out of the draft report. Keep the restricted post in source

@@ -175,6 +175,11 @@ final readonly class WordPressSourceInput
                     'position' => count($records) + 1, 'code' => 'wordpress-excerpt-not-imported', 'source_id' => $id,
                 ];
             }
+            if (isset($row['comment_count'])) {
+                $notices[] = [
+                    'position' => count($records) + 1, 'code' => 'wordpress-comments-not-imported', 'source_id' => $id,
+                ];
+            }
 
             [$values, $links, $issues] = self::recordFields($fields[$row['type']] ?? [], $row['meta']);
             foreach ($issues as $field => $code) {
