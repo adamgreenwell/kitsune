@@ -1806,12 +1806,22 @@ it('streams a local WXR export through the operator command for the confirmed bl
         expect($run('https://fixture.example.test/other')[0])->toBe(1);
         [$exit, $bytes] = $run($blog);
         $plan = ImportPlan::restore($bytes);
-        expect($exit)->toBe(0)->and($plan->sourceNotices)->toHaveCount(4)
+        $publicationNotice = ['position' => 0, 'code' => 'wordpress-publication-date-not-imported'];
+        expect($exit)->toBe(0)->and($plan->sourceNotices)->toHaveCount(5)
+            ->toContain($publicationNotice)
             ->and($plan->records[0]['source_id'])->toBe('17')
             ->and($plan->records[0]['title'])->toBe('Café & field notes &amp; labels ’')
             ->and($plan->sourceAddress)->toBe($blog)
-            ->and($bytes)->not->toContain('Original body')
+            ->and($bytes)->not->toContain('Original body', '2025-01-01 12:00:00')
             ->and(Entry::count())->toBe(0);
+
+        foreach (['', ' ', '0000-00-00 00:00:00'] as $undated) {
+            file_put_contents($xml, str_replace('2025-01-01 12:00:00', $undated, $fixture));
+            [$exit, $undatedBytes] = $run($blog);
+            $undatedPlan = ImportPlan::restore($undatedBytes);
+            expect($exit)->toBe(0)->and($undatedPlan->records)->toBe($plan->records)
+                ->and($undatedPlan->sourceNotices)->not->toContain($publicationNotice);
+        }
 
         file_put_contents($xml, str_replace(
             '<![CDATA[Café &amp; field notes &amp;amp; labels &#8217;]]>',
@@ -1877,7 +1887,9 @@ it('streams a local WXR export through the operator command for the confirmed bl
         [$exit, $unmappedBytes] = $run($blog);
         $unmapped = ImportPlan::restore($unmappedBytes);
         expect($exit)->toBe(1)->and($unmapped->records)->toBe([])
-            ->and(array_column($unmapped->sourceNotices, 'code'))->not->toContain('wordpress-authorship-not-imported')
+            ->and(array_column($unmapped->sourceNotices, 'code'))->not->toContain(
+                'wordpress-authorship-not-imported', 'wordpress-publication-date-not-imported',
+            )
             ->and($unmappedBytes)->not->toContain('fixture-post-author');
         file_put_contents($xml, $fixture);
 
@@ -1954,7 +1966,8 @@ it('streams a local WXR export through the operator command for the confirmed bl
         [$exit, $bytes] = $run($blog);
         $taxonomy = ImportPlan::restore($bytes);
         expect($exit)->toBe(0)
-            ->and($taxonomy->sourceNotices)->toHaveCount(5)
+            ->and($taxonomy->sourceNotices)->toHaveCount(6)
+            ->toContain($publicationNotice)
             ->toContain(['position' => 2, 'code' => 'wordpress-taxonomy-links-not-imported', 'source_id' => '18'])
             ->and($taxonomy->records[0])->toBe($plan->records[0])
             ->and($bytes)->not->toContain('Route review', 'route-review', 'Operations desk', 'post_tag');
@@ -2309,7 +2322,10 @@ it('previews offline WordPress taxonomy from a read-only source snapshot', funct
         $source->statement("ALTER TABLE `{$prefix}term_relationships` ENGINE=InnoDB");
         [$status, $bytes] = $preview();
         $plan = ImportPlan::restore($bytes);
+        $publicationNotice = ['position' => 0, 'code' => 'wordpress-publication-date-not-imported'];
         expect($status)->toBe(0)->and($plan->complete)->toBeTrue()
+            ->and($plan->sourceNotices)->toContain($publicationNotice)
+            ->and($bytes)->not->toContain('2025-01-01 12:00:00')
             ->and(array_column($plan->records, 'title'))->toContain('News & Views &amp; notes')
             ->and(array_column($plan->sourceNotices, 'code'))->not->toContain('wordpress-taxonomy-links-not-imported')
             ->and($plan->sourceNotices)->toContain(['position' => 1, 'code' => 'wordpress-featured-image-not-imported', 'source_id' => '20'])
@@ -2325,6 +2341,19 @@ it('previews offline WordPress taxonomy from a read-only source snapshot', funct
             ->and($review->sourceReview?->addressLimitation)->toBe('wordpress-database-address-inventory-unavailable')
             ->and($review->coverage)->toBe(['content', 'media'])
             ->and($source->getPdo()->inTransaction())->toBeFalse();
+
+        $source->table($prefix.'posts')->where('ID', 20)->update(['post_status' => 'draft']);
+        [$status, $draftBytes] = $preview();
+        $draftPlan = ImportPlan::restore($draftBytes);
+        expect($status)->toBe(0)->and($draftPlan->records)->toBe($plan->records)
+            ->and($draftPlan->sourceNotices)->not->toContain($publicationNotice);
+        $source->table($prefix.'posts')->where('ID', 20)->update(['post_status' => 'publish', 'post_date_gmt' => null]);
+        [$status, $undatedBytes] = $preview();
+        $undatedPlan = ImportPlan::restore($undatedBytes);
+        expect($status)->toBe(0)->and($undatedPlan->records)->toBe($plan->records)
+            ->and($undatedPlan->sourceNotices)->not->toContain($publicationNotice);
+        $source->table($prefix.'posts')->where('ID', 20)->update(['post_date_gmt' => '2025-01-01 12:00:00']);
+        expect($preview())->toBe([0, $bytes]);
 
         $source->statement("ALTER TABLE `{$prefix}posts` ADD COLUMN post_excerpt TEXT NULL");
         expect($preview())->toBe([0, $bytes]);

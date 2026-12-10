@@ -184,6 +184,12 @@ stay in source custody. Review attribution separately before publishing the
 imported drafts. An unchanged saved report retains its original approval. A
 fresh preview that adds the notice requires a fresh approval.
 
+Raw WordPress previews add one `wordpress-publication-date-not-imported` notice
+when a proposed draft comes from a published post with a stored UTC publication
+date. The original date stays in the WXR export or offline database. If the
+destination needs it for display or ordering, review the source date and record
+it in a destination field before publishing the draft.
+
 Raw WordPress previews report `wordpress-comments-not-imported` for mapped records
 with comment entries in the WXR export or a positive stored post comment count in
 an offline database. The notice identifies the affected post by source ID and

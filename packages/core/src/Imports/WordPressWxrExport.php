@@ -27,7 +27,7 @@ use XMLReader;
  * @phpstan-type Term array{taxonomy: string, id: string, slug: string, title: string, parent: string, missing_definition?: true, parent_id?: string}
  * @phpstan-type Membership array{taxonomy: string, slug: string}
  * @phpstan-type Source array{sha256: string, blog: string, rows: list<SourceRow>, terms?: list<Term>, table_prefix?: string}
- * @phpstan-type SourceRow array{id: string, type: string, status: string, parent: string, slug: string, title: string, utc: string, content_sha256: string, excerpt_sha256?: string, comment_count?: string, has_author?: true, password_protected?: true, body?: string, body_finding?: string, permalink?: string, has_taxonomy_links?: true, memberships?: list<Membership>, unresolved_taxonomy_membership?: true, meta: array<string, list<?string>>}
+ * @phpstan-type SourceRow array{id: string, type: string, status: string, parent: string, slug: string, title: string, utc: ?string, content_sha256: string, excerpt_sha256?: string, comment_count?: string, has_author?: true, password_protected?: true, body?: string, body_finding?: string, permalink?: string, has_taxonomy_links?: true, memberships?: list<Membership>, unresolved_taxonomy_membership?: true, meta: array<string, list<?string>>}
  */
 final class WordPressWxrExport
 {
