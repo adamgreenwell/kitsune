@@ -112,13 +112,12 @@ origin_archive=$(docker image inspect --format '{{index .Config.Labels "org.kits
 
 worker=("${common[@]}" --user 33:33 --cap-drop ALL --mount "type=bind,src=$root/bin,dst=/tools,readonly" --entrypoint php)
 metadata=$(docker run "${worker[@]}" "$origin_image" -d log_errors=1 -d error_log=/dev/stderr /tools/self-host-docker-upgrade.php origin)
-recover_mount=()
 if [[ "$phase" == recover ]]; then
     restore=$7
     local_volume "$restore"
     [[ -z "$(docker ps -aq --filter "volume=$restore")" ]] || refuse 'the restore volume must be unattached'
     [[ "$restore" != "$data" && "$restore" != "$custody" ]] || refuse 'recovery needs a separate empty volume'
-    recover_mount=(--mount "type=volume,src=$restore,dst=/restored,volume-nocopy")
+    worker+=(--mount "type=volume,src=$restore,dst=/restored,volume-nocopy")
 fi
 
 if [[ "$phase" == confirm-private || "$phase" == begin-traffic || "$phase" == confirm-traffic ]]; then
@@ -167,7 +166,7 @@ exec docker run "${worker[@]}" \
     --mount "type=bind,src=$controls,dst=/controls,readonly" \
     --mount "type=volume,src=$data,dst=/var/lib/kitsune,volume-nocopy" \
     --mount "type=volume,src=$custody,dst=/custody,volume-nocopy" \
-    "${recover_mount[@]}" --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+    --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
     --tmpfs /srv/kitsune/bootstrap/cache:rw,nosuid,nodev,uid=33,gid=33,mode=0700 \
     "$target_image" -d log_errors=1 -d error_log=/dev/stderr /tools/self-host-docker-upgrade.php \
     "$phase" "$platform" "${origin_image#sha256:}" "${target_image#sha256:}" "$origin_archive" "$data_binding" "$metadata"
