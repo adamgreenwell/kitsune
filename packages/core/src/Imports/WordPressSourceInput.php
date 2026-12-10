@@ -161,6 +161,15 @@ final readonly class WordPressSourceInput
                 continue;
             }
 
+            $bodyField = $bodyFields[$row['type']] ?? null;
+            if (isset($row['password_protected'])) {
+                $findings[] = $bodyField === null
+                    ? ['code' => 'password-protected-row-needs-review', 'source_id' => $id]
+                    : ['code' => $row['body_finding'] ?? 'body-is-password-protected', 'source_id' => $id, 'field' => $bodyField];
+
+                continue;
+            }
+
             if (isset($row['excerpt_sha256'])) {
                 $notices[] = [
                     'position' => count($records) + 1, 'code' => 'wordpress-excerpt-not-imported', 'source_id' => $id,
@@ -176,7 +185,6 @@ final readonly class WordPressSourceInput
                     'position' => count($records) + 1, 'code' => 'wordpress-featured-image-not-imported', 'source_id' => $id,
                 ];
             }
-            $bodyField = $bodyFields[$row['type']] ?? null;
             if ($bodyField === null) {
                 $metadataOnly = true;
             } else {
@@ -329,7 +337,8 @@ final readonly class WordPressSourceInput
             $limitation = 'wordpress-former-address-types-unselected';
         } else {
             foreach ($rows as $row) {
-                if ($row['type'] === 'attachment' || $row['status'] !== 'publish' || ! isset($mappedTypes[$row['type']])) {
+                if (isset($row['password_protected']) || $row['type'] === 'attachment'
+                    || $row['status'] !== 'publish' || ! isset($mappedTypes[$row['type']])) {
                     continue;
                 }
                 $url = $row['permalink'] ?? null;
