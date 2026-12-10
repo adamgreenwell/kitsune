@@ -2296,6 +2296,24 @@ it('previews offline WordPress taxonomy from a read-only source snapshot', funct
         $source->table($prefix.'posts')->where('ID', 20)->update(['post_excerpt' => '']);
         expect($preview())->toBe([0, $bytes])->and(Entry::count())->toBe(0);
 
+        $source->statement("ALTER TABLE `{$prefix}posts` ADD COLUMN POST_PASSWORD VARCHAR(255) NOT NULL DEFAULT ''");
+        expect($preview())->toBe([0, $bytes]);
+        $source->table($prefix.'posts')->where('ID', 20)->update(['post_password' => 'fixture-db-password']);
+        [$status, $protectedBytes] = $preview();
+        $protected = ImportPlan::restore($protectedBytes);
+        expect($status)->toBe(1)
+            ->and($protected->complete)->toBeFalse()
+            ->and($protected->findings)->toContain([
+                'position' => 0, 'code' => 'wordpress-finding-password-protected-row-needs-review', 'source_id' => '20',
+            ])
+            ->and(array_column($protected->records, 'source_type'))->not->toContain('post')
+            ->and($protectedBytes)->not->toContain('fixture-db-password', 'Café')
+            ->and(fn () => $this->journal->apply($protected->report(), $protected->digest()))->toThrow(DomainException::class)
+            ->and($source->table($prefix.'posts')->where('ID', 20)->value('post_password'))->toBe('fixture-db-password')
+            ->and(Entry::count())->toBe(0);
+        $source->table($prefix.'posts')->where('ID', 20)->update(['post_password' => '']);
+        expect($preview())->toBe([0, $bytes]);
+
         $writer = $source->getPdo();
         $writer->exec('SET SESSION lock_wait_timeout = 1');
         $checkpoint = new class($source->getConfig(), $writer, $prefix) extends PDO
@@ -3503,7 +3521,8 @@ it('plans the selected WordPress rich text field and writes only reviewed draft 
           <channel>
             <wp:wxr_version>1.2</wp:wxr_version>
             <wp:base_blog_url>https://fixture.example.test/blog</wp:base_blog_url>
-            <item><title>Article</title><wp:post_id>17</wp:post_id><wp:post_type>post</wp:post_type>
+            <item><title>Article</title><link>https://fixture.example.test/blog/article</link>
+              <wp:post_id>17</wp:post_id><wp:post_type>post</wp:post_type>
               <wp:status>publish</wp:status><wp:post_parent>0</wp:post_parent><wp:post_name>article</wp:post_name>
               <wp:post_password>PASSWORD</wp:post_password><wp:post_date_gmt>2025-01-01 12:00:00</wp:post_date_gmt>
               <content:encoded><![CDATA[BODY]]></content:encoded>
@@ -3774,6 +3793,32 @@ it('plans the selected WordPress rich text field and writes only reviewed draft 
             ->and(array_column(ImportPlan::restore($protectedBytes)->findings, 'code'))->toContain('wordpress-finding-body-is-password-protected')
             ->and($protectedBytes)->not->toContain('fixture-password', 'with emphasis')
             ->and($preview($fullBody, override: ['--wordpress-body' => ['post=unavailable']])[0])->toBe(1);
+
+        [$protectedStatus, $protectedBytes] = $preview($fullBody, '<![CDATA[fixture-password]]>', [
+            '--wordpress-body' => [], '--source-review' => true,
+        ]);
+        $protected = ImportPlan::restore($protectedBytes);
+        expect($protectedStatus)->toBe(1)
+            ->and($protected->complete)->toBeFalse()
+            ->and($protected->findings)->toContain([
+                'position' => 0, 'code' => 'wordpress-finding-password-protected-row-needs-review', 'source_id' => '17',
+            ])
+            ->and($protected->records)->toBe([])
+            ->and($protected->sourceReview?->formerAddresses)->toBe([])
+            ->and((new WordPressWxrExport)->addressInventory(
+                $export, 'https://fixture.example.test/blog', 'wordpress-body-fixture', ['post'],
+            )['addresses'])->toBe([])
+            ->and($protectedBytes)->not->toContain('fixture-password', 'with emphasis', 'blog/article')
+            ->and(fn () => $this->journal->apply($protected->report(), $protected->digest()))->toThrow(DomainException::class)
+            ->and(ImportSource::count())->toBe(0)
+            ->and(Entry::count())->toBe(0);
+
+        expect($preview($fullBody)[0])->toBe(0)
+            ->and((new WordPressWxrExport)->addressInventory(
+                $export, 'https://fixture.example.test/blog', 'wordpress-body-fixture', ['post'],
+            )['addresses'])->toBe([
+                ['source_type' => 'post', 'source_id' => '17', 'url' => 'https://fixture.example.test/blog/article'],
+            ]);
 
         $command = [
             'action' => 'apply', 'path' => $report, '--org' => 'home', '--site' => 'home', '--approval' => $plan->digest(),

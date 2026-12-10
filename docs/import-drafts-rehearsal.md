@@ -177,6 +177,12 @@ Raw WordPress previews report `wordpress-excerpt-not-imported` for mapped
 records with a native excerpt. Review the affected source records and carry the
 excerpt into a destination field when it matters to the migration.
 
+Raw WordPress previews hold mapped posts that have a source password, including
+metadata-only imports. The finding identifies the source ID. The post and its
+former address stay out of the draft report. Keep the restricted post in source
+custody and prepare a fresh export or offline copy that excludes it if the
+rehearsal covers public content only.
+
 The raw WXR preview uses `wordpress-taxonomy-links-not-imported` for records
 with WordPress term assignments. These include default categories, tags, post
 formats and custom taxonomies. The notice identifies the post and its position

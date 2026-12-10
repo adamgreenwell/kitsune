@@ -27,7 +27,7 @@ use XMLReader;
  * @phpstan-type Term array{taxonomy: string, id: string, slug: string, title: string, parent: string, missing_definition?: true, parent_id?: string}
  * @phpstan-type Membership array{taxonomy: string, slug: string}
  * @phpstan-type Source array{sha256: string, blog: string, rows: list<SourceRow>, terms?: list<Term>, table_prefix?: string}
- * @phpstan-type SourceRow array{id: string, type: string, status: string, parent: string, slug: string, title: string, utc: string, content_sha256: string, excerpt_sha256?: string, body?: string, body_finding?: string, permalink?: string, has_taxonomy_links?: true, memberships?: list<Membership>, unresolved_taxonomy_membership?: true, meta: array<string, list<?string>>}
+ * @phpstan-type SourceRow array{id: string, type: string, status: string, parent: string, slug: string, title: string, utc: string, content_sha256: string, excerpt_sha256?: string, password_protected?: true, body?: string, body_finding?: string, permalink?: string, has_taxonomy_links?: true, memberships?: list<Membership>, unresolved_taxonomy_membership?: true, meta: array<string, list<?string>>}
  */
 final class WordPressWxrExport
 {
@@ -230,10 +230,17 @@ final class WordPressWxrExport
         if (is_string($excerpt) && $excerpt !== '') {
             $parts['excerpt_sha256'] = hash('sha256', $excerpt);
         }
+        if ($xpath->evaluate('boolean(wp:post_password/*)', $item) === true) {
+            throw new InvalidArgumentException('A WXR password marker contains an unexpected element.');
+        }
+        $protected = $xpath->evaluate('boolean(wp:post_password[string-length(.) > 0])', $item) === true;
+        if ($protected) {
+            $parts['password_protected'] = true;
+        }
         if (preg_match('/^[1-9][0-9]{0,63}$/D', $parts['id']) !== 1) {
             throw new InvalidArgumentException('A WXR item has an invalid post ID.');
         }
-        if ($parts['type'] !== 'attachment' && $parts['status'] === 'publish' && in_array($parts['type'], $addressTypes, true)) {
+        if (! $protected && $parts['type'] !== 'attachment' && $parts['status'] === 'publish' && in_array($parts['type'], $addressTypes, true)) {
             try {
                 $parts['permalink'] = self::permalink($xpath, $item, $parts['id']);
             } catch (InvalidArgumentException $failure) {
@@ -263,7 +270,7 @@ final class WordPressWxrExport
             $password = $xpath->query('wp:post_password', $item);
             $body = match (true) {
                 $password === false || $password->length !== 1 => ['body_finding' => 'body-password-status-unavailable'],
-                default => $bodies->collect($content, self::text($password->item(0)) !== ''),
+                default => $bodies->collect($content, $protected),
             };
         }
 
