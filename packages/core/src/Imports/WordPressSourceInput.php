@@ -129,6 +129,8 @@ final readonly class WordPressSourceInput
         $records = [];
         $attachments = [];
         $approved = [];
+        $hasSourceAuthorship = false;
+        $hasSourcePublicationDate = false;
         $unmatchedExclusions = $exclusions->rows ?? [];
         foreach ($source['rows'] as $row) {
             $id = $row['id'];
@@ -161,9 +163,23 @@ final readonly class WordPressSourceInput
                 continue;
             }
 
+            $bodyField = $bodyFields[$row['type']] ?? null;
+            if (isset($row['password_protected'])) {
+                $findings[] = $bodyField === null
+                    ? ['code' => 'password-protected-row-needs-review', 'source_id' => $id]
+                    : ['code' => $row['body_finding'] ?? 'body-is-password-protected', 'source_id' => $id, 'field' => $bodyField];
+
+                continue;
+            }
+
             if (isset($row['excerpt_sha256'])) {
                 $notices[] = [
                     'position' => count($records) + 1, 'code' => 'wordpress-excerpt-not-imported', 'source_id' => $id,
+                ];
+            }
+            if (isset($row['comment_count'])) {
+                $notices[] = [
+                    'position' => count($records) + 1, 'code' => 'wordpress-comments-not-imported', 'source_id' => $id,
                 ];
             }
 
@@ -176,7 +192,6 @@ final readonly class WordPressSourceInput
                     'position' => count($records) + 1, 'code' => 'wordpress-featured-image-not-imported', 'source_id' => $id,
                 ];
             }
-            $bodyField = $bodyFields[$row['type']] ?? null;
             if ($bodyField === null) {
                 $metadataOnly = true;
             } else {
@@ -256,6 +271,9 @@ final readonly class WordPressSourceInput
                     'position' => count($records) + 1, 'code' => 'wordpress-taxonomy-links-not-imported', 'source_id' => $id,
                 ];
             }
+            $hasSourceAuthorship = $hasSourceAuthorship || isset($row['has_author']);
+            $hasSourcePublicationDate = $hasSourcePublicationDate
+                || ($row['status'] === 'publish' && ! in_array(trim($row['utc'] ?? ''), ['', '0000-00-00 00:00:00'], true));
             $records[] = [
                 'source' => ['type' => $row['type'], 'id' => $id],
                 'parent_source_id' => $row['parent'],
@@ -267,6 +285,12 @@ final readonly class WordPressSourceInput
                 'slug' => $row['slug'],
                 'values' => (object) $values, 'media_references' => (object) $links,
             ];
+        }
+        if ($hasSourcePublicationDate) {
+            $notices[] = ['position' => 0, 'code' => 'wordpress-publication-date-not-imported'];
+        }
+        if ($hasSourceAuthorship) {
+            $notices[] = ['position' => 0, 'code' => 'wordpress-authorship-not-imported'];
         }
         foreach (array_keys($inventory) as $unused) {
             $findings[] = ['code' => 'unmatched-inline-image-inventory', 'source_id' => (string) $unused];
@@ -329,7 +353,8 @@ final readonly class WordPressSourceInput
             $limitation = 'wordpress-former-address-types-unselected';
         } else {
             foreach ($rows as $row) {
-                if ($row['type'] === 'attachment' || $row['status'] !== 'publish' || ! isset($mappedTypes[$row['type']])) {
+                if (isset($row['password_protected']) || $row['type'] === 'attachment'
+                    || $row['status'] !== 'publish' || ! isset($mappedTypes[$row['type']])) {
                     continue;
                 }
                 $url = $row['permalink'] ?? null;

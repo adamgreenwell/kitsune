@@ -990,4 +990,23 @@ describe('whether a local disk can hold anything', function (): void {
         'there' => ['/there', true],
         'there, written with a trailing slash' => ['/there/', true],
     ]);
+
+    it('refuses a dangling link inside a local disk root or a configured prefix', function (string $disk): void {
+        symlink($this->base.'/missing', $this->base.'/there/link');
+        config([
+            'filesystems.disks.base' => ['driver' => 'local', 'root' => $this->base.'/there'],
+            'filesystems.disks.local-dangling' => ['driver' => 'local', 'root' => $this->base.'/there/link/subdirectory'],
+            'filesystems.disks.scope-dangling' => ['driver' => 'scoped', 'disk' => 'base', 'prefix' => 'link/subdirectory'],
+            'filesystems.disks.read-through-dangling' => [
+                'driver' => 'read-through',
+                'primary' => 'base',
+                'fallback' => ['driver' => 'local', 'root' => $this->base.'/there'],
+                'prefix' => 'link/subdirectory',
+            ],
+        ]);
+
+        expect(fn () => MediaDisks::refuseDanglingRoots(config(), $disk))
+            ->toThrow(RuntimeException::class, 'a local root passes through a link without a target directory')
+            ->and(file_exists($this->base.'/missing'))->toBeFalse();
+    })->with(['local-dangling', 'scope-dangling', 'read-through-dangling']);
 });

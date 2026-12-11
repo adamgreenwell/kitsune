@@ -1806,12 +1806,22 @@ it('streams a local WXR export through the operator command for the confirmed bl
         expect($run('https://fixture.example.test/other')[0])->toBe(1);
         [$exit, $bytes] = $run($blog);
         $plan = ImportPlan::restore($bytes);
-        expect($exit)->toBe(0)->and($plan->sourceNotices)->toHaveCount(4)
+        $publicationNotice = ['position' => 0, 'code' => 'wordpress-publication-date-not-imported'];
+        expect($exit)->toBe(0)->and($plan->sourceNotices)->toHaveCount(5)
+            ->toContain($publicationNotice)
             ->and($plan->records[0]['source_id'])->toBe('17')
             ->and($plan->records[0]['title'])->toBe('Café & field notes &amp; labels ’')
             ->and($plan->sourceAddress)->toBe($blog)
-            ->and($bytes)->not->toContain('Original body')
+            ->and($bytes)->not->toContain('Original body', '2025-01-01 12:00:00')
             ->and(Entry::count())->toBe(0);
+
+        foreach (['', ' ', '0000-00-00 00:00:00'] as $undated) {
+            file_put_contents($xml, str_replace('2025-01-01 12:00:00', $undated, $fixture));
+            [$exit, $undatedBytes] = $run($blog);
+            $undatedPlan = ImportPlan::restore($undatedBytes);
+            expect($exit)->toBe(0)->and($undatedPlan->records)->toBe($plan->records)
+                ->and($undatedPlan->sourceNotices)->not->toContain($publicationNotice);
+        }
 
         file_put_contents($xml, str_replace(
             '<![CDATA[Café &amp; field notes &amp;amp; labels &#8217;]]>',
@@ -1852,6 +1862,55 @@ it('streams a local WXR export through the operator command for the confirmed bl
         file_put_contents($schema, '{"blocked":false,"groups":[]}');
         expect($run($blog))->toBe([0, $plan->report()])
             ->and($run($blog, 'preview', ['--source-review' => true, '--format' => 'json'])[0])->toBe(1);
+
+        $creator = '<author:creator xmlns:author="http://purl.org/dc/elements/1.1/"><![CDATA[fixture-post-author]]></author:creator>';
+        file_put_contents($xml, str_replace('</item>', $creator.'</item>', $fixture));
+        [$exit, $authorBytes] = $run($blog);
+        $withAuthor = ImportPlan::restore($authorBytes);
+        expect($exit)->toBe(0)
+            ->and($withAuthor->records)->toBe($plan->records)
+            ->and($withAuthor->sourceNotices)->toBe([...$plan->sourceNotices, ['position' => 0, 'code' => 'wordpress-authorship-not-imported']])
+            ->and($withAuthor->digest())->not->toBe($plan->digest())
+            ->and($authorBytes)->not->toContain('fixture-post-author')
+            ->and(Entry::count())->toBe(0);
+        foreach (['<![CDATA[ ]]>', ''] as $blank) {
+            file_put_contents($xml, str_replace('</item>', str_replace('<![CDATA[fixture-post-author]]>', $blank, $creator).'</item>', $fixture));
+            [$exit, $blankAuthor] = $run($blog);
+            expect($exit)->toBe(0)->and(ImportPlan::restore($blankAuthor)->sourceNotices)->toBe($plan->sourceNotices);
+        }
+        $unmappedAuthor = str_replace(
+            ['<wp:post_type>post</wp:post_type>', '</item>'],
+            ['<wp:post_type>page</wp:post_type>', $creator.'</item>'],
+            $fixture,
+        );
+        file_put_contents($xml, $unmappedAuthor);
+        [$exit, $unmappedBytes] = $run($blog);
+        $unmapped = ImportPlan::restore($unmappedBytes);
+        expect($exit)->toBe(1)->and($unmapped->records)->toBe([])
+            ->and(array_column($unmapped->sourceNotices, 'code'))->not->toContain(
+                'wordpress-authorship-not-imported', 'wordpress-publication-date-not-imported',
+            )
+            ->and($unmappedBytes)->not->toContain('fixture-post-author');
+        file_put_contents($xml, $fixture);
+
+        $comments = <<<'XML'
+            <wp:comment><wp:comment_author>Fixture Reader</wp:comment_author>
+              <wp:comment_author_email>reader@example.test</wp:comment_author_email>
+              <wp:comment_content><![CDATA[First fixture comment]]></wp:comment_content>
+              <wp:comment_approved>1</wp:comment_approved></wp:comment>
+            <wp:comment><wp:comment_content><![CDATA[Pending fixture comment]]></wp:comment_content>
+              <wp:comment_approved>0</wp:comment_approved></wp:comment>
+            XML;
+        file_put_contents($xml, str_replace('</item>', $comments.'</item>', $fixture));
+        [$exit, $commentBytes] = $run($blog);
+        $withComments = ImportPlan::restore($commentBytes);
+        expect($exit)->toBe(0)
+            ->and($withComments->records)->toBe($plan->records)
+            ->and($withComments->sourceNotices)->toHaveCount(count($plan->sourceNotices) + 1)
+            ->and($withComments->sourceNotices)->toContain(['position' => 1, 'code' => 'wordpress-comments-not-imported', 'source_id' => '17'])
+            ->and($withComments->digest())->not->toBe($plan->digest())
+            ->and($commentBytes)->not->toContain('Fixture Reader', 'reader@example.test', 'First fixture comment', 'Pending fixture comment')
+            ->and(Entry::count())->toBe(0);
 
         $excerpt = '<wxr:encoded xmlns:wxr="http://wordpress.org/export/1.2/excerpt/"><![CDATA[Native excerpt marker]]></wxr:encoded>';
         file_put_contents($xml, str_replace('</item>', $excerpt.'</item>', $fixture));
@@ -1907,7 +1966,8 @@ it('streams a local WXR export through the operator command for the confirmed bl
         [$exit, $bytes] = $run($blog);
         $taxonomy = ImportPlan::restore($bytes);
         expect($exit)->toBe(0)
-            ->and($taxonomy->sourceNotices)->toHaveCount(5)
+            ->and($taxonomy->sourceNotices)->toHaveCount(6)
+            ->toContain($publicationNotice)
             ->toContain(['position' => 2, 'code' => 'wordpress-taxonomy-links-not-imported', 'source_id' => '18'])
             ->and($taxonomy->records[0])->toBe($plan->records[0])
             ->and($bytes)->not->toContain('Route review', 'route-review', 'Operations desk', 'post_tag');
@@ -2262,7 +2322,10 @@ it('previews offline WordPress taxonomy from a read-only source snapshot', funct
         $source->statement("ALTER TABLE `{$prefix}term_relationships` ENGINE=InnoDB");
         [$status, $bytes] = $preview();
         $plan = ImportPlan::restore($bytes);
+        $publicationNotice = ['position' => 0, 'code' => 'wordpress-publication-date-not-imported'];
         expect($status)->toBe(0)->and($plan->complete)->toBeTrue()
+            ->and($plan->sourceNotices)->toContain($publicationNotice)
+            ->and($bytes)->not->toContain('2025-01-01 12:00:00')
             ->and(array_column($plan->records, 'title'))->toContain('News & Views &amp; notes')
             ->and(array_column($plan->sourceNotices, 'code'))->not->toContain('wordpress-taxonomy-links-not-imported')
             ->and($plan->sourceNotices)->toContain(['position' => 1, 'code' => 'wordpress-featured-image-not-imported', 'source_id' => '20'])
@@ -2278,6 +2341,19 @@ it('previews offline WordPress taxonomy from a read-only source snapshot', funct
             ->and($review->sourceReview?->addressLimitation)->toBe('wordpress-database-address-inventory-unavailable')
             ->and($review->coverage)->toBe(['content', 'media'])
             ->and($source->getPdo()->inTransaction())->toBeFalse();
+
+        $source->table($prefix.'posts')->where('ID', 20)->update(['post_status' => 'draft']);
+        [$status, $draftBytes] = $preview();
+        $draftPlan = ImportPlan::restore($draftBytes);
+        expect($status)->toBe(0)->and($draftPlan->records)->toBe($plan->records)
+            ->and($draftPlan->sourceNotices)->not->toContain($publicationNotice);
+        $source->table($prefix.'posts')->where('ID', 20)->update(['post_status' => 'publish', 'post_date_gmt' => null]);
+        [$status, $undatedBytes] = $preview();
+        $undatedPlan = ImportPlan::restore($undatedBytes);
+        expect($status)->toBe(0)->and($undatedPlan->records)->toBe($plan->records)
+            ->and($undatedPlan->sourceNotices)->not->toContain($publicationNotice);
+        $source->table($prefix.'posts')->where('ID', 20)->update(['post_date_gmt' => '2025-01-01 12:00:00']);
+        expect($preview())->toBe([0, $bytes]);
 
         $source->statement("ALTER TABLE `{$prefix}posts` ADD COLUMN post_excerpt TEXT NULL");
         expect($preview())->toBe([0, $bytes]);
@@ -2295,6 +2371,58 @@ it('previews offline WordPress taxonomy from a read-only source snapshot', funct
             ->and($changedExcerpt)->not->toContain('Changed source excerpt');
         $source->table($prefix.'posts')->where('ID', 20)->update(['post_excerpt' => '']);
         expect($preview())->toBe([0, $bytes])->and(Entry::count())->toBe(0);
+
+        $source->statement("ALTER TABLE `{$prefix}posts` ADD COLUMN POST_AUTHOR BIGINT UNSIGNED NOT NULL DEFAULT 0");
+        expect($preview())->toBe([0, $bytes]);
+        $source->table($prefix.'posts')->where('ID', 20)->update(['post_author' => '7654321980123456789']);
+        [$status, $authorBytes] = $preview();
+        $withAuthor = ImportPlan::restore($authorBytes);
+        expect($status)->toBe(0)
+            ->and($withAuthor->records)->toBe($plan->records)
+            ->and($withAuthor->sourceNotices)->toBe([...$plan->sourceNotices, ['position' => 0, 'code' => 'wordpress-authorship-not-imported']])
+            ->and($withAuthor->digest())->not->toBe($plan->digest())
+            ->and($authorBytes)->not->toContain('7654321980123456789');
+        $source->table($prefix.'posts')->where('ID', 20)->update(['post_author' => 2]);
+        expect($preview())->toBe([0, $authorBytes]);
+        $source->table($prefix.'posts')->where('ID', 20)->update(['post_author' => 0]);
+        expect($preview())->toBe([0, $bytes])->and(Entry::count())->toBe(0);
+
+        $source->statement("ALTER TABLE `{$prefix}posts` ADD COLUMN COMMENT_COUNT BIGINT UNSIGNED NOT NULL DEFAULT 0");
+        expect($preview())->toBe([0, $bytes]);
+        $source->table($prefix.'posts')->where('ID', 20)->update(['comment_count' => 2]);
+        [$status, $commentBytes] = $preview();
+        $withComments = ImportPlan::restore($commentBytes);
+        expect($status)->toBe(0)
+            ->and($withComments->records)->toBe($plan->records)
+            ->and($withComments->sourceNotices)->toHaveCount(count($plan->sourceNotices) + 1)
+            ->and($withComments->sourceNotices)->toContain(['position' => 1, 'code' => 'wordpress-comments-not-imported', 'source_id' => '20'])
+            ->and(json_decode($commentBytes, true, flags: JSON_THROW_ON_ERROR)['snapshot_sha256'])
+            ->not->toBe(json_decode($bytes, true, flags: JSON_THROW_ON_ERROR)['snapshot_sha256']);
+        $source->table($prefix.'posts')->where('ID', 20)->update(['comment_count' => 3]);
+        [$status, $changedComments] = $preview();
+        expect($status)->toBe(0)
+            ->and(json_decode($changedComments, true, flags: JSON_THROW_ON_ERROR)['snapshot_sha256'])
+            ->not->toBe(json_decode($commentBytes, true, flags: JSON_THROW_ON_ERROR)['snapshot_sha256']);
+        $source->table($prefix.'posts')->where('ID', 20)->update(['comment_count' => 0]);
+        expect($preview())->toBe([0, $bytes])->and(Entry::count())->toBe(0);
+
+        $source->statement("ALTER TABLE `{$prefix}posts` ADD COLUMN POST_PASSWORD VARCHAR(255) NOT NULL DEFAULT ''");
+        expect($preview())->toBe([0, $bytes]);
+        $source->table($prefix.'posts')->where('ID', 20)->update(['post_password' => 'fixture-db-password']);
+        [$status, $protectedBytes] = $preview();
+        $protected = ImportPlan::restore($protectedBytes);
+        expect($status)->toBe(1)
+            ->and($protected->complete)->toBeFalse()
+            ->and($protected->findings)->toContain([
+                'position' => 0, 'code' => 'wordpress-finding-password-protected-row-needs-review', 'source_id' => '20',
+            ])
+            ->and(array_column($protected->records, 'source_type'))->not->toContain('post')
+            ->and($protectedBytes)->not->toContain('fixture-db-password', 'Café')
+            ->and(fn () => $this->journal->apply($protected->report(), $protected->digest()))->toThrow(DomainException::class)
+            ->and($source->table($prefix.'posts')->where('ID', 20)->value('post_password'))->toBe('fixture-db-password')
+            ->and(Entry::count())->toBe(0);
+        $source->table($prefix.'posts')->where('ID', 20)->update(['post_password' => '']);
+        expect($preview())->toBe([0, $bytes]);
 
         $writer = $source->getPdo();
         $writer->exec('SET SESSION lock_wait_timeout = 1');
@@ -3503,7 +3631,8 @@ it('plans the selected WordPress rich text field and writes only reviewed draft 
           <channel>
             <wp:wxr_version>1.2</wp:wxr_version>
             <wp:base_blog_url>https://fixture.example.test/blog</wp:base_blog_url>
-            <item><title>Article</title><wp:post_id>17</wp:post_id><wp:post_type>post</wp:post_type>
+            <item><title>Article</title><link>https://fixture.example.test/blog/article</link>
+              <wp:post_id>17</wp:post_id><wp:post_type>post</wp:post_type>
               <wp:status>publish</wp:status><wp:post_parent>0</wp:post_parent><wp:post_name>article</wp:post_name>
               <wp:post_password>PASSWORD</wp:post_password><wp:post_date_gmt>2025-01-01 12:00:00</wp:post_date_gmt>
               <content:encoded><![CDATA[BODY]]></content:encoded>
@@ -3774,6 +3903,32 @@ it('plans the selected WordPress rich text field and writes only reviewed draft 
             ->and(array_column(ImportPlan::restore($protectedBytes)->findings, 'code'))->toContain('wordpress-finding-body-is-password-protected')
             ->and($protectedBytes)->not->toContain('fixture-password', 'with emphasis')
             ->and($preview($fullBody, override: ['--wordpress-body' => ['post=unavailable']])[0])->toBe(1);
+
+        [$protectedStatus, $protectedBytes] = $preview($fullBody, '<![CDATA[fixture-password]]>', [
+            '--wordpress-body' => [], '--source-review' => true,
+        ]);
+        $protected = ImportPlan::restore($protectedBytes);
+        expect($protectedStatus)->toBe(1)
+            ->and($protected->complete)->toBeFalse()
+            ->and($protected->findings)->toContain([
+                'position' => 0, 'code' => 'wordpress-finding-password-protected-row-needs-review', 'source_id' => '17',
+            ])
+            ->and($protected->records)->toBe([])
+            ->and($protected->sourceReview?->formerAddresses)->toBe([])
+            ->and((new WordPressWxrExport)->addressInventory(
+                $export, 'https://fixture.example.test/blog', 'wordpress-body-fixture', ['post'],
+            )['addresses'])->toBe([])
+            ->and($protectedBytes)->not->toContain('fixture-password', 'with emphasis', 'blog/article')
+            ->and(fn () => $this->journal->apply($protected->report(), $protected->digest()))->toThrow(DomainException::class)
+            ->and(ImportSource::count())->toBe(0)
+            ->and(Entry::count())->toBe(0);
+
+        expect($preview($fullBody)[0])->toBe(0)
+            ->and((new WordPressWxrExport)->addressInventory(
+                $export, 'https://fixture.example.test/blog', 'wordpress-body-fixture', ['post'],
+            )['addresses'])->toBe([
+                ['source_type' => 'post', 'source_id' => '17', 'url' => 'https://fixture.example.test/blog/article'],
+            ]);
 
         $command = [
             'action' => 'apply', 'path' => $report, '--org' => 'home', '--site' => 'home', '--approval' => $plan->digest(),

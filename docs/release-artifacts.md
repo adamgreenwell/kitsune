@@ -102,8 +102,10 @@ qualification before a release is signed.
 ## Build the self-host runtime archive
 
 On a Linux build host with Git, Composer, PHP ^8.4 and the application's PHP extensions, GNU tar,
-GNU coreutils and gzip, build the app from an exact reviewed commit. The example assumes an existing
-output directory and a new archive filename.
+GNU coreutils, gzip and Info-ZIP `unzip`, build the app from an exact reviewed commit. PHP's
+`proc_open` must be enabled for Composer to run `unzip`. The builder rejects an extraction failure
+even when Composer can recover using PHP's ZIP extension, which loses the stored UNIX permissions.
+The example assumes an existing output directory and a new archive filename.
 
 ```sh
 bin/build-runtime-bundle.sh "$source_checkout" "$exact_source_commit" "$output_archive"
