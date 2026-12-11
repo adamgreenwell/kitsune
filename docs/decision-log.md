@@ -288,6 +288,27 @@ distinction and approve only the operations the reviewed coverage supports. The 
 records the proposed shape and qualification cases. The supported interface still depends on [#235](https://github.com/adamgreenwell/kitsune/issues/235)
 and the evidence for [#242](https://github.com/adamgreenwell/kitsune/issues/242).
 
+**Amended 2026-12-07 — Private custody for an offline source configuration (#243).** The host may register
+the internal configuration command and admit named offline WordPress endpoints. A one-use console authority
+binds the action to the selected Org, Site and source. Preview checks the current destination and saved profile
+before reading credentials. An independent configuration row references its exact scoped import source and adapter.
+It preserves the reviewed blog and table prefix across credential replacement or removal. Each preview uses the
+admitted offline copy and one source snapshot. Existing approved actions resume from the saved report.
+The CLI, table, and internal profile shape are rehearsal surfaces. The adapter contract remains under #242.
+
+**Amended 2026-12-08 — Reviewable schema proposals in the first adapter contract.** A source describes its
+types and fields for review. Core previews content against the Site's existing schema. An operator who needs to
+change that schema uses the separate Blueprint workflow, then prepares a fresh content preview. This keeps the
+same destination preconditions for CSV, JSON and WordPress. A migration-specific schema writer would need its own
+approval, failure recovery and replay evidence on each supported database. See [#242](https://github.com/adamgreenwell/kitsune/issues/242).
+
+**Amended 2026-12-08 — Flat legacy permalinks.** Publisher samples use a single slug at the root of the former hostname.
+Core can report these exact observed paths to the hosting operator when the corresponding destination is published
+and routable. The proposal uses a confirmed source snapshot and retains the existing duplicate and ownership checks.
+A flat legacy route that already serves a Site home stays held without a hosting proposal.
+Prefixed paths still use the existing review rules because a first-level prefix and slug can form a live entry address.
+The application redirect writer still handles Site-owned former addresses through its separate approval.
+
 ---
 
 ## ADR-008 — Build on full Filament v5 panels
@@ -1204,6 +1225,8 @@ entries
 >
 > The compatibility promise remains part of the v1.2 freeze. Existing individual saves retain their per-save locking contract.
 >
+> **Proposed first v1.2 inventory amendment (2026-12-10).** Defer the batch above under #71 while persistent rollback-observer recovery requires a local Laravel patch. Keep the separate batch proposal in #479. The initial inventory rehearses the other extension entry points on the supported Laravel release.
+>
 > ⚠️ **And the rival lookup's currency is a PRECONDITION on PostgreSQL, not a property of `lockForUpdate()`.** Review found that the clause added for MySQL does not do the same work on Postgres: at REPEATABLE READ a row **inserted** after the transaction's snapshot is invisible, `FOR UPDATE` or not. Measured on PostgreSQL 17 — one session took a snapshot, a rival committed `x.test/`, and the locking read returned only the pre-snapshot `x.test/other`. The whole design rests on one requirement, *the rival lookup must see rivals that committed while this save queued*, and Postgres satisfies it at READ COMMITTED (its default, and Laravel's). That requirement is now **checked for each save**, because the effective level is a property of the *transaction* rather than of the connection — measured on one PostgreSQL connection: `read committed` outside a transaction, `repeatable read` inside a `REPEATABLE READ` one, `read committed` again after. A per-connection cache was tried and is rejected: it would skip the check for a later `REPEATABLE READ` transaction on a connection first seen at READ COMMITTED, and refuse every valid save on one first seen the other way round. A save under Postgres REPEATABLE READ is refused with the reason, rather than silently permitting the overlap the mutex exists to prevent. SERIALIZABLE is not refused: Postgres aborts a transaction whose read has been invalidated, which meets the requirement by failing loudly instead. MySQL and MariaDB run at REPEATABLE READ **by default** and are safe there, because a locking read is a current read — refusing every REPEATABLE READ connection fails 13 of their tests, which is why the check names the engine.
 >
 > This ADR previously said nested saves were safe, on the strength of a nested save re-locking nothing. That much is true and does not imply the rest.
@@ -1579,6 +1602,19 @@ entitlements page (ADR-037 decision 1, Adam): `hidden` or `shown`.
 Resolution itself is unchanged — every level may still override every other key. `locked_keys`, this entry's open
 question, is the general form of a key a lower level may not hold; this one was decided ahead of it, by the guard.
 
+### Amendment — preserve instants in open admin forms, 2026-12-08
+
+The earlier picker observations are the baseline for this change. Entry forms and the entitlement grant form
+keep the opening Site timezone and the original instants in Livewire's locked state. Each repeater item keeps
+its own original instant, including through a reorder. Leaving a displayed value untouched preserves its
+instant and fractional seconds. If the Site timezone changes while the form is open, a dated submission asks
+the operator to reopen the form before saving.
+
+New wall times must identify one instant. A skipped time or an ambiguous time in a repeated hour prompts the
+operator to choose another time. Clients that have a specific offset can supply it through the date-time API
+format. When the application timezone itself repeats the chosen time, the picker carries the offset through to
+the write. Calendar dates keep their existing date-only handling. The settings provenance UI remains open.
+
 ---
 
 ## ADR-023 — Governance: stated BDFL, with binding commitments and a disclosed conflict
@@ -1723,6 +1759,13 @@ records the fixture and the application checks. The [PHP 8.4](https://github.com
 [PHP 8.5](https://github.com/adamgreenwell/kitsune/actions/runs/47798856567/job/146559513154), and
 [Unicode custody](https://github.com/adamgreenwell/kitsune/actions/runs/47798856567/job/146559513012)
 jobs separately qualify fresh schemas on MariaDB 11.4.14.
+
+**Amended 2026-12-08 — separate MySQL commerce lifecycle checks.** One PHP 8.5 MySQL job reached the 105-minute
+limit. The seven CommerceLifecycle test classes accounted for 47 minutes on that runner. For each PHP version,
+a MySQL job runs that group against its own service and the original MySQL job runs every other test. The two
+selections cover the full test inventory without overlap. SQLite, PostgreSQL and MariaDB still run the full
+suite in their existing jobs, and the default SQLite suite remains service-free.
+[Timed-out MySQL job](https://github.com/adamgreenwell/kitsune/actions/runs/48051195024/job/147425147039)
 
 ---
 
@@ -5815,6 +5858,15 @@ The host reader export may use Laravel's application decoder for a field with a 
 It reads only that field's retained bytes, and one internal reader projection owns the decoder. The architecture
 test pins that caller and the separate credential reader. Host accessors and custom casts remain outside this path.
 
+**Amendment for private import-source custody (#243).** The credential store keeps its Org-scoped cipher
+and reader. The offline migration store uses its own AES-256-GCM key derived from the application key
+under `kitsune/import-source-configuration/v1`. Its authenticated envelope binds the exact Org, Site,
+source, adapter, admitted endpoint and reviewed source identity. Only the internal import configuration
+service seals or opens it. That service is reached through the two explicit operator commands. The fixed
+crypto, caller and logging guards enforce those doors. Previous application keys remain readable until a
+scoped reseal succeeds. The private install-wide key-tag census informs key retirement alongside the
+credential-store deploy check. Approved import reports carry existing source identity and snapshot evidence.
+
 **Encryption.** `CredentialCipher` — the only code in core that encrypts or decrypts, asserted — seals with AES-256-GCM
 under `hash_hkdf('sha256', APP_KEY, 32, 'kitsune/credentials/v1')`. Measured, under the same cipher: that key cannot
 open an `APP_KEY` payload, nor `APP_KEY` one of its own, so no cookie, session or package `Crypt::decrypt()` path opens
@@ -8101,6 +8153,21 @@ only the artifact generation timestamp. This is candidate measurement, not an in
 The FastCGI deadline is not raised and no cache, worker, service or resource-floor dependency is added.
 Regression qualification, exact-head CI/review, development deployment and actual HTTP observations remain
 separate gates tracked on #303 and #287; this amendment grants no live commerce admission.
+
+### Amendment — Name-only MariaDB commerce readiness checks, 2026-12-09 (#612)
+
+Laravel 13.46 identifies JSON columns in MariaDB by inspecting check constraints when it reads full
+column descriptions. Commerce readiness checks need the column names. They now read those names from
+MariaDB's catalog on the write connection and continue to use the framework for table existence.
+The checks honor the active database, explicit qualifiers and the connection prefix. Column presence
+remains case-insensitive and separate from the existence of a base table or system-versioned table.
+A view can still supply column names. Results stay fresh across DDL and host callbacks. Full schema
+inspection elsewhere continues to use Laravel's JSON-aware descriptions.
+
+On PHP 8.5.12 and disposable MariaDB 11.4.14 databases, the same six historical-order privacy tests
+passed with 26 assertions in a stock, candidate, candidate, stock sequence using the Laravel 13.46 lock.
+Elapsed time was 90.59 and 92.47 seconds with the stock application and 44.97 and 43.27 seconds with
+the name-only checks. This comparison covers the selected test workloads on one host.
 
 ### Amendment — One allowance for a financial status read, 2026-10-20 (#287)
 

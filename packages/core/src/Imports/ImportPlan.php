@@ -32,7 +32,7 @@ final readonly class ImportPlan
      * @param  list<Finding>  $findings
      * @param  list<ImportMediaAsset>  $media
      * @param  list<Finding>  $sourceNotices
-     * @param  list<'content'|'media'>|null  $coverage
+     * @param  list<'content'|'media'|'schema'|'former_addresses'>|null  $coverage
      */
     private function __construct(
         private string $bytes,
@@ -48,6 +48,8 @@ final readonly class ImportPlan
         public array $sourceNotices,
         public ?string $sourceAddress,
         public ?array $coverage,
+        public ?SourceReview $sourceReview,
+        public ?ImportSchemaReview $schemaComparison,
     ) {}
 
     /**
@@ -58,10 +60,15 @@ final readonly class ImportPlan
      */
     public static function prepare(
         int $orgId, int $siteId, string $sourceKey, string $adapter, string $snapshot, string $schemaDigest, array $records, array $findings, array $media = [], array $sourceNotices = [], ?string $sourceAddress = null,
-        bool $mediaIncluded = false,
+        bool $mediaIncluded = false, ?SourceReview $sourceReview = null, ?ImportSchemaReview $schemaComparison = null,
     ): self {
-        return self::restore(json_encode([
-            'version' => 2,
+        $coverage = $mediaIncluded || $media !== [] ? ['content', 'media'] : ['content'];
+        array_push($coverage, ...($sourceReview?->coverage() ?? []));
+        $version = $sourceReview === null ? 2 : 3;
+        // The journal has already validated and normalized these actions. Build the report
+        // without decoding another copy. Only saved reports need the full restore path.
+        $report = [
+            'version' => $version,
             'org_id' => $orgId,
             'site_id' => $siteId,
             'source_key' => $sourceKey,
@@ -71,7 +78,7 @@ final readonly class ImportPlan
             'complete' => $findings === [],
             'records' => array_map(static function (array $record): array {
                 foreach (['values', 'links'] as $object) {
-                    if (array_key_exists($object, $record)) {
+                    if (($record[$object] ?? null) === []) {
                         $record[$object] = (object) $record[$object];
                     }
                 }
@@ -79,11 +86,22 @@ final readonly class ImportPlan
                 return $record;
             }, $records),
             'findings' => $findings,
-            'coverage' => $mediaIncluded || $media !== [] ? ['content', 'media'] : ['content'],
+            'coverage' => $coverage,
+            ...($sourceReview === null ? [] : ['source_review' => $sourceReview->envelope()]),
+            ...($schemaComparison === null ? [] : ['schema_comparison' => $schemaComparison->types]),
             ...($media === [] ? [] : ['media' => array_map(static fn (ImportMediaAsset $asset): array => $asset->descriptor(), $media)]),
             ...($sourceNotices === [] ? [] : ['source_notices' => $sourceNotices]),
             ...($sourceAddress === null ? [] : ['source_address' => $sourceAddress]),
-        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+        ];
+        self::validateEnvelope($report, $sourceReview);
+        $findings = self::diagnostics(array_map(static fn (array $finding): stdClass => (object) $finding, $findings));
+        $sourceNotices = self::diagnostics(array_map(static fn (array $notice): stdClass => (object) $notice, $sourceNotices));
+
+        return new self(
+            json_encode($report, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            $version, $orgId, $siteId, $sourceKey, $schemaDigest, $findings === [], $records, $findings, $media, $sourceNotices,
+            $sourceAddress, $coverage, $sourceReview, $schemaComparison,
+        );
     }
 
     public function report(): string
@@ -106,32 +124,9 @@ final readonly class ImportPlan
         $plan = get_object_vars($envelope);
         $version = $plan['version'] ?? null;
         $coverage = $plan['coverage'] ?? null;
-        $hasMedia = array_key_exists('media', $plan);
-        $expected = [
-            'version', 'org_id', 'site_id', 'source_key', 'adapter', 'snapshot_sha256', 'schema_sha256', 'complete', 'records', 'findings',
-            ...($version === 2 ? ['coverage'] : []),
-            ...($hasMedia ? ['media'] : []),
-            ...(array_key_exists('source_notices', $plan) ? ['source_notices'] : []),
-            ...(array_key_exists('source_address', $plan) ? ['source_address'] : []),
-        ];
-        if (array_keys($plan) !== $expected
-            || ! in_array($version, [1, 2], true)
-            || ($version === 2 && $coverage !== ['content', 'media'] && ($coverage !== ['content'] || $hasMedia))
-            || ! is_int($plan['org_id']) || $plan['org_id'] < 1
-            || ! is_int($plan['site_id']) || $plan['site_id'] < 1
-            || ! is_string($plan['source_key']) || ! self::validKey($plan['source_key'])
-            || ! is_string($plan['adapter']) || ! self::validKey($plan['adapter'])
-            || ! is_string($plan['snapshot_sha256']) || preg_match('/^[0-9a-f]{64}$/D', $plan['snapshot_sha256']) !== 1
-            || ! is_string($plan['schema_sha256']) || preg_match('/^[0-9a-f]{64}$/D', $plan['schema_sha256']) !== 1
-            || ! is_bool($plan['complete'])
-            || ! is_array($plan['records']) || ! array_is_list($plan['records'])
-            || ! is_array($plan['findings']) || ! array_is_list($plan['findings'])
-            || $plan['complete'] !== ($plan['findings'] === [])
-            || ($hasMedia && (! is_array($plan['media']) || ! array_is_list($plan['media']) || ($version === 2 && $plan['media'] === [])))
-            || (array_key_exists('source_address', $plan) && ! self::validSourceAddress($plan['source_address']))
-            || (array_key_exists('source_notices', $plan) && (! is_array($plan['source_notices']) || $plan['source_notices'] === [] || ! array_is_list($plan['source_notices'])))) {
-            throw new InvalidArgumentException('The import report envelope is invalid.');
-        }
+        $sourceReview = $version === 3 ? SourceReview::restore($plan['source_review'] ?? null) : null;
+        self::validateEnvelope($plan, $sourceReview);
+        $schemaComparison = array_key_exists('schema_comparison', $plan) ? ImportSchemaReview::restore($plan['schema_comparison'], $sourceReview) : null;
 
         // Canonical JSON excludes duplicate object keys, alternate byte forms and partial decoding.
         if (json_encode($envelope, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !== $bytes) {
@@ -166,7 +161,45 @@ final readonly class ImportPlan
             $media[] = $asset;
         }
 
-        return new self($bytes, $version, $plan['org_id'], $plan['site_id'], $plan['source_key'], $plan['schema_sha256'], $plan['complete'], $records, $findings, $media, $sourceNotices, $plan['source_address'] ?? null, $coverage);
+        return new self($bytes, $version, $plan['org_id'], $plan['site_id'], $plan['source_key'], $plan['schema_sha256'], $plan['complete'], $records, $findings, $media, $sourceNotices, $plan['source_address'] ?? null, $coverage, $sourceReview, $schemaComparison);
+    }
+
+    /** @param array<string, mixed> $plan */
+    private static function validateEnvelope(array $plan, ?SourceReview $sourceReview): void
+    {
+        $version = $plan['version'] ?? null;
+        $coverage = $plan['coverage'] ?? null;
+        $hasMedia = array_key_exists('media', $plan);
+        $hasCoverage = in_array($version, [2, 3], true);
+        $reviewed = $sourceReview?->coverage() ?? [];
+        $expected = [
+            'version', 'org_id', 'site_id', 'source_key', 'adapter', 'snapshot_sha256', 'schema_sha256', 'complete', 'records', 'findings',
+            ...($hasCoverage ? ['coverage'] : []),
+            ...($version === 3 ? ['source_review'] : []),
+            ...($version === 3 && array_key_exists('schema_comparison', $plan) ? ['schema_comparison'] : []),
+            ...($hasMedia ? ['media'] : []),
+            ...(array_key_exists('source_notices', $plan) ? ['source_notices'] : []),
+            ...(array_key_exists('source_address', $plan) ? ['source_address'] : []),
+        ];
+        if (array_keys($plan) !== $expected
+            || ! in_array($version, [1, 2, 3], true)
+            || (array_key_exists('schema_comparison', $plan) && ($sourceReview->schema ?? []) === [])
+            || ($hasCoverage && $coverage !== ['content', 'media', ...$reviewed] && ($coverage !== ['content', ...$reviewed] || $hasMedia))
+            || ! is_int($plan['org_id']) || $plan['org_id'] < 1
+            || ! is_int($plan['site_id']) || $plan['site_id'] < 1
+            || ! is_string($plan['source_key']) || ! self::validKey($plan['source_key'])
+            || ! is_string($plan['adapter']) || ! self::validKey($plan['adapter'])
+            || ! is_string($plan['snapshot_sha256']) || preg_match('/^[0-9a-f]{64}$/D', $plan['snapshot_sha256']) !== 1
+            || ! is_string($plan['schema_sha256']) || preg_match('/^[0-9a-f]{64}$/D', $plan['schema_sha256']) !== 1
+            || ! is_bool($plan['complete'])
+            || ! is_array($plan['records']) || ! array_is_list($plan['records'])
+            || ! is_array($plan['findings']) || ! array_is_list($plan['findings'])
+            || $plan['complete'] !== ($plan['findings'] === [])
+            || ($hasMedia && (! is_array($plan['media']) || ! array_is_list($plan['media']) || ($hasCoverage && $plan['media'] === [])))
+            || (array_key_exists('source_address', $plan) && ! self::validSourceAddress($plan['source_address']))
+            || (array_key_exists('source_notices', $plan) && (! is_array($plan['source_notices']) || $plan['source_notices'] === [] || ! array_is_list($plan['source_notices'])))) {
+            throw new InvalidArgumentException('The import report envelope is invalid.');
+        }
     }
 
     /**
@@ -203,7 +236,7 @@ final readonly class ImportPlan
         return $findings;
     }
 
-    private static function validSourceAddress(mixed $value): bool
+    public static function validSourceAddress(mixed $value): bool
     {
         if (! is_string($value) || filter_var($value, FILTER_VALIDATE_URL) === false) {
             return false;
@@ -217,6 +250,27 @@ final readonly class ImportPlan
     public function digest(): string
     {
         return hash('sha256', "kitsune.draft-import.v{$this->version}\0".$this->bytes);
+    }
+
+    /** @return array{complete: bool, coverage: ?list<string>, record_count: int, media_count: int, blocking_finding_count: int, source_notice_count: int, source_review: stdClass} */
+    public function summary(): array
+    {
+        $sections = [];
+        foreach ($this->sourceReview?->envelope() ?? [] as $name => $review) {
+            $review['observation_count'] = count($review['records']);
+            unset($review['records']);
+            $sections[$name] = $review;
+        }
+
+        return [
+            'complete' => $this->complete,
+            'coverage' => $this->coverage,
+            'record_count' => count($this->records),
+            'media_count' => count($this->media),
+            'blocking_finding_count' => count($this->findings),
+            'source_notice_count' => count($this->sourceNotices),
+            'source_review' => (object) $sections,
+        ];
     }
 
     /** @return DraftAction */
@@ -326,7 +380,7 @@ final readonly class ImportPlan
         return is_string($field) && self::validKey($field) ? $field : null;
     }
 
-    private static function validKey(string $key): bool
+    public static function validKey(string $key): bool
     {
         return preg_match('/^[a-z0-9][a-z0-9._:-]{0,95}$/D', $key) === 1;
     }

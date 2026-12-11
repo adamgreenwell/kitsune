@@ -12,14 +12,6 @@ inputs and read methods on published pages, including Site-specific field
 selection, related content, and authorized inline media. The
 [unversioned theme](blade-unversioned.md) exercises the retained legacy behavior.
 
-## Site address batches
-
-The authored consumer calls `Site::saveAllInHostOrder(sites: $sites)`. The
-host fixture supplies prepared Site models. The checker observes cancellation,
-rollback, retry, saved order, unchanged inputs and public address resolution.
-The inventory selects the batch call. Host authorization, confirmation and
-audit are separate responsibilities.
-
 ## Model scope and validation
 
 The authored consumer declares the four model scopes and exercises scoped
@@ -43,13 +35,12 @@ archive qualification.
 
 ## Verify the development controls
 
-Run the three control scripts from a development checkout with Composer
+Run the two control scripts from a development checkout with Composer
 dependencies installed. Use the Git tree for the selected Core source and
 its matching `src` directory. These checks need the complete Core package
 tree, including files omitted from runtime archives.
 
 ```sh
-php bin/negative-site-address-exemplar.php "$tree" "$autoload" "$core_src"
 php bin/negative-model-scope-exemplar.php "$tree" "$autoload" "$core_src"
 php bin/negative-site-drafts-exemplar.php "$tree" "$autoload" "$core_src"
 ```

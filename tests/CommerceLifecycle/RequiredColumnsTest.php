@@ -35,6 +35,7 @@ it('preserves the framework column-presence contract', function (array $columns,
     'case-insensitive names' => [['ID', 'LaBeL'], true],
     'missing name' => [['id', 'not_a_column'], false],
     'system column is not an application column' => [['ctid'], false],
+    'no required names' => [[], true],
 ]);
 
 it('does not reuse a positive result after a column is renamed or dropped', function (): void {
@@ -76,9 +77,9 @@ it('honors a changed connection prefix without mixing the physical tables', func
         ->and(RequiredColumns::present($this->connection, $this->table, ['other']))->toBeFalse();
 });
 
-it('keeps PostgreSQL quoted table names as data rather than SQL', function (): void {
-    if ($this->connection->getDriverName() !== 'pgsql') {
-        $this->markTestSkipped('The optimized catalog read is PostgreSQL-specific.');
+it('passes quoted table names as catalog values', function (): void {
+    if (! in_array($this->connection->getDriverName(), ['pgsql', 'mariadb'], true)) {
+        $this->markTestSkipped('The optimized catalog reads apply to PostgreSQL and MariaDB.');
     }
     $table = 'column_probe_odd\'name';
     try {
@@ -115,9 +116,9 @@ it('resolves the current PostgreSQL schema afresh and honors an explicit schema'
     }
 });
 
-it('reads PostgreSQL column presence from the writer when a read connection is configured', function (): void {
-    if ($this->connection->getDriverName() !== 'pgsql') {
-        $this->markTestSkipped('The optimized writer catalog read is PostgreSQL-specific.');
+it('reads column presence from the writer when a read connection is configured', function (): void {
+    if (! in_array($this->connection->getDriverName(), ['pgsql', 'mariadb'], true)) {
+        $this->markTestSkipped('The optimized catalog reads apply to PostgreSQL and MariaDB.');
     }
     $this->connection->setReadPdo(static fn () => throw new RuntimeException('A schema check used the read connection.'));
     try {
@@ -127,6 +128,25 @@ it('reads PostgreSQL column presence from the writer when a read connection is c
     } finally {
         $this->connection->setReadPdo($this->connection->getPdo());
     }
+});
+
+it('checks qualified MariaDB column names including JSON columns', function (): void {
+    if ($this->connection->getDriverName() !== 'mariadb') {
+        $this->markTestSkipped('MariaDB has a distinct JSON metadata projection.');
+    }
+
+    $this->schema->table($this->table, function (Blueprint $table): void {
+        $table->json('payload')->nullable();
+        $table->string('01')->nullable();
+    });
+    $namespace = $this->connection->scalar('select schema()');
+    $qualified = $namespace.'.'.$this->table;
+
+    expect(RequiredColumns::present($this->connection, $qualified, ['PAYLOAD']))->toBeTrue()
+        ->and($this->schema->hasColumns($qualified, ['PAYLOAD']))->toBeTrue()
+        ->and(RequiredColumns::present($this->connection, $qualified, ['1']))->toBe($this->schema->hasColumns($qualified, ['1']))
+        ->and(RequiredColumns::present($this->connection, $qualified, ['unknown']))->toBeFalse()
+        ->and(RequiredColumns::present($this->connection, 'information_schema.TABLES', ['TABLE_NAME']))->toBeTrue();
 });
 
 it('distinguishes absent tables partial columns and views in one fresh inspection', function (): void {

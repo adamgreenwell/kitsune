@@ -560,6 +560,15 @@ snapshot. Destination models, credentials and write services belong to Core. Ins
 extension code. The host controls which adapters may be installed and supplies least-privilege source access.
 Direct SQL adapters use SELECT-only credentials for the selected source tables.
 
+The internal draft command can exercise a local-file reader supplied by an installed host provider. Register its
+factory with `MigrationAdapterRegistry` and select its handle with `--format`. Core resolves the factory and
+passes a `LocalSourceFile` after admitting the destination Site. The snapshot identifies the selected handle
+and its version, such as `catalogue-export:v1`. Content and media rows supply source types. The command maps those
+types through the operator's `--type` choices before reporting destination actions, and verifies media against the
+operator's `--media-root`. The operator can confirm the snapshot's exact source URL with
+`--confirm-source-url`. Unconfirmed URL observations can be reviewed, while redirect planning requires a confirmed
+source URL. The host registers the reader in PHP. Registration and projection types remain internal during qualification.
+
 ### Canonical source data
 
 | Section | Data supplied by the snapshot | Destination validation in Core |
@@ -614,7 +623,9 @@ Apply checks the saved report and current destination preconditions through the 
 needed source bytes against their approved digests before using them. An interrupted execution can resume from
 its saved actions and verified local files. Changes to the plan or its required preconditions need a fresh preview.
 Hold independently edited or missing mapped targets for review. Source absence leaves existing rows alone.
-Content approval admits draft writes. Schema changes and redirect activation require their own review. Replay
+Content approval admits draft writes. The first adapter contract reports schema proposals and checks content
+against the existing destination schema. An operator can use the separate Blueprint workflow to apply a reviewed
+schema change. Redirect activation also requires its own approval. Replay
 retains completed destination identities and reports completed, skipped, failed and unresolved actions.
 
 Allow only one execution to apply for a migration at a time. Commit the destination record, its mapping and
@@ -629,6 +640,15 @@ coverage. Accepted version 1 reports retain their original encoding and approval
 digest. Explicit media coverage belongs to version 2. The separate former-address report has its own approval and route
 ownership checks. The proposed source snapshot comes before these Core-built
 reports and supplies the evidence for the destination operation the operator selects.
+
+An adapter that supplies schema proposals or former-address observations produces a version 3 draft report. Each
+provided section records its observed rows and either reviewed coverage or an incomplete finding. A reviewed empty
+section contributes coverage. An incomplete section retains its finding and contributes no coverage. The draft
+approval binds these sections along with the content actions. Applying it writes drafts and approved media.
+Schema changes go through the Blueprint workflow, and redirect activation uses its own report and approval.
+The schema comparison records the available destination type from the operator's map, plus differences in field
+kind, cardinality, requiredness, and missing option values. It also reports unmapped types and unknown field kinds.
+These findings describe the proposals. The content actions still use the destination schema and its validation rules.
 
 The bounded WordPress readers snapshot the WXR file or selected InnoDB rows.
 The reviewed field schema, local attachment inventory and former-address report
@@ -651,8 +671,9 @@ one consistent source view across schema, content, media, and former addresses.
   or local spooling where the measurements require them. Check the writer on SQLite, PostgreSQL, and the
   MySQL driver against both MySQL and MariaDB.
 
-The merged draft readers and journal are the starting evidence. A reviewed real source, schema-change operation,
-and successful qualification of the published adapter types remain tracked under [#242](https://github.com/adamgreenwell/kitsune/issues/242).
+The merged draft readers and journal are the starting evidence. A reviewed real source, canonical schema proposals
+and former-address observations, and qualification of the published adapter types remain tracked under
+[#242](https://github.com/adamgreenwell/kitsune/issues/242).
 
 ---
 

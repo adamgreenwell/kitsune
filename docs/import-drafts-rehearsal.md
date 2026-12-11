@@ -35,13 +35,20 @@ when moving between CSV and JSON so the same Site's mappings can be reused.
 ```sh
 php artisan kitsune:import-drafts preview drafts.csv --org=demo --site=catalogue \
   --source=demo-catalogue --format=csv --type=device=device --complete > review.json
+php artisan kitsune:import-drafts summarize review.json --org=demo --site=catalogue
 php artisan kitsune:import-drafts digest review.json --org=demo --site=catalogue
 php artisan kitsune:import-drafts apply review.json --org=demo --site=catalogue --approval="$approved_digest"
 php artisan kitsune:import-drafts status review.json --org=demo --site=catalogue --approval="$approved_digest"
 ```
 
 Use `--complete` when the input covers the intended import. Review the planned actions and findings
-before approving the digest. WordPress findings can include a source field name.
+before approving the digest. `summarize` reads either a complete or a held report for the selected
+Site. It counts planned draft actions, media descriptors, blocking findings, and source notices.
+The source review summary shows each reported section's state and observation count, including
+findings about incomplete coverage. Version 1 reports show `coverage` as `null`. Approve the
+original report with `digest` after reviewing its full details.
+
+WordPress findings can include a source field name.
 `invalid-field-values` can identify a declared destination field. Keep the exact report and
 approved digest for status checks and restarts. The status output reports committed draft and relation actions.
 An action can also be `held` with a reason for a destination conflict, or `failed` with a reason for an explicit
@@ -161,6 +168,15 @@ source parent. It identifies the child by source ID and record position. Review
 each reported relationship before approval and map it explicitly in the
 destination when the target content needs that hierarchy.
 
+Raw WXR and offline database previews report `wordpress-featured-image-not-imported`
+for a draft whose source has featured-image metadata. Rehosting the approved file
+preserves the attachment bytes. Review the affected source records and add the
+relationship explicitly when the destination uses a featured image.
+
+Raw WordPress previews report `wordpress-excerpt-not-imported` for mapped
+records with a native excerpt. Review the affected source records and carry the
+excerpt into a destination field when it matters to the migration.
+
 The raw WXR preview uses `wordpress-taxonomy-links-not-imported` for records
 with WordPress term assignments. These include default categories, tags, post
 formats and custom taxonomies. The notice identifies the post and its position
@@ -173,6 +189,11 @@ attachments, plus the same explicit destination type map. The reader snapshots t
 local file and streams items. It does not retrieve attachment URLs. The approved digest
 binds the export bytes, the reviewed ACF report and the projected records. Only the WXR
 path needs PHP XMLReader.
+
+Raw previews decode HTML character references once in post titles and term names
+from WordPress CDATA or stored database values. Review the resulting titles in the
+draft report. To correct an earlier title on an imported draft, make and approve a
+fresh preview.
 
 A reviewed optional ACF number or image stored as an empty string clears the mapped value or
 relationship. A missing optional value leaves the destination field alone. Required values and
@@ -188,6 +209,23 @@ the source URL against the prefix's `home` option and requires InnoDB for a read
 repeatable-read snapshot. It fingerprints all post metadata in the snapshot and
 keeps only the keys needed for the reviewed field and attachment mappings.
 Configure source credentials in the host environment.
+
+Add `--source-review` to either raw WordPress preview to attach the reviewed ACF field proposals and
+former-address observations to a version 3 report. The ACF proposals describe the fields in the supplied
+report. The schema section records that other WordPress schema definitions are outside that report's coverage.
+WXR collects the exported links for mapped published posts in the same snapshot. Missing or invalid links
+mark the address section incomplete and preserve the usable observations. An offline database snapshot reports
+the address inventory as unavailable because this reader has no verified permalink source. Draft approval
+continues to cover the content and media actions. Use Blueprint for reviewed schema changes and the separate
+former-address workflow for redirect approval.
+
+Read `schema_comparison` alongside the source proposals. It shows which type the operator mapped and which proposed
+fields are missing or differ in kind, cardinality, requiredness, or option values. Use `records`, `media` and
+`source_review.former_addresses` to review draft actions, media descriptors and observed former links. The draft
+report includes all three when the input supplies them. The separate redirect report checks whether each former
+address can point to a published destination.
+For a host-registered adapter, pass its exact source URL to `--confirm-source-url` during preview before using its
+observations for redirect planning. Raw WordPress sources use the URL confirmed by `--wordpress-blog`.
 
 ## Review WordPress rows outside the migration
 
@@ -265,6 +303,10 @@ Preview blocks approval if selected term definitions are absent from the source,
 mapped membership or parent is unresolved, or parent links form a cycle. Unmapped
 assignments remain visible as notices. WordPress can omit term definitions
 from filtered exports. Check the coverage before confirming `--complete`.
+A WXR export can describe a category or tag in both its dedicated element and a
+generic term element. The reader accepts a pair when the taxonomy, ID, slug, title
+and parent agree. In a mapped taxonomy, conflicting definitions or repeats of the
+same element stop preview.
 The reviewed map and source snapshot contribute to the report's approval. To
 use the map with the offline database reader, grant SELECT on the same prefix's
 `terms`, `term_taxonomy` and `term_relationships` tables in addition to its
@@ -279,6 +321,42 @@ clear the corresponding managed relations. WXR previews cannot use this allowanc
 Detached relationships on mapped posts block approval, including
 when the deleted taxonomy row leaves no way to identify the original object
 type. Previously projected WordPress inputs cannot accept a taxonomy map.
+
+### Store access for an offline WordPress copy
+
+The host can also register the internal `Kitsune\Core\Console\ImportSourceConfigurationCommand` and
+admit named offline profiles under `kitsune.imports.offline_wordpress` in the application's configuration.
+Each profile contains `database` and either a canonical absolute `unix_socket` or a `host` and integer
+`port`. Use an explicit socket path or the TCP address `127.0.0.1` for a local copy. The host controls
+access to local and private-network profiles and verifies that each points to an offline copy separate
+from its own database. Use an account with SELECT access limited to the reviewed WordPress tables.
+
+The following example uses a host-admitted profile called `offline-copy`. At the hidden prompt, enter a
+single JSON object with `blog`, `prefix`, `username` and `password`. For automation, pipe one bounded JSON
+line from approved secret storage and add `--stdin --no-interaction`.
+
+```sh
+php artisan kitsune:import-source set --org=demo --site=catalogue --source=offline-blog --profile=offline-copy
+php artisan kitsune:import-drafts preview acf.json --org=demo --site=catalogue --source=offline-blog \
+  --format=wordpress-database --stored-wordpress-source --type=post=article --complete > review.json
+```
+
+Keep the saved profile and reviewed blog and prefix for that source. Re-run `set` to replace its login.
+Use `kitsune:import-source remove --org=demo --site=catalogue --source=offline-blog --force` to remove the
+login while retaining mapping history. For a different endpoint or source identity, choose a new source key.
+Review and approve the resulting report through the ordinary draft workflow.
+
+Stored access accepts `--wordpress-taxonomy` and `--wordpress-exclusions` with the same reviewed files
+and SELECT grants as the environment-configured database connection. The selected source key, saved blog
+address and saved table prefix must match the exclusion inventory before opening the offline connection.
+
+During an application-key rotation, retain the previous keys in `APP_PREVIOUS_KEYS`. Use
+`kitsune:import-source status` for installation-wide counts and
+`kitsune:import-source reencrypt --org=demo --site=catalogue --source=offline-blog` for each retained
+source. Refresh cached configuration and restart workers before checking key usage. Keep previous keys
+until both the import and credential censuses clear and the matching backups
+have expired. The import census checks key availability. A successful preview checks the saved envelope
+and source access. Keep the matching keys with backups and replace the login if its sealing key is lost.
 
 ## Review WordPress body fields
 
@@ -381,18 +459,22 @@ addresses against the source before using them. For offline database copies, sup
 inventory from the source operator because custom permalink rules can change the paths.
 
 Once an approved draft import is complete, use `plan-redirects` with the same report,
-approval digest, Org and Site. Provide `--redirect-inventory=PATH` with a local JSON
-object containing `source_key`, `source_blog`, and an `addresses` list. Each address
-contains an asserted `source_type`, `source_id`, and absolute `url`. The source blog
-must match the address the raw import reader verified. The report links
-that identity to its committed entry and records the current destination state.
+approval digest, Org and Site. If the approved report has complete former-address
+observations and a confirmed source URL, the planner can read that inventory from
+the report. These rows use `source-observed` as their identity basis.
+
+To review a separate inventory, supply `--redirect-inventory=PATH` with a local
+JSON object containing `source_key`, `source_blog`, and an `addresses` list. Each
+row has an asserted `source_type`, `source_id`, and absolute `url`. The source blog
+must match the URL the raw import reader verified. The redirect report links the
+source identity to its committed entry and records its current destination state.
 
 The report is read-only. It holds unpublished destinations, duplicate addresses,
 host-owned routes and old URLs that the Site's former-address mechanism cannot serve.
 Dated URLs, query-string URLs and URLs on another origin need separate routing review.
 
 Use `redirect-digest` with the exact saved redirect report after reviewing its findings.
-Run `apply-redirects` with the same approved import report, inventory, Org and Site.
+Run `apply-redirects` with the same approved import report, choice of inventory, Org and Site.
 Pass the saved redirect report as `--redirect-report` and its separately approved digest
 as `--redirect-approval`. The writer applies candidates in one transaction and checks the
 current routes and destinations again. Changes require a fresh report. It reuses an
@@ -404,6 +486,10 @@ blog path, the supported plain queries are `?p=ID`, `?page_id=ID` for pages, and
 `?post_type=TYPE&p=ID` for custom post types. A known old
 origin or blog prefix change can also produce a proposal. The plan excludes wrong
 source IDs, unrelated origins, duplicate requests and known route conflicts.
+A confirmed source snapshot at the root of the former hostname can also report
+a flat legacy permalink such as `/old-story/`. When its mapped destination is published and routable, the held
+row can carry the exact request URI as a hosting proposal. The hosting operator
+reviews it before activation.
 When another Site or a host application route already serves the old address, the
 report holds it without a hosting proposal.
 This includes routes bound to a separate former hostname; a route on another hostname

@@ -15,7 +15,7 @@ use JsonException;
 /** @internal */
 final class ImportJson
 {
-    public static function decode(string $bytes, bool $associative = false, int $depth = 512): mixed
+    public static function decode(#[\SensitiveParameter] string $bytes, bool $associative = false, int $depth = 512): mixed
     {
         $value = json_decode($bytes, $associative, $depth, JSON_THROW_ON_ERROR);
 
@@ -57,7 +57,7 @@ final class ImportJson
         return $value;
     }
 
-    private static function endOfString(string $bytes, int $offset): int
+    private static function endOfString(#[\SensitiveParameter] string $bytes, int $offset): int
     {
         // The grammar guarantees a closing quote. Skip escaped bytes as pairs so a
         // long string never depends on a regular expression engine's matching limits.

@@ -103,10 +103,9 @@ php tools/extension-compatibility/probes/blueprint-upgrade.php /path/to/candidat
 
 ## Run the combined rehearsal
 
-The proposed v1.2 inventory covers 64 entries across seven probes. It includes
-both Blade rendering contracts, an installed Composer module, scoped validation,
-Blueprint registration and additive upgrades, scoped draft authoring, and
-ordered Site address changes. These rehearsals prepare the proposal for
+The proposed v1.2 inventory covers both Blade rendering contracts, an installed
+Composer module, scoped validation, Blueprint registration and additive upgrades,
+and scoped draft authoring. These rehearsals prepare the proposal for
 [#235](https://github.com/adamgreenwell/kitsune/issues/235). The compatibility
 promise begins when a stable release publishes the selected inventory.
 
@@ -128,7 +127,6 @@ php tools/extension-compatibility/probes/site-drafts.php /path/to/candidate/vend
 php tools/extension-compatibility/probes/module-lifecycle.php /path/to/candidate/vendor/autoload.php
 php tools/extension-compatibility/probes/model-scope.php /path/to/candidate/vendor/autoload.php
 php tools/extension-compatibility/probes/blueprint-upgrade.php /path/to/candidate/vendor/autoload.php
-php tools/extension-compatibility/probes/site-address-batch.php /path/to/candidate/vendor/autoload.php
 ```
 
 For the archive check below, the module probe can install its pinned fixture
@@ -136,11 +134,9 @@ through offline Composer in a private temporary directory. The archive's
 installed dependency graph stays intact.
 
 The draft services use the active authenticated staff actor and established
-Site. The address method owns the outer transaction. Before a host route calls
-it, enforce current Org address-management permissions and confirm effective
-moves. Audit each effective address change on the Site connection within the
-batch transaction. See [ADR-021](decision-log.md#adr-021--sites-a-third-structural-level-and-filaments-tenant-is-the-site)
-and the [retained examples](../tools/extension-compatibility/exemplar/README.md).
+Site. See the [retained examples](../tools/extension-compatibility/exemplar/README.md).
+Site address batching remains a separate candidate under [#71](https://github.com/adamgreenwell/kitsune/issues/71)
+while rollback recovery depends on a local Laravel patch.
 
 ## Check a release candidate
 

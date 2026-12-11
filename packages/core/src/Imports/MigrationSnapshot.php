@@ -8,12 +8,16 @@
 
 declare(strict_types=1);
 
-use Kitsune\Core\Models\Site;
+namespace Kitsune\Core\Imports;
 
 /**
- * @param  list<Site>  $sites
- * @return list<Site>
+ * A reader's single view of the source for a draft preview.
+ *
+ * @internal
  */
-return static function (array $sites): array {
-    return Site::saveAllInHostOrder(sites: $sites);
-};
+interface MigrationSnapshot
+{
+    public function read(): DraftSourceProjection;
+
+    public function close(): void;
+}

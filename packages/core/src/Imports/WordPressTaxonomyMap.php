@@ -24,7 +24,7 @@ use stdClass;
  * @phpstan-import-type Finding from ImportPlan
  * @phpstan-import-type LinkTargets from ImportPlan
  *
- * @phpstan-type TermDraft array{source_type: string, source_id: string, entry_type_id: int, title: string, slug: string, links: stdClass}
+ * @phpstan-type TermDraft array{source_type: string, source_id: string, entry_type: string, title: string, slug: string, links: stdClass}
  */
 final readonly class WordPressTaxonomyMap
 {
@@ -96,29 +96,33 @@ final readonly class WordPressTaxonomyMap
         return new self(hash('sha256', $bytes), $taxonomies, $memberships, $allowEmptyTerms);
     }
 
-    /**
-     * @param  list<Term>  $terms
-     * @param  array<string, int>  $destinationTypes
-     * @return array{list<TermDraft>, array<string, array<string, string>>, list<Finding>, list<Finding>}
-     */
-    public function terms(array $terms, array $destinationTypes, bool $offlineDatabase): array
+    /** @param array<string, true> $mappedTypes */
+    public function confirmSelection(array $mappedTypes, bool $offlineDatabase): void
     {
         if (! $offlineDatabase && $this->allowEmptyTerms !== []) {
             throw new InvalidArgumentException('Allow empty taxonomies only for a reviewed offline WordPress database.');
         }
 
-        $ids = [];
-        $seen = [];
         foreach (array_keys($this->taxonomies) as $taxonomy) {
-            if (! isset($destinationTypes['wp.term.'.$taxonomy])) {
+            if (! isset($mappedTypes['wp.term.'.$taxonomy])) {
                 throw new InvalidArgumentException('Map each reviewed wp.term taxonomy to an available destination entry type.');
             }
         }
         foreach (array_keys($this->memberships) as $type) {
-            if (! isset($destinationTypes[$type])) {
+            if (! isset($mappedTypes[$type])) {
                 throw new InvalidArgumentException('Map the destination entry type for each reviewed membership post type.');
             }
         }
+    }
+
+    /**
+     * @param  list<Term>  $terms
+     * @return array{list<TermDraft>, array<string, array<string, string>>, list<Finding>, list<Finding>}
+     */
+    public function terms(array $terms, bool $decodeStoredTitles = false): array
+    {
+        $ids = [];
+        $seen = [];
         $selected = [];
         $findings = [];
         $observed = [];
@@ -175,8 +179,9 @@ final readonly class WordPressTaxonomyMap
                 $parents[$taxonomy][$id] = $parentId;
             }
             $drafts[] = [
-                'source_type' => $sourceType, 'source_id' => $id, 'entry_type_id' => $destinationTypes[$sourceType],
-                'title' => $title, 'slug' => $slug, 'links' => (object) $links,
+                'source_type' => $sourceType, 'source_id' => $id, 'entry_type' => $sourceType,
+                'title' => $decodeStoredTitles ? html_entity_decode($title, ENT_QUOTES | ENT_HTML5, 'UTF-8') : $title,
+                'slug' => $slug, 'links' => (object) $links,
             ];
         }
         foreach ($parents as $taxonomy => $graph) {

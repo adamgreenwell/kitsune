@@ -12,21 +12,20 @@ namespace Kitsune\Commerce\Schema;
 
 use Illuminate\Database\Connection;
 
-/** Fresh column-name checks, without PostgreSQL's unused type/default/comment projection. @internal */
+/** Fresh column-name checks for commerce readiness. @internal */
 final class RequiredColumns
 {
     /** @param list<string> $columns */
     public static function present(Connection $connection, string $table, array $columns): bool
     {
-        // Other drivers retain the framework's column-only contract, including views.
-        if ($connection->getDriverName() !== 'pgsql') {
-            return $connection->getSchemaBuilder()->hasColumns($table, $columns);
-        }
-
-        return self::inspect($connection, [$table => $columns])[$table]['columns'];
+        return match ($connection->getDriverName()) {
+            'pgsql' => self::inspect($connection, [$table => $columns])[$table]['columns'],
+            'mariadb' => self::mariaDbColumnsPresent($connection, $table, $columns),
+            default => $connection->getSchemaBuilder()->hasColumns($table, $columns),
+        };
     }
 
-    /** One fresh metadata snapshot for a related set, never retained across calls or host callbacks.
+    /** Fresh table and column checks, never retained across calls or host callbacks.
      *
      * @param  array<string,list<string>>  $tables
      * @return array<string,array{table:bool,columns:bool}>
@@ -40,7 +39,7 @@ final class RequiredColumns
         if ($connection->getDriverName() !== 'pgsql') {
             $result = [];
             foreach ($tables as $table => $columns) {
-                $result[$table] = ['table' => $schema->hasTable($table), 'columns' => $schema->hasColumns($table, $columns)];
+                $result[$table] = ['table' => $schema->hasTable($table), 'columns' => self::present($connection, $table, $columns)];
             }
 
             return $result;
@@ -82,5 +81,19 @@ final class RequiredColumns
         }
 
         return $result;
+    }
+
+    /** @param list<string> $columns */
+    private static function mariaDbColumnsPresent(Connection $connection, string $table, array $columns): bool
+    {
+        [$schema, $table] = $connection->getSchemaBuilder()->parseSchemaAndTable($table);
+        // Presence checks need only names. Full column descriptions also inspect check constraints to identify JSON.
+        $rows = $connection->selectFromWriteConnection(
+            'select column_name as name from information_schema.columns where table_schema = coalesce(?, schema()) and table_name = ?',
+            [$schema ?: null, $connection->getTablePrefix().$table],
+        );
+        $names = array_map(strtolower(...), array_column($rows, 'name'));
+
+        return array_all($columns, static fn (string $column): bool => in_array(strtolower($column), $names));
     }
 }

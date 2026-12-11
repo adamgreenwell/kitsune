@@ -23,7 +23,11 @@ use Kitsune\Core\Themes\PublicEntryPaths;
 use Kitsune\Core\Themes\PublicEntryRedirects;
 use stdClass;
 
-/** @internal Generates an operator report after draft import. */
+/**
+ * @internal Generates an operator report after draft import.
+ *
+ * @phpstan-type Target array{entry_id:int, type:string, slug:?string, state:string, fingerprint:string}
+ */
 final readonly class ImportRedirectPlan
 {
     public function __construct(
@@ -35,35 +39,42 @@ final readonly class ImportRedirectPlan
 
     public static function digest(string $report): string
     {
-        return hash('sha256', "kitsune.import-redirects.v1\0".$report);
+        $digest = hash_init('sha256');
+        hash_update($digest, "kitsune.import-redirects.v1\0");
+        hash_update($digest, $report);
+
+        return hash_final($digest);
     }
 
-    public function preview(Site $site, string $approvedReport, string $approval, string $inventory, string $entryRoute): string
+    public function preview(Site $site, string $approvedReport, string $approval, ?string $inventory, string $entryRoute): string
     {
-        return $this->report($site, $approvedReport, $approval, $inventory, $entryRoute, lock: false);
+        return self::encodeReport($this->report($site, $approvedReport, $approval, $inventory, $entryRoute, lock: false));
     }
 
     /** @return list<int> */
     public function apply(
-        Site $site, string $approvedReport, string $approval, string $inventory, string $entryRoute, string $reviewed, string $redirectApproval,
+        Site $site, string $approvedReport, string $approval, ?string $inventory, string $entryRoute, string $reviewed, string $redirectApproval,
     ): array {
         if (! hash_equals(self::digest($reviewed), $redirectApproval)) {
             throw new DomainException('The redirect approval does not match the reviewed report.');
         }
 
-        return $site->getConnection()->transaction(function () use ($site, $approvedReport, $approval, $inventory, $entryRoute, $reviewed): array {
+        // The existing approval binds the exact bytes, so the transaction only needs the digest.
+        unset($reviewed);
+
+        return $site->getConnection()->transaction(function () use ($site, $approvedReport, $approval, $inventory, $entryRoute, $redirectApproval): array {
             $destination = Site::query()->where('org_id', $site->org_id)->whereKey($site->id)->lockForUpdate()->first();
             if ($destination === null) {
                 throw new DomainException('The redirect destination Site is unavailable.');
             }
 
             $current = $this->report($destination, $approvedReport, $approval, $inventory, $entryRoute, lock: true);
-            if (! hash_equals($reviewed, $current)) {
+            if (! hash_equals($redirectApproval, self::digest(self::encodeReport($current)))) {
                 throw new DomainException('The former addresses or destinations changed. Review a new redirect report.');
             }
 
             $ids = [];
-            foreach (json_decode($current, true, flags: JSON_THROW_ON_ERROR)['rows'] as $row) {
+            foreach ($current['rows'] as $row) {
                 if ($row['disposition'] !== 'candidate') {
                     continue;
                 }
@@ -83,16 +94,21 @@ final readonly class ImportRedirectPlan
         }, attempts: 3);
     }
 
-    private function report(Site $site, string $approvedReport, string $approval, string $inventory, string $entryRoute, bool $lock): string
+    /** @return array{version: int, org_id: int, site_id: int, source_key: string, approved_import: string, inventory_sha256: string, source_blog: string, entry_route: string, rows: list<array<string, mixed>>} */
+    private function report(Site $site, string $approvedReport, string $approval, ?string $inventory, string $entryRoute, bool $lock): array
     {
         $plan = ImportPlan::restore($approvedReport);
         if ($plan->orgId !== $site->org_id || $plan->siteId !== $site->id) {
             throw new DomainException('The import approval belongs to a different Org or Site.');
         }
-        $execution = $this->journal->executionReport($approvedReport, $approval);
-        if ($execution['state'] !== 'completed') {
-            throw new DomainException('Finish the approved draft import before planning redirects.');
-        }
+        $receipts = $this->journal->completedDraftIds($plan, $approval);
+
+        $identityBasis = $inventory === null ? 'source-observed' : 'inventory-asserted';
+        $inventory ??= self::sourceInventory($plan);
+        $sourceKey = $plan->sourceKey;
+        $sourceAddress = $plan->sourceAddress;
+        // Redirect review needs the approved identities and URLs, not the decoded draft actions.
+        unset($plan);
 
         try {
             $input = ImportJson::decode($inventory, depth: 32);
@@ -101,26 +117,21 @@ final readonly class ImportRedirectPlan
         }
 
         if (! $input instanceof stdClass || array_diff(array_keys(get_object_vars($input)), ['source_key', 'source_blog', 'addresses']) !== []
-            || ($input->source_key ?? null) !== $plan->sourceKey || ! is_string($input->source_blog ?? null)
+            || ($input->source_key ?? null) !== $sourceKey || ! is_string($input->source_blog ?? null)
             || ! is_array($input->addresses ?? null) || ! array_is_list($input->addresses)) {
             throw new InvalidArgumentException('Supply a redirect inventory for the completed import source.');
         }
         $blog = self::address($input->source_blog);
-        $confirmed = $plan->sourceAddress === null ? null : self::address($plan->sourceAddress);
+        $confirmed = $sourceAddress === null ? null : self::address($sourceAddress);
         if ($blog === null || $confirmed === null || $blog['origin'] !== $confirmed['origin'] || $blog['path'] !== $confirmed['path'] || $blog['query'] !== null || $blog['fragment'] !== null) {
             throw new InvalidArgumentException('Supply the confirmed source blog URL in the redirect inventory.');
         }
 
-        $receipts = [];
-        foreach (array_slice($execution['records'], 0, count($plan->records)) as $record) {
-            $receipts[DraftRelations::identity($record['source_type'], $record['source_id'])] = $record['entry_id'];
-        }
-        $entryQuery = Entry::query()->useWritePdo()->where('org_id', $site->org_id)->where('site_id', $site->id)
-            ->whereKey(array_values(array_filter($receipts)))->orderBy('id');
-        if ($lock) {
-            $entryQuery->lockForUpdate();
-        }
-        $entries = $entryQuery->get()->keyBy('id');
+        $inventoryDigest = hash('sha256', $inventory);
+        $sourceBlog = $input->source_blog;
+        unset($inventory);
+
+        $destinations = $this->destinations($site, array_values($receipts), $lock);
         $origin = ReaderLinks::origin($site) ?? ($site->canonical_host === '' ? config('app.url') : null);
         $request = is_string($origin) && self::address($origin) !== null ? Request::create($origin) : null;
         $rows = [];
@@ -134,38 +145,37 @@ final readonly class ImportRedirectPlan
             }
 
             $entryId = $receipts[DraftRelations::identity($row->source_type, $row->source_id)] ?? null;
-            $entry = $entryId === null ? null : $entries->get($entryId);
+            $destination = $entryId === null ? null : ($destinations[$entryId] ?? null);
             $address = self::address($row->url);
-            $result = $this->evaluate($address, $blog, $site, $entry, $request, $entryRoute, $lock);
+            $result = $this->evaluate($address, $blog, $site, $destination['target'] ?? null, $destination['supported'] ?? false, $request, $entryRoute, $lock);
             if ($result['former_path'] !== null) {
                 $keys[$result['former_path']][] = count($rows);
             }
             if ($address !== null && $address['fragment'] === null) {
                 $handoffKeys[$address['origin'].$address['path'].'?'.($address['query'] ?? '')][] = count($rows);
             }
+            $flatObservedPath = $identityBasis === 'source-observed' && $blog['path'] === ''
+                && $address !== null && self::isFlatPermalink($address);
             $hostRoute = $request === null ? null : self::hostRoute(
                 $address, $blog['path'], $row->source_type, $row->source_id, $result, $request->getSchemeAndHttpHost(),
+                $flatObservedPath,
             );
             if ($hostRoute !== null && $address !== null) {
-                $handoffPaths[count($rows)] = $address['path'];
+                $handoffPaths[count($rows)] = ['path' => $address['path'], 'flat_observed' => $flatObservedPath];
             }
             $rows[] = [
-                'identity_basis' => 'inventory-asserted',
+                'identity_basis' => $identityBasis,
                 'source_type' => $row->source_type,
                 'source_id' => $row->source_id,
                 'old_url' => $row->url,
                 'old_address' => $address,
-                'destination' => $entry === null ? null : [
-                    'entry_id' => $entry->id,
-                    'type' => $entry->type_handle,
-                    'slug' => $entry->slug,
-                    'state' => $entry->status,
-                    'fingerprint' => hash('sha256', json_encode($entry->getRawOriginal(), JSON_THROW_ON_ERROR)),
-                ],
+                'destination' => $destination['target'] ?? null,
                 ...$result,
                 'host_route' => $hostRoute,
             ];
         }
+        unset($input, $receipts, $destinations);
+
         foreach ($keys as $positions) {
             if (count($positions) === 1) {
                 continue;
@@ -188,21 +198,25 @@ final readonly class ImportRedirectPlan
             }
         }
 
+        unset($keys, $handoffKeys);
+
         if ($handoffPaths !== []) {
             $formerRequest = Request::create($blog['origin']);
             $formerHost = $formerRequest->getHost();
             $knownHost = Site::requestHost($formerHost) === Site::requestHost($request?->getHost() ?? '')
                 || $this->siteAddresses->hasNamedClaim($formerHost);
-            $owners = $this->siteAddresses->resolvePaths($formerHost, array_values($handoffPaths));
+            $owners = $this->siteAddresses->resolvePaths($formerHost, array_column($handoffPaths, 'path'));
             foreach (array_combine(array_keys($handoffPaths), $owners) as $position => $owner) {
+                $handoff = $handoffPaths[$position];
                 $boundEntryRoute = $knownHost ? null : $this->paths->boundHostRouteUses(
-                    $formerRequest, $handoffPaths[$position], $entryRoute,
+                    $formerRequest, $handoff['path'], $entryRoute,
                 );
                 // A bound route also makes a hostless Site claim reachable on an external host.
-                $claimedByAnotherSite = $owner !== null && $owner->id !== $site->id
+                $claimedSitePath = $owner !== null
+                    && ($owner->id !== $site->id || ($handoff['flat_observed'] && $owner->path_prefix === $handoff['path']))
                     && ($owner->canonical_host !== '' || $knownHost || $boundEntryRoute !== null);
-                if ($claimedByAnotherSite
-                    || ($knownHost && ! $this->paths->routesThrough($formerRequest, $handoffPaths[$position], $entryRoute))
+                if ($claimedSitePath
+                    || ($knownHost && ! $this->paths->routesThrough($formerRequest, $handoff['path'], $entryRoute))
                     || $boundEntryRoute === false) {
                     $rows[$position]['findings'][] = 'former-address-not-owned';
                     $rows[$position]['host_route'] = null;
@@ -210,25 +224,79 @@ final readonly class ImportRedirectPlan
             }
         }
 
-        return json_encode([
+        unset($handoffPaths, $owners);
+
+        return [
             'version' => 1,
-            'org_id' => $site->org_id, 'site_id' => $site->id, 'source_key' => $plan->sourceKey,
-            'approved_import' => $approval, 'inventory_sha256' => hash('sha256', $inventory),
-            'source_blog' => $input->source_blog, 'entry_route' => $entryRoute,
+            'org_id' => $site->org_id, 'site_id' => $site->id, 'source_key' => $sourceKey,
+            'approved_import' => $approval, 'inventory_sha256' => $inventoryDigest,
+            'source_blog' => $sourceBlog, 'entry_route' => $entryRoute,
             'rows' => $rows,
+        ];
+    }
+
+    /** @param array<string, mixed> $report */
+    private static function encodeReport(array $report): string
+    {
+        return json_encode($report, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    }
+
+    private static function sourceInventory(ImportPlan $plan): string
+    {
+        $addresses = $plan->sourceReview->formerAddresses ?? null;
+        if ($addresses === null || ! in_array('former_addresses', $plan->coverage ?? [], true)) {
+            throw new InvalidArgumentException('Supply a redirect inventory or approve a draft report with complete former-address observations.');
+        }
+        if ($plan->sourceAddress === null) {
+            throw new InvalidArgumentException('The former-address observations require a confirmed source URL.');
+        }
+
+        return json_encode([
+            'source_key' => $plan->sourceKey, 'source_blog' => $plan->sourceAddress, 'addresses' => $addresses,
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    }
+
+    /**
+     * @param  list<int>  $entryIds
+     * @return array<int, array{target: Target, supported: bool}>
+     */
+    private function destinations(Site $site, array $entryIds, bool $lock): array
+    {
+        // Keep the same ascending destination lock order while limiting hydrated models.
+        $entryIds = array_unique($entryIds);
+        sort($entryIds, SORT_NUMERIC);
+        $destinations = [];
+        foreach (array_chunk($entryIds, 500) as $batch) {
+            $query = Entry::query()->useWritePdo()->where('org_id', $site->org_id)->where('site_id', $site->id)
+                ->whereKey($batch)->orderBy('id');
+            if ($lock) {
+                $query->lockForUpdate();
+            }
+            foreach ($query->get() as $entry) {
+                $destinations[$entry->id] = [
+                    'target' => [
+                        'entry_id' => $entry->id, 'type' => $entry->type_handle, 'slug' => $entry->slug, 'state' => $entry->status,
+                        'fingerprint' => hash('sha256', json_encode($entry->getRawOriginal(), JSON_THROW_ON_ERROR)),
+                    ],
+                    'supported' => $entry->status === 'published' && $this->redirects->supports($entry, $site),
+                ];
+            }
+        }
+
+        return $destinations;
     }
 
     /**
      * @param  array{origin: string, path: string, request_uri: string, query: ?string, fragment: ?string}|null  $address
      * @param  array{origin: string, path: string, request_uri: string, query: ?string, fragment: ?string}  $blog
+     * @param  Target|null  $target
      * @return array{disposition: string, findings: list<string>, former_path: ?string, former_type: ?string, former_slug: ?string, target_path: ?string}
      */
-    private function evaluate(?array $address, array $blog, Site $site, ?Entry $entry, ?Request $request, string $entryRoute, bool $lock): array
+    private function evaluate(?array $address, array $blog, Site $site, ?array $target, bool $supported, ?Request $request, string $entryRoute, bool $lock): array
     {
         $findings = [];
         $formerPath = $formerType = $formerSlug = null;
-        $canonical = $entry?->slug === null ? null : PublicEntryPaths::path($site, $entry->type_handle, $entry->slug);
+        $canonical = ($target['slug'] ?? null) === null ? null : PublicEntryPaths::path($site, $target['type'], $target['slug']);
         if ($address === null) {
             $findings[] = 'invalid-old-url';
         } else {
@@ -267,17 +335,17 @@ final readonly class ImportRedirectPlan
                     if ($occupied?->slug === $segments[1] && $occupied->type_handle === $segments[0]) {
                         $findings[] = 'former-address-is-a-published-entry';
                     }
-                    if ($previous !== null && $previous->target_entry_id !== $entry?->id) {
+                    if ($previous !== null && $previous->target_entry_id !== ($target['entry_id'] ?? null)) {
                         $findings[] = 'former-address-has-another-target';
                     }
                 }
             }
         }
-        if ($entry === null) {
+        if ($target === null) {
             $findings[] = 'destination-mapping-missing';
-        } elseif ($entry->status !== 'published') {
+        } elseif ($target['state'] !== 'published') {
             $findings[] = 'destination-unpublished';
-        } elseif (! $this->redirects->supports($entry, $site) || $canonical === null || $request === null
+        } elseif (! $supported || $canonical === null || $request === null
             || ! $this->paths->ownsPath($request, $site, $canonical, $entryRoute)) {
             $findings[] = 'destination-not-routable';
         }
@@ -293,8 +361,9 @@ final readonly class ImportRedirectPlan
      * @param  array{disposition: string, findings: list<string>, former_path: ?string, former_type: ?string, former_slug: ?string, target_path: ?string}  $row
      * @return array{origin: string, request_uri: string, location: string}|null
      */
-    private static function hostRoute(?array $address, string $blogPath, string $sourceType, string $sourceId, array $row, string $destinationOrigin): ?array
-    {
+    private static function hostRoute(
+        ?array $address, string $blogPath, string $sourceType, string $sourceId, array $row, string $destinationOrigin, bool $flatObservedPath,
+    ): ?array {
         if ($address === null || $address['fragment'] !== null || $row['disposition'] !== 'held' || $row['target_path'] === null
             || array_diff($row['findings'], ['unsupported-former-address', 'old-origin-needs-host-routing', 'old-path-needs-host-routing']) !== []) {
             return null;
@@ -311,7 +380,7 @@ final readonly class ImportRedirectPlan
                     default => preg_match('/^[a-z0-9_-]{1,20}$/D', $sourceType) === 1
                         && $address['query'] === 'post_type='.$sourceType.'&p='.$sourceId,
                 };
-            if (! $dated && ! $byId) {
+            if (! $dated && ! $flatObservedPath && ! $byId) {
                 return null;
             }
         }
@@ -321,6 +390,16 @@ final readonly class ImportRedirectPlan
             'request_uri' => $address['request_uri'],
             'location' => $destinationOrigin.$row['target_path'],
         ];
+    }
+
+    /** @param array{path: string, request_uri: string, query: ?string} $address */
+    private static function isFlatPermalink(array $address): bool
+    {
+        $path = $address['path'];
+
+        return $address['query'] === null && strlen($path) <= 256
+            && in_array($address['request_uri'], [$path, $path.'/'], true)
+            && preg_match('~^/[a-z0-9]+(?:-[a-z0-9]+)*$~D', $path) === 1;
     }
 
     /** @return array{origin: string, path: string, request_uri: string, query: ?string, fragment: ?string}|null */

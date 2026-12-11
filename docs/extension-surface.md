@@ -14,8 +14,11 @@ described in this guide. [Extension compatibility and deprecation](extension-com
 | Blueprint definition and registration | `BlueprintDefinition`, the declaration objects it accepts, and the proposed boot-time `BlueprintRegistrar::register()`. Keep apply, status, seed, and reverse available through the documented operator workflow. | `BlueprintRegistry`, `BlueprintApplier`, dependency order, receipts, and first-owner provisioning. Review the supported declaration parameters together, including those that compose CMS and DAM content. [Registration draft](https://github.com/adamgreenwell/kitsune/pull/475) |
 | Blade themes | The theme layout, manifest, Site selection commands, and admitted template precedence. For contract 1, review the `ThemeView` values and methods below, plus `ThemeViewSelection::forRender(int $orgId, int $siteId, ?string $entryType)` for the host. | Theme discovery, renderers, raw Site and Entry models, request cache plumbing, route resolution, and media delivery internals. [Projection draft](https://github.com/adamgreenwell/kitsune/pull/466) · [Reviewed inline media](https://github.com/adamgreenwell/kitsune/pull/473) |
 | Site draft content | The proposed `SiteDraftFields::describe()` and `validate()`, `SiteDraftSnapshot::read()`, and `SiteDraftWriter::save()`. Preserve the affirmative staff and Site checks, the reviewed field fingerprint, ordered allowed relations, and the revision comparison. | `EntryFieldContract`, `EntryRelationWriter`, storage rows, API serialization, audit internals, and private importer bookkeeping. [Field draft](https://github.com/adamgreenwell/kitsune/pull/476) · [Write draft](https://github.com/adamgreenwell/kitsune/pull/477) · [Snapshot draft](https://github.com/adamgreenwell/kitsune/pull/486) |
-| Batch Site address changes | `Site::saveAllInHostOrder()` from #71. Qualify its self-owned transaction and refusal of a caller-open transaction, a single Org and connection, returned saved models, and rollback and retry behavior. | Hostname locks, origin queries, and observer checks. This batch covers Site rows and their address claims. The draft entry writer covers an Entry and its verified relations in the selected Site. Plugin tables retain their own persistence boundary. [Batch draft](https://github.com/adamgreenwell/kitsune/pull/479) |
 | Plugin author tools | The SDK test base and scope fixture, the explicit source validator workflow, and the optional Boost guidelines. Qualify the authoritative example as an installed package. | Static-analysis heuristics, review workflow plumbing, and trust-admission decisions. [Plugin integration guide](plugin-integrations.md) |
+
+Site address batching remains a separate candidate under [#71](https://github.com/adamgreenwell/kitsune/issues/71)
+and [#479](https://github.com/adamgreenwell/kitsune/pull/479). It needs verified
+rollback recovery on a supported Laravel release before public admission.
 
 ### Candidate Blade contract
 
@@ -74,11 +77,17 @@ export or leave it first-party.
 
 | Existing surface | Disposition for this proposal |
 | --- | --- |
-| `ModuleServiceProvider`, `ModuleEnabled`, and `ModuleDisabled` | Evaluate the specific protected provider hooks above. Keep the events first-party pending exact payload and timing checks. |
-| `ProvisionsMembership` | Keep the existing first-owner host exception. Review the signature and host upgrade fixture separately. |
+| `ModuleServiceProvider`, `ModuleEnabled`, and `ModuleDisabled` | The [installed module rehearsal](extension-compatibility.md#rehearse-an-installed-module-lifecycle) exercises the provider lifecycle. Keep the switch events first-party while [#235](https://github.com/adamgreenwell/kitsune/issues/235) reviews nested transactions and queued delivery. |
+| `ProvisionsMembership` | Retain the first-owner host exception. The signature tests pin `provisionAccount()`, `admitToOrg()`, and `admitToSite()`. The stock skeleton test exercises the sign-in lookup before Org selection, the Org and Site memberships, and the owner audit entry. Qualify the copied host model separately through the [upgrade workflow](upgrades.md). |
 | `kitsune.readers.guard`, `ReaderAccount`, and `ReaderRoutes::register()` | Keep the existing host placement and account contract. Review additions through optional capabilities and leave reader-session internals outside theme and plugin projections. |
 | `CatalogueRoutes::register()`, `CartRoutes::register()`, and `BoundedWebhookRequest::capture()` | Keep their existing first-party host placement. Provider admission, payments, and commerce data internals require separate qualification. |
 | `SiteApiRoutes::register()` | The skeleton calls this internal entry point from its bootstrap. Keep it a first-party dependency while reviewing host upgrades. Qualify documented HTTP routes and token behavior with API consumers. [Site API tokens](api-tokens.md) |
+
+In current first-party use, each switch event carries the package handle. For
+a standalone switch, a listener failure is reported after the receipt commits.
+In a caller-owned transaction, the operator checks the final receipt because
+the caller or a listener can end the transaction. A failure can leave later
+listeners uncalled. Repeating the same saved switch skips notification. [Module switch decisions](decision-log.md#adr-038--a-module-is-a-composer-package-core-keeps-a-receipt-for-and-the-kernel-is-a-record-and-a-refusal)
 
 The skeleton and first-party modules also call implementation classes directly.
 The copied reader model implements `AnchorsReaderErasure` and uses

@@ -30,20 +30,6 @@
             "probe_sha256": "b0ee14011fd281acf83713dc632eee98b114f856d5884c8db7e57d5353cbe341"
         },
         {
-            "name": "site.address-batch",
-            "kind": "behavior",
-            "status": "stable",
-            "probe": "site-address-batch",
-            "probe_sha256": "f0ad6393945a27e5cbc9d256b846294bc7b29d952d5c082c96320694ca1c4b65"
-        },
-        {
-            "name": "Kitsune\\Core\\Models\\Site::saveAllInHostOrder",
-            "kind": "method",
-            "status": "stable",
-            "probe": "site-address-batch",
-            "probe_sha256": "f0ad6393945a27e5cbc9d256b846294bc7b29d952d5c082c96320694ca1c4b65"
-        },
-        {
             "name": "module.lifecycle",
             "kind": "behavior",
             "status": "stable",

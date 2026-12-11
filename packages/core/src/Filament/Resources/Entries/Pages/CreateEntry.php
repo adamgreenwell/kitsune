@@ -13,6 +13,7 @@ namespace Kitsune\Core\Filament\Resources\Entries\Pages;
 use Filament\Resources\Pages\CreateRecord;
 use Filament\Schemas\Concerns\RestrictsFileUploadsToSchemaComponents;
 use Kitsune\Core\Filament\Concerns\InteractsWithEntryType;
+use Kitsune\Core\Filament\Concerns\RemembersSiteTime;
 use Kitsune\Core\Filament\Concerns\SyncsFieldRelations;
 use Kitsune\Core\Filament\Resources\Entries\EntryResource;
 use Kitsune\Core\Models\EntryType;
@@ -20,6 +21,7 @@ use Kitsune\Core\Models\EntryType;
 class CreateEntry extends CreateRecord
 {
     use InteractsWithEntryType;
+    use RemembersSiteTime;
     use RestrictsFileUploadsToSchemaComponents;
 
     // Relation fields are rows in entry_relations, not attributes, so they are
