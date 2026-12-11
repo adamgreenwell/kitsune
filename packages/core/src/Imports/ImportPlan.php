@@ -21,7 +21,7 @@ use stdClass;
  *
  * @phpstan-import-type Placement from InlineMediaPlacement
  *
- * @phpstan-type Finding array{position: int, code: string, source_id?: string, field?: string}
+ * @phpstan-type Finding array{position: int, code: string, source_id?: string, field?: string, source_byte_offset?: int}
  * @phpstan-type LinkTargets array<string, list<array{source_type: string, source_id: string}>>
  * @phpstan-type DraftAction array{source_type: string, source_id: string, entry_type_id: int, title: string, slug: string, expected_revision_id: ?int, values?: array<string, mixed>, links?: LinkTargets, reviewed_rich_text?: list<string>, inline_media?: list<Placement>}
  */
@@ -236,12 +236,15 @@ final readonly class ImportPlan
             ['position', 'code', 'source_id'],
             ['position', 'code', 'field'],
             ['position', 'code', 'source_id', 'field'],
+            ['position', 'code', 'source_id', 'field', 'source_byte_offset'],
         ], true)
             || ! is_int($item['position'] ?? null) || $item['position'] < 0
             || ! is_string($item['code'] ?? null) || ! self::validKey($item['code'])
             || (array_key_exists('source_id', $item) && (! is_string($item['source_id'])
                 || $item['source_id'] === '' || strlen($item['source_id']) > 4096))
-            || (array_key_exists('field', $item) && (! is_string($item['field']) || ! self::validKey($item['field'])))) {
+            || (array_key_exists('field', $item) && (! is_string($item['field']) || ! self::validKey($item['field'])))
+            || (array_key_exists('source_byte_offset', $item) && (! is_int($item['source_byte_offset'])
+                || $item['source_byte_offset'] < 0 || $item['position'] === 0))) {
             throw new InvalidArgumentException('The import report contains an invalid diagnostic.');
         }
 

@@ -186,17 +186,23 @@ final readonly class WordPressDraftInput
         $findings = [];
         foreach (self::items($value) as $finding) {
             if (! $finding instanceof stdClass || ! is_string($finding->code ?? null)
-                || ! self::knownKeys($finding, ['code', 'source_id', 'field'])
+                || ! self::knownKeys($finding, ['code', 'source_id', 'field', 'source_byte_offset'])
                 || (isset($finding->source_id) && ! self::validId($finding->source_id))) {
                 throw new InvalidArgumentException('The WordPress projection contains an invalid finding.');
             }
             $id = $finding->source_id ?? null;
             $field = ImportPlan::diagnosticField($finding->field ?? null);
+            $offset = $finding->source_byte_offset ?? null;
+            if (property_exists($finding, 'source_byte_offset') && (! is_int($offset)
+                || $offset < 0 || $offset >= WordPressBodyRead::MAX_BODY_BYTES || $field === null || ! isset($positions[$id]))) {
+                throw new InvalidArgumentException('The WordPress projection contains an invalid body offset.');
+            }
             $findings[] = [
                 'position' => $id === null ? 0 : ($positions[$id] ?? 0),
                 'code' => 'wordpress-finding-'.$finding->code,
                 ...($id === null ? [] : ['source_id' => $id]),
                 ...($field === null ? [] : ['field' => $field]),
+                ...($offset === null ? [] : ['source_byte_offset' => $offset]),
             ];
         }
 
