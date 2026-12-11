@@ -42,14 +42,17 @@ check that opens a page outside the custom content resource.
 
 ### Keep field types portable
 
-Use Kitsune’s schema driver abstraction for generated columns and indexing. SQLite,
-MySQL, and PostgreSQL differ in their DDL and capabilities. Keep engine-specific SQL
-in drivers. Publish rule constraints in the field’s API schema and verify validation,
-storage round trips, scoping, and indexes on the supported engines.
+Choose fields from the Blueprint declarations supported by the targeted release.
+The proposed v1.2 contract keeps field-type registration and generated-column
+indexing in Core. For a field type contributed to Core, describe its projection and
+let the schema drivers render the SQL. Publish validation constraints in its API
+schema and verify validation, storage round trips, scoping, and indexes on SQLite,
+PostgreSQL, MySQL, and MariaDB.
 
 ### Run the validator and the host checks
 
-Run the plugin validator from a trusted Kitsune checkout against the separate
-plugin directory. Resolve both failures and manual review findings. A validator pass
-covers the source checks it can recognize. Verify authorization, route behavior,
-schema portability, and disabled or missing-context behavior in the running host.
+Run `php bin/check-plugin.php --strict /path/to/extension` from a trusted Kitsune
+checkout that matches the target release. Resolve both failures and manual review
+findings. A validator pass covers the source checks it can recognize. Verify
+authorization, route behavior, schema portability, and disabled or missing-context
+behavior in the running host.

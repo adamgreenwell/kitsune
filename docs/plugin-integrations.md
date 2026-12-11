@@ -179,6 +179,22 @@ backend and queue configuration the host will use.
   | `2` | Check the package path, manifest, and development checkout. The command could not complete the scan. |
   | `3` | Read the findings under `review` and check the flagged behavior in a disposable host. |
 
+- In the extension's own CI, place the trusted Kitsune checkout and the extension
+  checkout in sibling directories. Match the Kitsune checkout to the version used
+  by the extension's CI dependency lock. After installing the trusted checkout's
+  development dependencies, scan the extension before installing its dependencies
+  and running its SDK tests. The Scope Notes example uses this sequence.
+
+  ```sh
+  set -eu
+  php "$kitsune_checkout/bin/check-plugin.php" --strict "$extension_checkout"
+  composer --working-dir="$extension_checkout" install --no-plugins --no-scripts --no-interaction
+  (cd "$extension_checkout" && vendor/bin/phpunit --bootstrap vendor/autoload.php tests)
+  ```
+
+  Maintainers reviewing a submitted Composer archive use the separately documented
+  [Plugin source review workflow](../CONTRIBUTING.md#rehearse-a-submitted-package-in-ci).
+
 - The validator currently requires a Kitsune manifest. Use installed-source review
   and host tests for a conventional Filament package. Confirm which files were
   installed and which routes, models, and migrations the host actually enables. A static pass covers the source
