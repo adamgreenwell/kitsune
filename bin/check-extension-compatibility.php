@@ -42,6 +42,7 @@ try {
         require __DIR__.'/release/SelfHostNativeArchive.php';
         $result = SelfHostNativeArchive::withExtracted($archive, $digest, static fn (string $application): array => checkExtensionRuntime(
             $publishedPath, $candidatePath, $application.'/vendor/autoload.php', $publishedProbes, $candidateProbes,
+            moduleScratch: dirname($application).'/module-rehearsal',
         ));
         $result['runtime_archive_sha256'] = $digest;
     } else {
@@ -56,7 +57,7 @@ try {
 }
 
 /** @return array{published: string, candidate: string, exports: int, probes: int} */
-function checkExtensionRuntime(string $publishedPath, string $candidatePath, string $autoloadPath, string $publishedProbes, string $candidateProbes): array
+function checkExtensionRuntime(string $publishedPath, string $candidatePath, string $autoloadPath, string $publishedProbes, string $candidateProbes, ?string $moduleScratch = null): array
 {
     $published = ExtensionContract::read($publishedPath);
     $candidate = ExtensionContract::read($candidatePath);
@@ -69,17 +70,31 @@ function checkExtensionRuntime(string $publishedPath, string $candidatePath, str
     $probeFiles = [];
     foreach ($candidate->exports as $key => $export) {
         $retained = $candidate->sameMajorAs($published) && isset($published->exports[$key]);
-        $file = requireExtensionProbe($candidateProbes, $export['probe'], $export['sha256'], 'candidate');
+        $candidateFile = requireExtensionProbe($candidateProbes, $export['probe'], $export['sha256'], 'candidate');
+        $file = $candidateFile;
         if ($retained) {
             $file = requireExtensionProbe($publishedProbes, $export['probe'], $export['sha256'], 'published');
         }
 
-        $probeFiles[$file] = $export['probe'];
+        $probeFiles[$file] = [$export['probe'], $candidateFile];
     }
 
     runExtensionCheck([PHP_BINARY, __FILE__, '--inspect-runtime', $candidatePath, $autoload], 'candidate exports', '');
-    foreach ($probeFiles as $file => $name) {
-        runExtensionCheck([PHP_BINARY, $file, $autoload], $name, "compatible\n");
+    foreach ($probeFiles as $file => [$name, $candidateFile]) {
+        $command = [PHP_BINARY, $file, $autoload];
+        // Laravel package discovery must use the same vendor tree as the archive autoloader.
+        $environment = $moduleScratch === null ? [] : ['COMPOSER_VENDOR_DIR' => dirname($autoload)];
+        $timeout = 30;
+        if ($moduleScratch !== null && $name === 'module-lifecycle') {
+            if (! is_dir($moduleScratch) && ! mkdir($moduleScratch, 0700)) {
+                throw new RuntimeException('Could not create the private module rehearsal directory.');
+            }
+            // The retained module probe installs its own offline fixture alongside the archive.
+            $command = [...$command, '--stock-runtime', $candidateFile];
+            $environment['TMPDIR'] = $moduleScratch;
+            $timeout = 60;
+        }
+        runExtensionCheck($command, $name, "compatible\n", $environment, $timeout);
     }
 
     return [
@@ -101,10 +116,13 @@ function requireExtensionProbe(string $root, string $name, string $sha256, strin
     throw new InvalidArgumentException('Missing or changed '.$source.' consumer probe '.$name.'.');
 }
 
-/** @param list<string> $command */
-function runExtensionCheck(array $command, string $label, string $expected): void
+/**
+ * @param  list<string>  $command
+ * @param  array<string, string>  $environment
+ */
+function runExtensionCheck(array $command, string $label, string $expected, array $environment = [], int $timeout = 30): void
 {
-    $process = new Process($command, timeout: 30);
+    $process = new Process($command, env: $environment, timeout: $timeout);
     $process->run();
     if (! $process->isSuccessful() || $process->getOutput() !== $expected || $process->getErrorOutput() !== '') {
         throw new RuntimeException('Failed '.$label.'. '.trim($process->getErrorOutput()));

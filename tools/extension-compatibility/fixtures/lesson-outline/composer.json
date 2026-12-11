@@ -6,5 +6,5 @@
     "license": "MPL-2.0",
     "require": {"php": "^8.4", "kitsune/core": "@dev"},
     "autoload": {"psr-4": {"Studio\\LessonOutline\\": "src/"}},
-    "extra": {"kitsune": {"provider": "Studio\\LessonOutline\\OutlineServiceProvider", "scoping": []}}
+    "extra": {"kitsune": {"provider": "Studio\\LessonOutline\\OutlineServiceProvider", "scoping": ["site"]}}
 }

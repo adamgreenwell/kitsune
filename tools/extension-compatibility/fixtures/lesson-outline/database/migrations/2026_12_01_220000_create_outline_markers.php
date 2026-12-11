@@ -19,10 +19,18 @@ return new class extends Migration
         Schema::create('outline_markers', static function (Blueprint $table): void {
             $table->string('name')->primary();
         });
+        Schema::create('outline_sections', static function (Blueprint $table): void {
+            $table->id();
+            $table->foreignId('site_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('org_id')->constrained()->cascadeOnDelete();
+            $table->string('name');
+            $table->unique(['site_id', 'name']);
+        });
     }
 
     public function down(): void
     {
+        Schema::dropIfExists('outline_sections');
         Schema::dropIfExists('outline_markers');
     }
 };

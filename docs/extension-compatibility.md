@@ -63,7 +63,7 @@ cd "$candidate"
 composer config repositories.lesson-outline --json \
   "{\"type\":\"path\",\"url\":\"$kitsune_checkout/tools/extension-compatibility/fixtures/lesson-outline\",\"options\":{\"symlink\":false}}"
 COMPOSER_DISABLE_NETWORK=1 composer require studio/lesson-outline:1.0.0 \
-  --minimal-changes --no-plugins --no-scripts --no-interaction
+  --update-no-dev --minimal-changes --no-plugins --no-scripts --no-interaction
 php "$kitsune_checkout/tools/extension-compatibility/probes/module-lifecycle.php" \
   "$candidate/vendor/autoload.php"
 ```
@@ -100,6 +100,43 @@ selects the public contract.
 ```sh
 php tools/extension-compatibility/probes/blueprint-upgrade.php /path/to/candidate/vendor/autoload.php
 ```
+
+## Run the combined rehearsal
+
+The proposed v1.2 inventory covers both Blade rendering contracts, an installed
+Composer module, scoped validation, Blueprint registration and additive upgrades,
+and scoped draft authoring. These rehearsals prepare the proposal for
+[#235](https://github.com/adamgreenwell/kitsune/issues/235). The compatibility
+promise begins when a stable release publishes the selected inventory.
+
+Run against a trusted production Composer install with the retained lesson
+fixture installed. Keep the `exemplar`, `fixtures`, and `probes` directories
+together so the checker can verify the reviewed inputs.
+
+```sh
+php bin/rehearse-extension-compatibility.php /path/to/candidate/vendor/autoload.php
+```
+
+The report names the `pre-freeze` mode, export count and probe count. For a
+focused run, pass the same autoloader to the relevant command.
+
+```sh
+php tools/extension-compatibility/probes/blade-contract-one.php /path/to/candidate/vendor/autoload.php
+php tools/extension-compatibility/probes/blade-unversioned.php /path/to/candidate/vendor/autoload.php
+php tools/extension-compatibility/probes/site-drafts.php /path/to/candidate/vendor/autoload.php
+php tools/extension-compatibility/probes/module-lifecycle.php /path/to/candidate/vendor/autoload.php
+php tools/extension-compatibility/probes/model-scope.php /path/to/candidate/vendor/autoload.php
+php tools/extension-compatibility/probes/blueprint-upgrade.php /path/to/candidate/vendor/autoload.php
+```
+
+For the archive check below, the module probe can install its pinned fixture
+through offline Composer in a private temporary directory. The archive's
+installed dependency graph stays intact.
+
+The draft services use the active authenticated staff actor and established
+Site. See the [retained examples](../tools/extension-compatibility/exemplar/README.md).
+Site address batching remains a separate candidate under [#71](https://github.com/adamgreenwell/kitsune/issues/71)
+while rollback recovery depends on a local Laravel patch.
 
 ## Check a release candidate
 
@@ -138,7 +175,7 @@ An inventory is a JSON object with a stable `release` such as `1.2.0` and an
 | `kind` | `class`, `interface`, `trait`, `enum`, `enum_case`, `method`, `protected_method`, `property`, or `behavior`. |
 | `status` | `stable` or `deprecated`. A deprecated export also has `since`, `replacement`, and `migration_guide`. |
 | `probe` | The name of a PHP script in the relevant probe directory, without `.php`. |
-| `probe_sha256` | The SHA-256 of the complete probe script. Keep its consumer source and fixture input in that script. |
+| `probe_sha256` | The SHA-256 of the complete probe script. The script verifies the exact bytes of any companion consumer or fixture files. |
 
 A `property` entry uses a name such as `Kitsune\Example\View::$title`
 and describes a publicly readable instance property. The retained consumer
