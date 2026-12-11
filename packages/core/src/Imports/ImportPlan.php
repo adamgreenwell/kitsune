@@ -94,8 +94,13 @@ final readonly class ImportPlan
             ...($sourceAddress === null ? [] : ['source_address' => $sourceAddress]),
         ];
         self::validateEnvelope($report, $sourceReview);
-        $findings = self::diagnostics(array_map(static fn (array $finding): stdClass => (object) $finding, $findings));
-        $sourceNotices = self::diagnostics(array_map(static fn (array $notice): stdClass => (object) $notice, $sourceNotices));
+        // Validate one diagnostic at a time so encoding does not keep a second list in memory.
+        foreach ($findings as $finding) {
+            self::diagnostic($finding);
+        }
+        foreach ($sourceNotices as $notice) {
+            self::diagnostic($notice);
+        }
 
         return new self(
             json_encode($report, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
@@ -210,30 +215,37 @@ final readonly class ImportPlan
     {
         $findings = [];
         foreach ($items as $item) {
-            if (! $item instanceof stdClass
-                || ! in_array(array_keys(get_object_vars($item)), [
-                    ['position', 'code'],
-                    ['position', 'code', 'source_id'],
-                    ['position', 'code', 'field'],
-                    ['position', 'code', 'source_id', 'field'],
-                ], true)
-                || ! is_int($item->position) || $item->position < 0
-                || ! is_string($item->code) || ! self::validKey($item->code)
-                || (property_exists($item, 'source_id') && (! is_string($item->source_id)
-                    || $item->source_id === '' || strlen($item->source_id) > 4096))
-                || (property_exists($item, 'field') && (self::diagnosticField($item->field) === null))) {
+            if (! $item instanceof stdClass) {
                 throw new InvalidArgumentException('The import report contains an invalid diagnostic.');
             }
 
-            $findings[] = [
-                'position' => $item->position,
-                'code' => $item->code,
-                ...(isset($item->source_id) ? ['source_id' => $item->source_id] : []),
-                ...(isset($item->field) ? ['field' => $item->field] : []),
-            ];
+            $findings[] = self::diagnostic(get_object_vars($item));
         }
 
         return $findings;
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $item
+     * @return Finding
+     */
+    private static function diagnostic(array $item): array
+    {
+        if (! in_array(array_keys($item), [
+            ['position', 'code'],
+            ['position', 'code', 'source_id'],
+            ['position', 'code', 'field'],
+            ['position', 'code', 'source_id', 'field'],
+        ], true)
+            || ! is_int($item['position'] ?? null) || $item['position'] < 0
+            || ! is_string($item['code'] ?? null) || ! self::validKey($item['code'])
+            || (array_key_exists('source_id', $item) && (! is_string($item['source_id'])
+                || $item['source_id'] === '' || strlen($item['source_id']) > 4096))
+            || (array_key_exists('field', $item) && (! is_string($item['field']) || ! self::validKey($item['field'])))) {
+            throw new InvalidArgumentException('The import report contains an invalid diagnostic.');
+        }
+
+        return $item;
     }
 
     public static function validSourceAddress(mixed $value): bool
