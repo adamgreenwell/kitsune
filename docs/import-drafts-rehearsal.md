@@ -177,6 +177,19 @@ Raw WordPress previews report `wordpress-excerpt-not-imported` for mapped
 records with a native excerpt. Review the affected source records and carry the
 excerpt into a destination field when it matters to the migration.
 
+Raw WordPress previews add one `wordpress-authorship-not-imported` notice when
+any proposed draft has a creator in WXR or a positive stored post author ID.
+The offline reader uses the post table. Author names, IDs, and account records
+stay in source custody. Review attribution separately before publishing the
+imported drafts. An unchanged saved report retains its original approval. A
+fresh preview that adds the notice requires a fresh approval.
+
+Raw WordPress previews add one `wordpress-publication-date-not-imported` notice
+when a proposed draft comes from a published post with a stored UTC publication
+date. The original date stays in the WXR export or offline database. If the
+destination needs it for display or ordering, review the source date and record
+it in a destination field before publishing the draft.
+
 Raw WordPress previews report `wordpress-comments-not-imported` for mapped records
 with comment entries in the WXR export or a positive stored post comment count in
 an offline database. The notice identifies the affected post by source ID and
