@@ -130,6 +130,7 @@ final readonly class WordPressSourceInput
         $attachments = [];
         $approved = [];
         $hasSourceAuthorship = false;
+        $hasSourcePublicationDate = false;
         $unmatchedExclusions = $exclusions->rows ?? [];
         foreach ($source['rows'] as $row) {
             $id = $row['id'];
@@ -271,6 +272,8 @@ final readonly class WordPressSourceInput
                 ];
             }
             $hasSourceAuthorship = $hasSourceAuthorship || isset($row['has_author']);
+            $hasSourcePublicationDate = $hasSourcePublicationDate
+                || ($row['status'] === 'publish' && ! in_array(trim($row['utc'] ?? ''), ['', '0000-00-00 00:00:00'], true));
             $records[] = [
                 'source' => ['type' => $row['type'], 'id' => $id],
                 'parent_source_id' => $row['parent'],
@@ -282,6 +285,9 @@ final readonly class WordPressSourceInput
                 'slug' => $row['slug'],
                 'values' => (object) $values, 'media_references' => (object) $links,
             ];
+        }
+        if ($hasSourcePublicationDate) {
+            $notices[] = ['position' => 0, 'code' => 'wordpress-publication-date-not-imported'];
         }
         if ($hasSourceAuthorship) {
             $notices[] = ['position' => 0, 'code' => 'wordpress-authorship-not-imported'];
