@@ -79,7 +79,9 @@ database="kitsune_scale_$nonce"
 lease_name="kitsune-scale-$nonce"
 printf '%s\n%s\n' "$context" "$endpoint" > "$out/docker-context.txt"
 credentials="$out/container.env"
-client_options=()
+run_options=(--pull never --rm -d --name "$lease_name" --label "io.kitsune.scale.native=$nonce"
+    --cpus 2 --memory 2g --memory-swap 2g --pids-limit 256
+    --publish "127.0.0.1::$port" --env-file "$credentials")
 if [[ "$driver" == pgsql ]]; then
     printf 'POSTGRES_DB=%s\nPOSTGRES_USER=scale\nPOSTGRES_PASSWORD=%s\n' "$database" "$password" > "$credentials"
 else
@@ -89,7 +91,7 @@ else
     printf '%s_DATABASE=%s\n%s_USER=scale\n%s_PASSWORD=%s\n%s_ROOT_PASSWORD=%s\n' \
         "$prefix" "$database" "$prefix" "$prefix" "$password" "$prefix" "$root_password" > "$credentials"
     printf '[client]\nuser=scale\npassword=%s\nprotocol=tcp\nhost=127.0.0.1\n' "$password" > "$out/client.cnf"
-    client_options=(--mount "type=bind,src=$out/client.cnf,dst=/run/kitsune-scale.cnf,readonly")
+    run_options+=(--mount "type=bind,src=$out/client.cnf,dst=/run/kitsune-scale.cnf,readonly")
 fi
 
 container=
@@ -147,9 +149,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-container=$(engine run --pull never --rm -d --name "$lease_name" --label "io.kitsune.scale.native=$nonce" \
-    --cpus 2 --memory 2g --memory-swap 2g --pids-limit 256 \
-    --publish "127.0.0.1::$port" --env-file "$credentials" "${client_options[@]}" "$image")
+container=$(engine run "${run_options[@]}" "$image")
 record_lease || refuse 'the started container does not match the owned lease'
 
 published=$(engine port "$container" "$port/tcp")

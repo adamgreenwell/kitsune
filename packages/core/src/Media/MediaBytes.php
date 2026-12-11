@@ -1161,9 +1161,13 @@ final class MediaBytes
      */
     private static function disk(string $disk): Filesystem
     {
-        if (MediaDisks::cycles(config(), $disk)) {
+        $config = config();
+
+        if (MediaDisks::cycles($config, $disk)) {
             throw new ReadThroughCycle(sprintf('Refusing to build the [%s] disk: its read-through disks form a cycle.', $disk));
         }
+
+        MediaDisks::refuseDanglingRoots($config, $disk);
 
         return Storage::disk($disk);
     }

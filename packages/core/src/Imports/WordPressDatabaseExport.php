@@ -141,12 +141,22 @@ final class WordPressDatabaseExport
     /** @return array<array-key, SourceRow> */
     private function rows(PDO $source, string $prefix, ?WordPressBodyRead $bodies): array
     {
-        $excerpt = $this->hasExcerptColumn($source, $prefix.'posts')
+        $columns = $this->optionalPostColumns($source, $prefix.'posts');
+        $excerpt = in_array('post_excerpt', $columns, true)
             ? ', CASE WHEN OCTET_LENGTH(post_excerpt) > 0 THEN SHA2(CONVERT(post_excerpt USING utf8mb4), 256) END AS excerpt_sha256'
+            : '';
+        $comments = in_array('comment_count', $columns, true)
+            ? ', CASE WHEN comment_count > 0 THEN CAST(comment_count AS CHAR) END AS comment_count'
+            : '';
+        $author = in_array('post_author', $columns, true)
+            ? ', CASE WHEN post_author > 0 THEN 1 END AS has_author'
+            : '';
+        $protection = in_array('post_password', $columns, true)
+            ? ', CASE WHEN OCTET_LENGTH(post_password) > 0 THEN 1 END AS password_protected'
             : '';
         $posts = $source->query("SELECT CAST(ID AS CHAR) AS id, post_type AS type, post_status AS status,
             CAST(post_parent AS CHAR) AS parent, post_name AS slug, post_title AS title, post_date_gmt AS utc,
-            SHA2(CONVERT(post_content USING utf8mb4), 256) AS content_sha256{$excerpt}
+            SHA2(CONVERT(post_content USING utf8mb4), 256) AS content_sha256{$excerpt}{$comments}{$author}{$protection}
             FROM `{$prefix}posts` ORDER BY CAST(ID AS CHAR)");
         if ($posts === false) {
             throw new InvalidArgumentException('Unable to read WordPress posts.');
@@ -157,6 +167,19 @@ final class WordPressDatabaseExport
             if (! isset($row['excerpt_sha256'])) {
                 unset($row['excerpt_sha256']);
             }
+            if (! isset($row['comment_count'])) {
+                unset($row['comment_count']);
+            }
+            if (isset($row['has_author'])) {
+                $row['has_author'] = true;
+            } else {
+                unset($row['has_author']);
+            }
+            if (isset($row['password_protected'])) {
+                $row['password_protected'] = true;
+            } else {
+                unset($row['password_protected']);
+            }
             $row['meta'] = [];
             $rows[$row['id']] = $row;
         }
@@ -164,15 +187,16 @@ final class WordPressDatabaseExport
         return $bodies === null ? $rows : $this->readBodies($source, $prefix, $rows, $bodies);
     }
 
-    private function hasExcerptColumn(PDO $source, string $postsTable): bool
+    /** @return list<string> */
+    private function optionalPostColumns(PDO $source, string $postsTable): array
     {
-        $column = $source->prepare("SELECT 1 FROM information_schema.COLUMNS
-            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = 'post_excerpt'");
-        if ($column === false || ! $column->execute([$postsTable])) {
+        $columns = $source->prepare("SELECT LOWER(COLUMN_NAME) FROM information_schema.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME IN ('post_excerpt', 'comment_count', 'post_author', 'post_password')");
+        if ($columns === false || ! $columns->execute([$postsTable])) {
             throw new InvalidArgumentException('Unable to inspect the selected WordPress post columns.');
         }
 
-        return $column->fetchColumn() !== false;
+        return $columns->fetchAll(PDO::FETCH_COLUMN);
     }
 
     /**

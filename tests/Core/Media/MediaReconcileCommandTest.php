@@ -2471,6 +2471,10 @@ describe('a copy that cannot be read', function (): void {
         [$exit, $output] = reconcileRun(['--force' => true]);
 
         expect(reconcileLine($output, $id))->toContain('→ failed')->and($exit)->toBe(1);
+
+        if ($blocked === 'link') {
+            expect(is_link($root))->toBeTrue()->and(file_exists($base.'/nowhere'))->toBeFalse();
+        }
     })->with([
         'a file where its root should be' => 'file',
         'a dangling link as its root' => 'link',
@@ -3191,6 +3195,7 @@ describe('a copy that cannot be read', function (): void {
     // ...and so is one naming a local disk whose root cannot be created: a file where it should be, a dangling link, or a
     // directory it may not write into — custody fails to build it on every --force (review of slice 5c).
     it('sends a row naming a local disk with no root to its configuration', function (?string $root): void {
+        $dangling = $root === 'blocked:link';
         if (is_string($root) && str_starts_with($root, 'blocked:')) {
             $base = sys_get_temp_dir().'/kitsune-reconcile-blocked-'.bin2hex(random_bytes(4));
             mkdir($base, 0777, true);
@@ -3246,6 +3251,10 @@ describe('a copy that cannot be read', function (): void {
             ->and(reconcileLine($output, $id))->toContain('cannot be told')
             ->and(reconcileNamed($id))->toBe('emptyroot')
             ->and($exit)->toBe(1);
+
+        if ($dangling) {
+            expect(is_link($root))->toBeTrue()->and(file_exists(dirname($root).'/nowhere'))->toBeFalse();
+        }
     })->with(['no root' => [null], 'an empty root' => [''], 'a file where its root should be' => ['blocked:file'], 'a dangling link as its root' => ['blocked:link'], 'a root in a directory it may not write into' => ['blocked:sealed'], 'a root in a directory it may not search' => ['blocked:nosearch']]);
 
     // ...and so is one whose configured disk it does not name cannot be built: custody asks both configured disks
