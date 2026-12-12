@@ -345,6 +345,10 @@ its three files with the [native installer](../deploy/self-host/native/README.md
 or [Docker build](../deploy/self-host/docker/README.md#verify-and-build-the-image).
 The commands stop at verified input files.
 
+After installation, use the [native startup checks](../deploy/self-host/native/README.md#diagnose-startup)
+or [Docker startup checks](../deploy/self-host/docker/README.md#diagnose-startup) to check service state,
+local health and recent startup messages.
+
 Generation is offline and reports `publication_verified: false`. It makes no request and cannot establish
 that a URL exists, redirects are absent on the real host, or publication was authorized. A concrete test
 record using ephemeral test keys is component evidence only. Real release records need reviewed final
