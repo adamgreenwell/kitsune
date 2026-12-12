@@ -195,7 +195,7 @@ final class ImportDraftsCommand extends Command
                 if ($reviewedBodiesPath !== null && $bodyRead === null) {
                     throw new InvalidArgumentException('Reviewed static HTML requires a raw WordPress body mapping.');
                 }
-                $reviewedBodies = $reviewedBodiesPath === null ? null : WordPressReviewedBodies::read(
+                $readReviewedBodies = $reviewedBodiesPath === null ? null : fn (): WordPressReviewedBodies => WordPressReviewedBodies::read(
                     $this->readLocalFile($reviewedBodiesPath, WordPressReviewedBodies::MAX_FILE_BYTES), $source,
                 );
                 $inline = $inlinePath === null ? null : $this->readLocalFile($inlinePath);
@@ -217,7 +217,7 @@ final class ImportDraftsCommand extends Command
                         $source,
                         $format === 'wxr' ? $this->readLocalFile($this->requiredOption('acf-schema')) : $this->readInput(),
                         $destination, $complete, $media, $mediaRoot, $bodyFields, $inline, $taxonomy, exclusions: $exclusions, reviewSource: $reviewSource,
-                        reviewedBodies: $reviewedBodies,
+                        readReviewedBodies: $readReviewedBodies,
                     ),
                     'wordpress-direct', 'wordpress-wxr' => $wordPress->preview(
                         substr($format, strlen('wordpress-')), $source, $this->readInput(), $destination, $complete, $media, $mediaRoot,

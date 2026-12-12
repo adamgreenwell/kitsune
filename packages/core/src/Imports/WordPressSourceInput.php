@@ -75,14 +75,15 @@ final readonly class WordPressSourceInput
      * @param  array<string, int>  $destinationTypes
      * @param  list<ImportMediaAsset>  $media
      * @param  array<string, string>  $bodyFields
+     * @param  (Closure(): WordPressReviewedBodies)|null  $readReviewedBodies
      */
     public function preview(
         string $mode, array|Closure $source, string $sourceKey, string $acfSchema, array $destinationTypes,
         bool $complete, array $media, ?string $mediaRoot, array $bodyFields = [], ?string $inlineInventory = null, ?WordPressTaxonomyMap $taxonomy = null,
-        ?WordPressRowExclusions $exclusions = null, bool $reviewSource = false, ?WordPressReviewedBodies $reviewedBodies = null,
+        ?WordPressRowExclusions $exclusions = null, bool $reviewSource = false, ?Closure $readReviewedBodies = null,
     ): ImportPlan {
         $projection = $this->journal->readSnapshot(fn (): DraftSourceProjection => $this->project(
-            $mode, $source, $sourceKey, $acfSchema, $destinationTypes, $media, $bodyFields, $inlineInventory, $taxonomy, $exclusions, $reviewSource, $reviewedBodies,
+            $mode, $source, $sourceKey, $acfSchema, $destinationTypes, $media, $bodyFields, $inlineInventory, $taxonomy, $exclusions, $reviewSource, $readReviewedBodies,
         ));
 
         return $this->journal->previewProjection($sourceKey, $projection, $destinationTypes, $complete, $mediaRoot);
@@ -93,11 +94,12 @@ final readonly class WordPressSourceInput
      * @param  array<string, int>  $destinationTypes
      * @param  list<ImportMediaAsset>  $media
      * @param  array<string, string>  $bodyFields
+     * @param  (Closure(): WordPressReviewedBodies)|null  $readReviewedBodies
      */
     private function project(
         string $mode, array|Closure $source, string $sourceKey, string $acfSchema, array $destinationTypes, array $media,
         array $bodyFields, ?string $inlineInventory, ?WordPressTaxonomyMap $taxonomy, ?WordPressRowExclusions $exclusions, bool $reviewSource,
-        ?WordPressReviewedBodies $reviewedBodies,
+        ?Closure $readReviewedBodies,
     ): DraftSourceProjection {
         if ($exclusions !== null && $mode !== 'direct') {
             throw new InvalidArgumentException('WordPress row exclusions require an offline database snapshot.');
@@ -110,6 +112,7 @@ final readonly class WordPressSourceInput
             }
         }
         $inventory = $inlineInventory === null ? [] : WordPressInlineImages::read($inlineInventory);
+        $reviewedBodies = $readReviewedBodies?->__invoke();
         $mappedTypes = array_fill_keys(array_keys($destinationTypes), true);
         $taxonomy?->confirmSelection($mappedTypes, offlineDatabase: $mode === 'direct');
         $source = $source instanceof Closure ? $source(self::metadataKeys($fields, $destinationTypes)) : $source;
@@ -321,6 +324,13 @@ final readonly class WordPressSourceInput
             $findings[] = ['code' => 'attachment-descriptors-not-used'];
         }
 
+        $sourceBlog = $source['blog'];
+        $sourceDigest = $source['sha256'];
+        $sourceReview = $reviewSource ? self::sourceReview($mode, $fields, $source['rows'], $mappedTypes) : null;
+        $reviewedDigest = $reviewedBodies?->digest;
+        // Release both sets of body buffers before encoding the normalized values.
+        unset($source, $row, $reviewedBodies, $unmatchedBodies);
+
         $projection = json_encode([
             'format' => 1,
             'blocked' => $findings !== [],
@@ -328,17 +338,15 @@ final readonly class WordPressSourceInput
             'media' => $attachments,
             'findings' => $findings,
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-        $snapshot = hash('sha256', "kitsune.wordpress.1\0".$mode."\0".$source['sha256'].hash('sha256', $acfSchema).hash('sha256', $projection)
+        $snapshot = hash('sha256', "kitsune.wordpress.1\0".$mode."\0".$sourceDigest.hash('sha256', $acfSchema).hash('sha256', $projection)
             .($bodyFields === [] ? '' : hash('sha256', json_encode($bodyFields, JSON_THROW_ON_ERROR)))
             .($inlineInventory === null ? '' : hash('sha256', $inlineInventory))
             .($exclusions === null ? '' : "\0exclusions\0".$exclusions->digest)
             .($taxonomy === null ? '' : "\0taxonomy\0".$taxonomy->digest)
-            .($reviewedBodies === null ? '' : "\0reviewed-bodies\0".$reviewedBodies->digest));
+            .($reviewedDigest === null ? '' : "\0reviewed-bodies\0".$reviewedDigest));
 
-        $sourceBlog = $source['blog'];
-        $sourceReview = $reviewSource ? self::sourceReview($mode, $fields, $source['rows'], $mappedTypes) : null;
-        // The draft reader decodes the projection. Drop the raw and intermediate rows first.
-        unset($source, $records, $attachments, $findings);
+        // The draft reader decodes the projection. Drop the intermediate rows first.
+        unset($records, $attachments, $findings);
 
         return $this->drafts->project(
             $mode, $projection, $approved, $snapshot,
