@@ -21,9 +21,9 @@ afterEach(function (): void {
     File::deleteDirectory($this->state);
 });
 
-function dockerStartupSection(string $checkout, string $start, string $end): string
+function dockerProfileSection(string $checkout, string $script, string $start, string $end): string
 {
-    $shell = file_get_contents($checkout.'/deploy/self-host/docker/start.sh');
+    $shell = file_get_contents($checkout.'/deploy/self-host/docker/'.$script);
     $initial = strpos($shell, $start);
     expect($initial)->not->toBeFalse();
     $final = strpos($shell, $end, $initial);
@@ -33,7 +33,7 @@ function dockerStartupSection(string $checkout, string $start, string $end): str
 }
 
 it('checks the initial origin before publishing the install receipt', function (string $url, bool $valid): void {
-    $startup = dockerStartupSection($this->checkout, 'if [ ! -e "$config" ]; then', '# Read the serving scheme');
+    $startup = dockerProfileSection($this->checkout, 'start.sh', 'if [ ! -e "$config" ]; then', '# Read the serving scheme');
     $fixture = <<<'BASH'
     set -euo pipefail
     state=$1
@@ -70,7 +70,7 @@ it('checks the initial origin before publishing the install receipt', function (
 ]);
 
 it('checks the saved origin before starting services and preserves the configuration', function (string $url, bool $valid): void {
-    $startup = dockerStartupSection($this->checkout, 'origin=$(php -r', 'scheme=${origin%%:*}');
+    $startup = dockerProfileSection($this->checkout, 'start.sh', 'origin=$(php -r', 'scheme=${origin%%:*}');
     $config = $this->state.'/.env';
     $database = $this->state.'/database.sqlite';
     $key = base64_encode(str_repeat('x', 32));
@@ -100,4 +100,36 @@ it('checks the saved origin before starting services and preserves the configura
     'unclosed IPv6 bracket' => ['https://[::1x:8080', false],
     'unbracketed IPv6' => ['https://::1:8080', false],
     'valid IPv6' => ['https://[::1]:8080', true],
+]);
+
+it('uses the same IPv6 origin for Docker upgrade readiness', function (string $url, ?string $endpoint): void {
+    $readback = dockerProfileSection($this->checkout, 'upgrade.sh', 'endpoint=$(docker exec', 'read -r scheme hostname');
+    $readback = strtr($readback, [
+        '"/srv/kitsune/vendor/autoload.php"' => '"vendor/autoload.php"',
+        '"/var/lib/kitsune/.env"' => '$argv[1]',
+    ]);
+    $config = $this->state.'/.env';
+    File::put($config, "APP_URL=$url\n");
+
+    // Substitute the disposable configuration path where Docker would mount the saved file.
+    $fixture = <<<'BASH'
+    set -euo pipefail
+    config=$1
+    active=fixture
+    docker() { shift 2; "$@" "$config"; }
+    refuse() { printf '%s\n' "$1" >&2; exit 1; }
+
+    BASH;
+    $process = new Process(
+        ['bash', '-c', $fixture.$readback.'printf "%s\n" "$endpoint"', 'fixture', $config],
+        $this->checkout,
+    );
+    $process->run();
+
+    expect($process->getExitCode())->toBe($endpoint === null ? 1 : 0)
+        ->and($process->getOutput())->toBe($endpoint === null ? '' : "$endpoint\n")
+        ->and($process->getErrorOutput())->toBe($endpoint === null ? "the target origin cannot be used for health readback\n" : '');
+})->with([
+    'IPv6 with an IPv4 tail' => ['https://[::ffff:192.0.2.1]:8080', 'https [::ffff:192.0.2.1] 8080 https://[::ffff:192.0.2.1]:8080'],
+    'malformed IPv6' => ['https://[f:f:f]:8080', null],
 ]);
