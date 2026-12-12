@@ -363,6 +363,16 @@ image tag until that profile is refreshed as one unit. The Filament publisher te
 stock and replacement hashes, published bytes and cache suffixes. The Code Editor, File
 Upload, Markdown Editor, Rich Editor and Support browser specs exercise the fixes on a fresh install.
 
+**Amended 2026-12-12.** Core accepts Filament 5.12.6 with
+`filament/filament: >=5.12.3 <5.12.7`. Of the five stock assets covered by the
+publisher, only File Upload changed. The 5.12.6 replacement builds from its
+published source and locked dependencies. It preserves the upstream paste
+targeting change and carries the existing upload and preview fixes. The
+other four stock digests match 5.12.5 and continue to select the same
+replacements. The separately pinned rehearsal profile retains its own
+qualified source and lock.
+[Filament 5.12.6](https://github.com/filamentphp/filament/releases/tag/v5.12.6)
+
 ---
 
 ## ADR-009 — Multi-tenancy in core, enforced fail-closed by the kernel

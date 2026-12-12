@@ -26,6 +26,10 @@ final class PatchedFormComponent extends AlpineComponent
                 'patched' => '21495fce267552ce38c83a8e6236c4cbf04399dc86374d8bdb69a17f136ac569',
                 'file' => 'file-upload-5.12.5.js',
             ],
+            '52669e6888fe550c780440cf825961621f19ef1e20d9080d1a6ff2104576586a' => [
+                'patched' => '636fe88c52e30ee03d14ff689fcda1c6b86454202f22fff024441316633ae1db',
+                'file' => 'file-upload-5.12.6.js',
+            ],
         ],
         'markdown-editor' => [
             '29d131ef50287d5e9c62f166dc15802e1553a9bcaa03e61c4ff705d30668c26b' => [

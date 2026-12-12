@@ -70,7 +70,7 @@ these ranges alone do not prove that every resolvable combination works or that 
 |---|---|---|
 | PHP | `^8.4`; CI targets 8.4 and 8.5 | A future PHP version satisfying the constraint is not automatically qualified. |
 | Laravel | Core `^13.0`; skeleton `^13.17` | Check the resolved graph and host code, not only core's lower bound. |
-| Filament / Livewire | Core `>=5.12.3 <5.12.6` / `^4.1` | These are package constraints, not a stability promise for their internals. Filament's narrow range covers the reviewed replacement assets. |
+| Filament / Livewire | Core `>=5.12.3 <5.12.7` / `^4.1` | Filament's narrow range covers the reviewed replacement assets. The release matrix identifies the exact tested versions. |
 | SQLite | Supported default for small installs; CI uses the runner's SQLite | A stable release's matrix must record its actual SQLite version and required features. |
 | PostgreSQL / MySQL / MariaDB | CI service images `postgres:17-alpine`, `mysql:8.4`, `mariadb:11.4` | PostgreSQL 17, MySQL 8.4 LTS, and MariaDB 11.4 LTS are the tested server baselines. Image tags and green fresh-schema tests do not qualify later engine versions or old schemas. Record resolved engine versions and upgrade evidence. |
 
