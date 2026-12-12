@@ -205,12 +205,19 @@ final readonly class WordPressSourceInput
                         }
                         $images = WordPressInlineImages::verify($reviewed, $row['type'], $row['content_sha256'], $descriptors);
                     }
-                    [$normalized, $bodyFinding] = self::body($row, $images['urls'] ?? []);
+                    $bodyResult = self::body($row, $images['urls'] ?? []);
                 } catch (DomainException) {
-                    [$normalized, $bodyFinding] = [null, 'inline-image-inventory-mismatch'];
+                    $bodyResult = [null, 'inline-image-inventory-mismatch'];
                 }
+                [$normalized, $bodyFinding] = $bodyResult;
+                $offset = $bodyResult[2] ?? null;
                 if ($bodyFinding !== null) {
-                    $findings[] = ['code' => $bodyFinding, 'source_id' => $id, 'field' => $bodyField];
+                    $findings[] = [
+                        'code' => $bodyFinding,
+                        'source_id' => $id,
+                        'field' => $bodyField,
+                        ...($offset === null ? [] : ['source_byte_offset' => $offset]),
+                    ];
                 } elseif (strlen($normalized) > WordPressBodyRead::MAX_TOTAL_BYTES - $bodyBytes) {
                     $findings[] = ['code' => 'body-output-exceeds-byte-limit', 'source_id' => $id, 'field' => $bodyField];
                 } else {
@@ -373,7 +380,7 @@ final readonly class WordPressSourceInput
     /**
      * @param  SourceRow  $row
      * @param  list<string>  $reviewedUrls
-     * @return array{string, null}|array{null, string}
+     * @return array{string, null}|array{null, string, 2?: int}
      */
     private static function body(array $row, array $reviewedUrls): array
     {
@@ -387,6 +394,9 @@ final readonly class WordPressSourceInput
         }
 
         $sourceFinding = self::bodySourceFinding($raw, $reviewedUrls);
+        if (is_array($sourceFinding)) {
+            return [null, ...$sourceFinding];
+        }
         if ($sourceFinding !== null) {
             return [null, $sourceFinding];
         }
@@ -408,8 +418,11 @@ final readonly class WordPressSourceInput
         return [$normalized, null];
     }
 
-    /** @param list<string> $reviewedUrls */
-    private static function bodySourceFinding(string $raw, array $reviewedUrls): ?string
+    /**
+     * @param  list<string>  $reviewedUrls
+     * @return null|string|array{string, int}
+     */
+    private static function bodySourceFinding(string $raw, array $reviewedUrls): null|string|array
     {
         // Leave other media in source custody even when every image has a reviewed plan.
         $matched = preg_match(<<<'REGEX'
@@ -672,7 +685,8 @@ final readonly class WordPressSourceInput
         }
     }
 
-    private static function rawBlockFinding(string $raw, bool $reviewedImages): ?string
+    /** @return array{string, int}|null */
+    private static function rawBlockFinding(string $raw, bool $reviewedImages): ?array
     {
         $offset = 0;
         $length = strlen($raw);
@@ -685,25 +699,26 @@ final readonly class WordPressSourceInput
             if (strtolower(substr($raw, $cursor, 3)) !== 'wp:') {
                 continue;
             }
+            $reviewBlock = ['body-wordpress-block-needs-review', $start];
             $end = strpos($raw, '-->', $cursor + 3);
             $nested = strpos($raw, '<!--', $cursor + 3);
             if ($nested !== false && ($end === false || $nested < $end)) {
-                return 'body-wordpress-block-needs-review';
+                return $reviewBlock;
             }
             if ($end === false) {
-                return 'body-markup-not-parseable';
+                return ['body-markup-not-parseable', $start];
             }
             $comment = substr($raw, $start + 4, $end - $start - 4);
             $selfClosing = preg_match('/^\s*wp:(?:[a-z][a-z0-9_-]*\/)?[a-z][a-z0-9_-]*\s+.*\/\s*$/isD', $comment);
             if ($selfClosing === false) {
-                return 'body-markup-not-parseable';
+                return ['body-markup-not-parseable', $start];
             }
             if ($selfClosing === 1) {
-                return 'body-wordpress-block-needs-review';
+                return $reviewBlock;
             }
             $opening = preg_match('/^\s*wp:((?:[a-z][a-z0-9_-]*\/)?[a-z][a-z0-9_-]*)(?:\s+(.*))?\s*$/isD', $comment, $match);
             if ($opening === false) {
-                return 'body-markup-not-parseable';
+                return ['body-markup-not-parseable', $start];
             }
             if ($opening !== 1) {
                 continue;
@@ -714,7 +729,7 @@ final readonly class WordPressSourceInput
                 continue;
             }
             if (! in_array($name, self::STATIC_RICH_TEXT_BLOCKS, true)) {
-                return 'body-wordpress-block-needs-review';
+                return $reviewBlock;
             }
             if ($attributeBytes === '') {
                 continue;
@@ -722,14 +737,14 @@ final readonly class WordPressSourceInput
             try {
                 $attributes = json_decode($attributeBytes, true, 64, JSON_THROW_ON_ERROR);
             } catch (JsonException) {
-                return 'body-wordpress-block-needs-review';
+                return $reviewBlock;
             }
             if (! is_array($attributes) || array_key_exists('metadata', $attributes)) {
-                return 'body-wordpress-block-needs-review';
+                return $reviewBlock;
             }
             if ($name === 'heading' && array_key_exists('level', $attributes)
                 && (! is_int($attributes['level']) || ! in_array($attributes['level'], [2, 3, 4], true))) {
-                return 'body-wordpress-block-needs-review';
+                return $reviewBlock;
             }
         }
 

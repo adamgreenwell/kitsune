@@ -3748,7 +3748,7 @@ it('plans the selected WordPress rich text field and writes only reviewed draft 
             ->and($unsupportedHeadingPlan->complete)->toBeFalse()
             ->and($unsupportedHeadingPlan->findings)->toContain([
                 'position' => 1, 'code' => 'wordpress-finding-body-wordpress-block-needs-review',
-                'source_id' => '17', 'field' => 'source_body',
+                'source_id' => '17', 'field' => 'source_body', 'source_byte_offset' => 0,
             ])
             ->and($unsupportedHeadingBytes)->not->toContain('Styled as six')
             ->and(file_get_contents($export))->toContain('Styled as six')
@@ -3787,12 +3787,27 @@ it('plans the selected WordPress rich text field and writes only reviewed draft 
                 ->and($blockPlan->findings)->toContain([
                     'position' => 1, 'code' => 'wordpress-finding-body-wordpress-block-needs-review',
                     'source_id' => '17', 'field' => 'source_body',
+                    'source_byte_offset' => strpos($unrenderedBlock, '<!-- wp:'),
                 ])
                 ->and($blockBytes)->not->toContain($unrenderedBlock)
                 ->and(file_get_contents($export))->toContain($unrenderedBlock)
                 ->and(fn () => app(ImportJournal::class)->apply($blockPlan->report(), $blockPlan->digest()))
                 ->toThrow(DomainException::class)
                 ->and(Entry::count())->toBe(0);
+        }
+
+        // Both multibyte text and an earlier allowed block precede the held comment.
+        [$offsetStatus, $offsetBytes] = $preview('<!-- wp:paragraph --><p>Café</p><!-- /wp:paragraph --><!-- wp:latest-posts /-->');
+        expect($offsetStatus)->toBe(1)
+            ->and(ImportPlan::restore($offsetBytes)->findings)->toContain([
+                'position' => 1, 'code' => 'wordpress-finding-body-wordpress-block-needs-review',
+                'source_id' => '17', 'field' => 'source_body', 'source_byte_offset' => 55,
+            ]);
+        $legacyBytes = str_replace(',"source_byte_offset":55', '', $offsetBytes);
+        expect(ImportPlan::restore($legacyBytes)->complete)->toBeFalse();
+        foreach (['-1', 'null', '"55"'] as $invalidOffset) {
+            $invalidBytes = str_replace('"source_byte_offset":55', '"source_byte_offset":'.$invalidOffset, $offsetBytes);
+            expect(fn () => ImportPlan::restore($invalidBytes))->toThrow(InvalidArgumentException::class);
         }
 
         foreach ([
@@ -4169,6 +4184,6 @@ it('scans comment-separated classic whitespace within the selected body budget',
     expect($held->complete)->toBeFalse()
         ->and($held->findings)->toContain([
             'position' => 1, 'code' => 'wordpress-finding-body-wordpress-block-needs-review',
-            'source_id' => '17', 'field' => 'source_body',
+            'source_id' => '17', 'field' => 'source_body', 'source_byte_offset' => 0,
         ]);
 });

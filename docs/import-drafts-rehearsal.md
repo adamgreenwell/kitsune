@@ -407,9 +407,12 @@ text, or put
 reviewed static block output in a separate WXR or offline database copy and
 preview again. Keep the original
 source available. Alternatively, leave that body unmapped and rebuild the
-destination draft manually. Blockers name the source ID and
-destination field. The report can contain unpublished content. Store it with
-the private source materials.
+destination draft manually. Blockers name the source ID and destination field.
+When the preview locates a blocked WordPress block comment, `source_byte_offset`
+counts bytes from zero at the beginning of the source body. Look up that offset
+in the UTF-8 text of `post_content` for a database export or in the decoded
+`content:encoded` value for WXR. The report can contain unpublished content.
+Store it with the private source materials.
 Preview makes no destination changes. Apply checks the reviewed rich text against
 the current field and normalization before writing drafts.
 
