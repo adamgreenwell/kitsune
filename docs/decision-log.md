@@ -3511,6 +3511,14 @@ module route, its continued absence after migration alone, and its recovery afte
 the release-script fixture executes and verifies both cache/serving passes. This is local qualification, not
 a deployment or authorization to activate either environment.
 
+**Amended 2026-12-12 — HTTPS readiness after activation (#111).** Keep the cached HTTP-kernel
+check in the release body. Stage can also check the configured HTTPS origin after activation using
+the same command as the operator runbook. An invalid origin or missing smoke command refuses
+the build. A failed post-activation check reports indeterminate readiness, leaves the active link
+where it is and preserves the previous releases for diagnosis. Forge places the same command after
+its activation macro. An authorized host rehearsal still needs to record how Forge reports a failed
+check and which release remains active.
+
 ### Rejected
 
 | Rejected | Why it lost |

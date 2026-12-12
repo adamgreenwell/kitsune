@@ -21,6 +21,7 @@
 #   COMPOSER_BIN       Composer's file (default /usr/bin/composer)
 #   PHP_FPM_SERVICE    the service reloaded when PHP_FPM_RELOAD=1 (default php8.5-fpm)
 #   PHP_FPM_RELOAD     1 to reload PHP-FPM after activating, 0 not to (default 0: Forge documents it as unnecessary)
+#   POST_ACTIVATION_SMOKE_ORIGIN  approved HTTPS origin for the optional smoke check
 #   KEEP_RELEASES      how many releases to keep, the active one included (default 4, Forge's default; at least 2)
 #   DEPLOY_TIME_LIMIT  seconds a deploy may take before this reports that alpha would have failed it (default 600)
 #
@@ -38,6 +39,8 @@
 #      Ubuntu, so stage and the tests run identical code.
 #   6. Reloads PHP-FPM only when PHP_FPM_RELOAD=1, through the one sudo right stage has. Forge documents a reload as
 #      unnecessary for zero-downtime deployments, and a reload here would hide a stale-path problem alpha would show.
+#      Runs the activated release's HTTPS smoke check when configured, before pruning. A failed check leaves
+#      that release active and preserves earlier releases for diagnosis.
 #   7. Removes old releases, keeping the newest KEEP_RELEASES by name and always the active one.
 #   8. Reports a run longer than DEPLOY_TIME_LIMIT, after activating it. By then the migration has run, so refusing to
 #      activate a proven release would leave the new schema under the old code.
@@ -83,6 +86,7 @@ PHP_BIN=${PHP_BIN:-php8.5}
 COMPOSER_BIN=${COMPOSER_BIN:-/usr/bin/composer}
 PHP_FPM_SERVICE=${PHP_FPM_SERVICE:-php8.5-fpm}
 PHP_FPM_RELOAD=${PHP_FPM_RELOAD:-0}
+POST_ACTIVATION_SMOKE_ORIGIN=${POST_ACTIVATION_SMOKE_ORIGIN:-}
 KEEP_RELEASES=${KEEP_RELEASES:-4}
 DEPLOY_TIME_LIMIT=${DEPLOY_TIME_LIMIT:-600}
 
@@ -158,6 +162,13 @@ git clone --quiet --no-checkout "$REPO_URL" "$release"
 git -C "$release" checkout --quiet --detach "$DEPLOY_SHA"
 [[ "$(git -C "$release" rev-parse HEAD)" == "$DEPLOY_SHA" ]] || refuse "checked out a different commit from $DEPLOY_SHA"
 
+if [[ -n "$POST_ACTIVATION_SMOKE_ORIGIN" ]]; then
+  smoke="$release/deploy/post-activation-smoke.sh"
+  [[ -f "$smoke" ]] || refuse "the selected release has no post-activation smoke command"
+  bash "$smoke" --validate-origin "$POST_ACTIVATION_SMOKE_ORIGIN" \
+    || refuse "the selected release could not validate POST_ACTIVATION_SMOKE_ORIGIN"
+fi
+
 # 4. The release body, from the root of the new release, as Forge runs it after `cd $FORGE_RELEASE_DIRECTORY`.
 (
   cd "$release"
@@ -175,6 +186,13 @@ echo "releases/$name is active."
 if [[ "$PHP_FPM_RELOAD" == 1 ]]; then
   sudo -n /usr/sbin/service "$PHP_FPM_SERVICE" reload || {
     echo "The release $name IS ACTIVE, but reloading $PHP_FPM_SERVICE failed. Check sudoers and the service before the next deploy." >&2
+    exit 1
+  }
+fi
+
+if [[ -n "$POST_ACTIVATION_SMOKE_ORIGIN" ]]; then
+  bash "$smoke" "$POST_ACTIVATION_SMOKE_ORIGIN" || {
+    echo "The release $name IS ACTIVE, but the post-activation smoke check failed. Check the active revision and its HTTPS origin before deciding how to recover." >&2
     exit 1
   }
 fi

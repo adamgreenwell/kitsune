@@ -7,9 +7,15 @@
 set -uo pipefail
 
 usage() {
-  printf '%s\n' 'Usage: post-activation-smoke.sh https://site.example.test' >&2
+  printf '%s\n' 'Usage: post-activation-smoke.sh [--validate-origin] https://site.example.test' >&2
   exit 2
 }
+
+validate_only=0
+if [[ "${1:-}" == --validate-origin ]]; then
+  validate_only=1
+  shift
+fi
 
 label='[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?'
 hostname="$label(\.$label)*\.?"
@@ -22,6 +28,10 @@ origin=${1%/}
 if [[ $origin =~ :([0-9]+)$ ]]; then
   port=${BASH_REMATCH[1]}
   (( 10#$port >= 1 && 10#$port <= 65535 )) || usage
+fi
+
+if (( validate_only )); then
+  exit 0
 fi
 
 indeterminate=0
