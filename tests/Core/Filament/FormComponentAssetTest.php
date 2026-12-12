@@ -84,6 +84,7 @@ it('publishes a versioned form component replacement on install and repeated ass
         [
             '4282a7d6e33809d18634859240b7502c9cbef51dd588567dd6d5adbcccf3f9db' => ['digest' => '78eabf30aa420ee142dd5ed310f2eb09ed7ed320e96f6f7c766d16ba4626d161', 'file' => 'file-upload-5.12.3.js'],
             'afef87793128047cc1b6a253f83e01abc6284d4b664c6c127bfba5ca33faf2ad' => ['digest' => '21495fce267552ce38c83a8e6236c4cbf04399dc86374d8bdb69a17f136ac569', 'file' => 'file-upload-5.12.5.js'],
+            '52669e6888fe550c780440cf825961621f19ef1e20d9080d1a6ff2104576586a' => ['digest' => '636fe88c52e30ee03d14ff689fcda1c6b86454202f22fff024441316633ae1db', 'file' => 'file-upload-5.12.6.js'],
         ],
     ],
     'Markdown Editor' => [

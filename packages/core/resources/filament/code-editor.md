@@ -1,8 +1,8 @@
 # Filament Code Editor
 
 Kitsune replaces qualified stock Code Editor components from Filament 5.12.3
-through 5.12.5 when the installed path and digest match. Versions 5.12.3 and
-5.12.4 share one replacement; 5.12.5 has a separate build. The Filament publisher
+through 5.12.6 when the installed path and digest match. Versions 5.12.3 and
+5.12.4 share one replacement. Versions 5.12.5 and 5.12.6 share the later build. The Filament publisher
 writes the replacement to the same public path and adds its SHA-256 prefix to
 the asset version. Code Editor settings and the available language extensions
 use the same Filament API.

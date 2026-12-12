@@ -2,8 +2,8 @@
 
 The normal Filament asset publisher writes this replacement at
 `js/filament/forms/components/file-upload.js` with a digest suffix on the asset
-URL. Filament 5.12.3 and 5.12.4 share one replacement; 5.12.5 has a separate
-build. The replacement applies only when the installed Forms package's stock
+URL. Filament 5.12.3 and 5.12.4 share one replacement. Versions 5.12.5 and
+5.12.6 each use their own build. The replacement applies only when the installed Forms package's stock
 digest matches a qualified version. Node and npm rebuild the checked-in assets.
 
 1. Check out [FilePond 4.32.12](https://github.com/pqina/filepond/tree/315f6f67f6efd72ce67ee8ab2bc937deea71a265).
@@ -63,6 +63,20 @@ Replace only the three patched ESM dependency files in Filament's
 | Stock Filament component | `afef87793128047cc1b6a253f83e01abc6284d4b664c6c127bfba5ca33faf2ad` |
 | Patched Filament build before notices | `9e773e05632ad2672c343ee4b755fa02178d7d3eebd825d08adb21cb90ec4a39` |
 | Packaged component with notices | `21495fce267552ce38c83a8e6236c4cbf04399dc86374d8bdb69a17f136ac569` |
+
+## Filament 5.12.6
+
+Repeat the 5.12.5 procedure with [Filament 5.12.6](https://github.com/filamentphp/filament/tree/201f792f28c9923960725fd00fc5af695636f458).
+Its lock uses the same FilePond, Image Crop and Image Preview versions. The
+build retains Filament's change that delivers pasted files only to the
+focused upload or the upload under the pointer. Use the notices from
+`file-upload-5.12.6.js`.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Stock Filament component | `52669e6888fe550c780440cf825961621f19ef1e20d9080d1a6ff2104576586a` |
+| Patched Filament build before notices | `4a51e6c080f14a9f8e0b80f7af7eac32d9da25679b3f857a792c7beb7ad7392f` |
+| Packaged component with notices | `636fe88c52e30ee03d14ff689fcda1c6b86454202f22fff024441316633ae1db` |
 
 [Upload listeners #359](https://github.com/adamgreenwell/kitsune/issues/359) ·
 [Crop metadata #360](https://github.com/adamgreenwell/kitsune/issues/360) ·
