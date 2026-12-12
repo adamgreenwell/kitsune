@@ -26,6 +26,7 @@ use Kitsune\Core\Fields\Types\RichTextType;
  *
  * @phpstan-import-type Source from WordPressWxrExport
  * @phpstan-import-type SourceRow from WordPressWxrExport
+ * @phpstan-import-type ReviewedBody from WordPressReviewedBodies
  *
  * @phpstan-type AcfFields array<string, array<string, array{key: string, kind: string, required: bool}>>
  */
@@ -74,14 +75,15 @@ final readonly class WordPressSourceInput
      * @param  array<string, int>  $destinationTypes
      * @param  list<ImportMediaAsset>  $media
      * @param  array<string, string>  $bodyFields
+     * @param  (Closure(): WordPressReviewedBodies)|null  $readReviewedBodies
      */
     public function preview(
         string $mode, array|Closure $source, string $sourceKey, string $acfSchema, array $destinationTypes,
         bool $complete, array $media, ?string $mediaRoot, array $bodyFields = [], ?string $inlineInventory = null, ?WordPressTaxonomyMap $taxonomy = null,
-        ?WordPressRowExclusions $exclusions = null, bool $reviewSource = false,
+        ?WordPressRowExclusions $exclusions = null, bool $reviewSource = false, ?Closure $readReviewedBodies = null,
     ): ImportPlan {
         $projection = $this->journal->readSnapshot(fn (): DraftSourceProjection => $this->project(
-            $mode, $source, $sourceKey, $acfSchema, $destinationTypes, $media, $bodyFields, $inlineInventory, $taxonomy, $exclusions, $reviewSource,
+            $mode, $source, $sourceKey, $acfSchema, $destinationTypes, $media, $bodyFields, $inlineInventory, $taxonomy, $exclusions, $reviewSource, $readReviewedBodies,
         ));
 
         return $this->journal->previewProjection($sourceKey, $projection, $destinationTypes, $complete, $mediaRoot);
@@ -92,10 +94,12 @@ final readonly class WordPressSourceInput
      * @param  array<string, int>  $destinationTypes
      * @param  list<ImportMediaAsset>  $media
      * @param  array<string, string>  $bodyFields
+     * @param  (Closure(): WordPressReviewedBodies)|null  $readReviewedBodies
      */
     private function project(
         string $mode, array|Closure $source, string $sourceKey, string $acfSchema, array $destinationTypes, array $media,
         array $bodyFields, ?string $inlineInventory, ?WordPressTaxonomyMap $taxonomy, ?WordPressRowExclusions $exclusions, bool $reviewSource,
+        ?Closure $readReviewedBodies,
     ): DraftSourceProjection {
         if ($exclusions !== null && $mode !== 'direct') {
             throw new InvalidArgumentException('WordPress row exclusions require an offline database snapshot.');
@@ -108,10 +112,12 @@ final readonly class WordPressSourceInput
             }
         }
         $inventory = $inlineInventory === null ? [] : WordPressInlineImages::read($inlineInventory);
+        $reviewedBodies = $readReviewedBodies?->__invoke();
         $mappedTypes = array_fill_keys(array_keys($destinationTypes), true);
         $taxonomy?->confirmSelection($mappedTypes, offlineDatabase: $mode === 'direct');
         $source = $source instanceof Closure ? $source(self::metadataKeys($fields, $destinationTypes)) : $source;
         $exclusions?->confirmSource($sourceKey, $source['blog'], $source['table_prefix'] ?? null);
+        $reviewedBodies?->confirmSource($sourceKey, $source['blog']);
         if ($taxonomy !== null && ! isset($source['terms'])) {
             throw new InvalidArgumentException('Reviewed taxonomy import requires term definitions from the raw WordPress source.');
         }
@@ -132,6 +138,7 @@ final readonly class WordPressSourceInput
         $hasSourceAuthorship = false;
         $hasSourcePublicationDate = false;
         $unmatchedExclusions = $exclusions->rows ?? [];
+        $unmatchedBodies = $reviewedBodies->rows ?? [];
         foreach ($source['rows'] as $row) {
             $id = $row['id'];
             if ($row['type'] === 'attachment') {
@@ -196,6 +203,8 @@ final readonly class WordPressSourceInput
                 $metadataOnly = true;
             } else {
                 $reviewed = $inventory[$id] ?? null;
+                $staticBody = $unmatchedBodies[$id] ?? null;
+                unset($unmatchedBodies[$id]);
                 $images = null;
                 try {
                     if ($reviewed !== null) {
@@ -203,9 +212,10 @@ final readonly class WordPressSourceInput
                         if (array_key_exists($reviewed['relation'], $fields[$row['type']] ?? [])) {
                             throw new DomainException('The inline relation is already mapped from ACF.');
                         }
-                        $images = WordPressInlineImages::verify($reviewed, $row['type'], $row['content_sha256'], $descriptors);
+                        $digest = $staticBody === null ? $row['content_sha256'] : hash('sha256', $staticBody['html']);
+                        $images = WordPressInlineImages::verify($reviewed, $row['type'], $digest, $descriptors);
                     }
-                    $bodyResult = self::body($row, $images['urls'] ?? []);
+                    $bodyResult = self::body($row, $images['urls'] ?? [], $staticBody);
                 } catch (DomainException) {
                     $bodyResult = [null, 'inline-image-inventory-mismatch'];
                 }
@@ -216,7 +226,7 @@ final readonly class WordPressSourceInput
                         'code' => $bodyFinding,
                         'source_id' => $id,
                         'field' => $bodyField,
-                        ...($offset === null ? [] : ['source_byte_offset' => $offset]),
+                        ...($offset === null || $staticBody !== null ? [] : ['source_byte_offset' => $offset]),
                     ];
                 } elseif (strlen($normalized) > WordPressBodyRead::MAX_TOTAL_BYTES - $bodyBytes) {
                     $findings[] = ['code' => 'body-output-exceeds-byte-limit', 'source_id' => $id, 'field' => $bodyField];
@@ -236,10 +246,12 @@ final readonly class WordPressSourceInput
                             ];
                         }
                     }
+                    $inputBody = $staticBody['html'] ?? $row['body'];
                     $bodyNoticeFlags = [
-                        'wordpress-body-markup-normalized' => $normalized !== $row['body'],
-                        'wordpress-body-classic-layout-needs-review' => ! str_contains($row['body'], '<!-- wp:')
-                            && preg_match('/\R[ \t]*\R/u', $row['body']) === 1,
+                        'wordpress-body-reviewed-static-output' => $staticBody !== null,
+                        'wordpress-body-markup-normalized' => $normalized !== $inputBody,
+                        'wordpress-body-classic-layout-needs-review' => ! str_contains($inputBody, '<!-- wp:')
+                            && preg_match('/\R[ \t]*\R/u', $inputBody) === 1,
                     ];
                     foreach (array_keys(array_filter($bodyNoticeFlags)) as $notice) {
                         $notices[] = [
@@ -305,9 +317,19 @@ final readonly class WordPressSourceInput
         foreach (array_keys($unmatchedExclusions) as $unused) {
             $findings[] = ['code' => 'unmatched-row-exclusion', 'source_id' => (string) $unused];
         }
+        foreach (array_keys($unmatchedBodies) as $unused) {
+            $findings[] = ['code' => 'unmatched-reviewed-static-body', 'source_id' => (string) $unused];
+        }
         if (count($approved) !== count($media)) {
             $findings[] = ['code' => 'attachment-descriptors-not-used'];
         }
+
+        $sourceBlog = $source['blog'];
+        $sourceDigest = $source['sha256'];
+        $sourceReview = $reviewSource ? self::sourceReview($mode, $fields, $source['rows'], $mappedTypes) : null;
+        $reviewedDigest = $reviewedBodies?->digest;
+        // Release both sets of body buffers before encoding the normalized values.
+        unset($source, $row, $reviewedBodies, $unmatchedBodies);
 
         $projection = json_encode([
             'format' => 1,
@@ -316,16 +338,15 @@ final readonly class WordPressSourceInput
             'media' => $attachments,
             'findings' => $findings,
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-        $snapshot = hash('sha256', "kitsune.wordpress.1\0".$mode."\0".$source['sha256'].hash('sha256', $acfSchema).hash('sha256', $projection)
+        $snapshot = hash('sha256', "kitsune.wordpress.1\0".$mode."\0".$sourceDigest.hash('sha256', $acfSchema).hash('sha256', $projection)
             .($bodyFields === [] ? '' : hash('sha256', json_encode($bodyFields, JSON_THROW_ON_ERROR)))
             .($inlineInventory === null ? '' : hash('sha256', $inlineInventory))
             .($exclusions === null ? '' : "\0exclusions\0".$exclusions->digest)
-            .($taxonomy === null ? '' : "\0taxonomy\0".$taxonomy->digest));
+            .($taxonomy === null ? '' : "\0taxonomy\0".$taxonomy->digest)
+            .($reviewedDigest === null ? '' : "\0reviewed-bodies\0".$reviewedDigest));
 
-        $sourceBlog = $source['blog'];
-        $sourceReview = $reviewSource ? self::sourceReview($mode, $fields, $source['rows'], $mappedTypes) : null;
-        // The draft reader decodes the projection. Drop the raw and intermediate rows first.
-        unset($source, $records, $attachments, $findings);
+        // The draft reader decodes the projection. Drop the intermediate rows first.
+        unset($records, $attachments, $findings);
 
         return $this->drafts->project(
             $mode, $projection, $approved, $snapshot,
@@ -380,9 +401,10 @@ final readonly class WordPressSourceInput
     /**
      * @param  SourceRow  $row
      * @param  list<string>  $reviewedUrls
+     * @param  ReviewedBody|null  $staticBody
      * @return array{string, null}|array{null, string, 2?: int}
      */
-    private static function body(array $row, array $reviewedUrls): array
+    private static function body(array $row, array $reviewedUrls, ?array $staticBody): array
     {
         if (isset($row['body_finding'])) {
             return [null, $row['body_finding']];
@@ -391,6 +413,13 @@ final readonly class WordPressSourceInput
         if ($raw === null || strlen($raw) > WordPressBodyRead::MAX_BODY_BYTES || str_contains($raw, "\0")
             || preg_match('//u', $raw) !== 1 || hash('sha256', $raw) !== $row['content_sha256']) {
             return [null, 'body-source-bytes-unverified'];
+        }
+
+        if ($staticBody !== null) {
+            if ($staticBody['source_type'] !== $row['type'] || ! hash_equals($staticBody['body_sha256'], $row['content_sha256'])) {
+                return [null, 'reviewed-static-body-source-mismatch'];
+            }
+            $raw = $staticBody['html'];
         }
 
         $sourceFinding = self::bodySourceFinding($raw, $reviewedUrls);

@@ -37,6 +37,7 @@ use Kitsune\Core\Imports\StructuredDraftInput;
 use Kitsune\Core\Imports\WordPressBodyRead;
 use Kitsune\Core\Imports\WordPressDatabaseExport;
 use Kitsune\Core\Imports\WordPressDraftInput;
+use Kitsune\Core\Imports\WordPressReviewedBodies;
 use Kitsune\Core\Imports\WordPressRowExclusions;
 use Kitsune\Core\Imports\WordPressSourceInput;
 use Kitsune\Core\Imports\WordPressTaxonomyMap;
@@ -74,6 +75,7 @@ final class ImportDraftsCommand extends Command
         {--acf-schema= : Reviewed ACF field report for WordPress preview}
         {--source-review : Include reviewed ACF proposals and former address observations from a raw WordPress source}
         {--wordpress-body=* : Map a raw WordPress post type as source-type=rich-text-field}
+        {--wordpress-reviewed-bodies= : Reviewed static HTML bound to the original WordPress posts}
         {--wordpress-inline-media= : Reviewed local inventory of inline images}
         {--wordpress-taxonomy= : Reviewed local WordPress taxonomy map}
         {--wordpress-exclusions= : Reviewed local list of exact offline database rows to omit}
@@ -153,7 +155,9 @@ final class ImportDraftsCommand extends Command
             if ($exclusionsPath !== null && ($action !== 'preview' || $this->option('format') !== 'wordpress-database')) {
                 throw new InvalidArgumentException('WordPress row exclusions are only available when previewing an offline WordPress database.');
             }
-            if ($action !== 'preview' && ($this->option('wordpress-body') !== [] || $this->option('wordpress-inline-media') !== null)) {
+            $reviewedBodiesPath = $this->option('wordpress-reviewed-bodies');
+            if ($action !== 'preview' && ($this->option('wordpress-body') !== [] || $this->option('wordpress-inline-media') !== null
+                || $reviewedBodiesPath !== null)) {
                 throw new InvalidArgumentException('Select WordPress body fields when previewing the source.');
             }
             $reviewSource = (bool) $this->option('source-review');
@@ -188,6 +192,12 @@ final class ImportDraftsCommand extends Command
                 if ($inlinePath !== null && $bodyRead === null) {
                     throw new InvalidArgumentException('Inline images require a reviewed raw WordPress body mapping.');
                 }
+                if ($reviewedBodiesPath !== null && $bodyRead === null) {
+                    throw new InvalidArgumentException('Reviewed static HTML requires a raw WordPress body mapping.');
+                }
+                $readReviewedBodies = $reviewedBodiesPath === null ? null : fn (): WordPressReviewedBodies => WordPressReviewedBodies::read(
+                    $this->readLocalFile($reviewedBodiesPath, WordPressReviewedBodies::MAX_FILE_BYTES), $source,
+                );
                 $inline = $inlinePath === null ? null : $this->readLocalFile($inlinePath);
                 $complete = (bool) $this->option('complete');
                 $mediaRoot = $media === [] ? null : $this->requiredOption('media-root');
@@ -207,6 +217,7 @@ final class ImportDraftsCommand extends Command
                         $source,
                         $format === 'wxr' ? $this->readLocalFile($this->requiredOption('acf-schema')) : $this->readInput(),
                         $destination, $complete, $media, $mediaRoot, $bodyFields, $inline, $taxonomy, exclusions: $exclusions, reviewSource: $reviewSource,
+                        readReviewedBodies: $readReviewedBodies,
                     ),
                     'wordpress-direct', 'wordpress-wxr' => $wordPress->preview(
                         substr($format, strlen('wordpress-')), $source, $this->readInput(), $destination, $complete, $media, $mediaRoot,
@@ -486,12 +497,16 @@ final class ImportDraftsCommand extends Command
         return array_map(ImportMediaAsset::fromDescriptor(...), $items);
     }
 
-    private function readLocalFile(mixed $path): string
+    private function readLocalFile(mixed $path, ?int $maxBytes = null): string
     {
         $file = is_string($path) ? realpath($path) : false;
-        $contents = $file !== false && is_file($file) ? @file_get_contents($file) : false;
+        $length = $maxBytes === null ? null : $maxBytes + 1;
+        $contents = $file !== false && is_file($file) ? @file_get_contents($file, length: $length) : false;
         if ($contents === false) {
             throw new InvalidArgumentException('Provide a readable local input file.');
+        }
+        if ($maxBytes !== null && strlen($contents) > $maxBytes) {
+            throw new InvalidArgumentException('The local input file exceeds its byte limit.');
         }
 
         return $contents;
