@@ -348,6 +348,7 @@ it('refuses an unusable smoke configuration before building or activating a rele
         ->and(File::exists($this->site.'/.deploy-lock'))->toBeFalse();
 })->with([
     'invalid origin' => [true, 'http://stage.example.test', 'could not validate POST_ACTIVATION_SMOKE_ORIGIN'],
+    'malformed IPv6 origin' => [true, 'https://[f:f:f]:443', 'could not validate POST_ACTIVATION_SMOKE_ORIGIN'],
     'older release' => [false, 'https://stage.example.test', 'has no post-activation smoke command'],
 ]);
 
