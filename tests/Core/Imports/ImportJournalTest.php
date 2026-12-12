@@ -4075,10 +4075,54 @@ it('plans the selected WordPress rich text field and writes only reviewed draft 
             )
             ->and($combined->digest())->not->toBe(ImportPlan::restore($manualReport)->digest());
         file_put_contents($inventory, json_encode([$reviewed], JSON_THROW_ON_ERROR));
-        [$inlineStatus, $inlineReport] = $preview($inlineBody, override: $inlineOptions, attachment: $attachment);
+        [$stockInlineStatus, $stockInlineReport] = $preview($inlineBody, override: $inlineOptions, attachment: $attachment);
+        expect($stockInlineStatus)->toBe(0);
+
+        $sourceLayout = str_replace('<!-- wp:image -->', '<!-- wp:image {"id":40,"sizeSlug":"large"} -->', $inlineBody);
+        $staticHtml = str_replace(['<!-- wp:image -->', '<!-- /wp:image -->'], '', $inlineBody);
+        $bodyReview = $temporary.'/static-bodies.json';
+        $reviewedSource = [
+            'format' => 1, 'source_key' => 'wordpress-body-fixture', 'source_blog' => 'https://fixture.example.test/blog',
+            'rows' => [['source_type' => 'post', 'source_id' => '17', 'body_sha256' => hash('sha256', $sourceLayout), 'html' => $staticHtml]],
+        ];
+        file_put_contents($bodyReview, json_encode($reviewedSource, JSON_THROW_ON_ERROR));
+        $staticOptions = $inlineOptions + ['--wordpress-reviewed-bodies' => $bodyReview];
+        [$wrongInlineStatus, $wrongInlineReport] = $preview($sourceLayout, override: $staticOptions, attachment: $attachment);
+        expect($wrongInlineStatus)->toBe(1)
+            ->and(array_column(ImportPlan::restore($wrongInlineReport)->findings, 'code'))
+            ->toContain('wordpress-finding-inline-image-inventory-mismatch');
+
+        file_put_contents($inventory, json_encode([array_replace($reviewed, [
+            'body_sha256' => hash('sha256', $staticHtml),
+        ])], JSON_THROW_ON_ERROR));
+        [$staleStatus, $staleReport] = $preview($sourceLayout.'<p>New source text.</p>', override: $staticOptions, attachment: $attachment);
+        expect($staleStatus)->toBe(1)
+            ->and(array_column(ImportPlan::restore($staleReport)->findings, 'code'))
+            ->toContain('wordpress-finding-reviewed-static-body-source-mismatch')
+            ->and(Entry::count())->toBe(2);
+        [$protectedStatus, $protectedReport] = $preview($sourceLayout, 'fixture-password', $staticOptions, attachment: $attachment);
+        expect($protectedStatus)->toBe(1)
+            ->and(array_column(ImportPlan::restore($protectedReport)->findings, 'code'))->toContain('wordpress-finding-body-is-password-protected')
+            ->and($protectedReport)->not->toContain('fixture-password', '<p>Before.</p>');
+
+        $wrongBlog = array_replace($reviewedSource, ['source_blog' => 'https://other.example.test/blog']);
+        file_put_contents($bodyReview, json_encode($wrongBlog, JSON_THROW_ON_ERROR));
+        [$wrongBlogStatus, $wrongBlogOutput] = $preview($sourceLayout, override: $staticOptions, attachment: $attachment);
+        expect($wrongBlogStatus)->toBe(1)
+            ->and($wrongBlogOutput)->toContain('The reviewed WordPress bodies must identify the selected source');
+        file_put_contents($bodyReview, json_encode($reviewedSource, JSON_THROW_ON_ERROR));
+        [$inlineStatus, $inlineReport] = $preview($sourceLayout, override: $staticOptions, attachment: $attachment);
+        $unchangedExport = file_get_contents($export);
+        expect($preview($sourceLayout, override: $staticOptions, attachment: $attachment))->toBe([$inlineStatus, $inlineReport])
+            ->and(file_get_contents($export))->toBe($unchangedExport)->toContain($sourceLayout)
+            ->and(Entry::count())->toBe(2);
         $inlinePlan = ImportPlan::restore($inlineReport);
         expect($inlinePlan->findings)->toBe([])
             ->and($inlineStatus)->toBe(0)
+            ->and($inlinePlan->digest())->not->toBe(ImportPlan::restore($stockInlineReport)->digest())
+            ->and($inlinePlan->sourceNotices)->toContain([
+                'position' => 1, 'code' => 'wordpress-body-reviewed-static-output', 'source_id' => '17', 'field' => 'source_body',
+            ])
             ->and($inlinePlan->records[0]['inline_media'])->toBe([
                 ['field' => 'source_body', 'relation' => 'illustration', 'positions' => [0, 0]],
             ])->and($inlinePlan->records[0]['values']['source_body'])
