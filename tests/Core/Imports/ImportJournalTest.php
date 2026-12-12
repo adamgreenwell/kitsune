@@ -465,7 +465,7 @@ it('holds a registered reader failure or inconsistent adapter identity before cr
     }
 })->with([true, false]);
 
-it('refuses a registered reader row blocker outside the projected records', function (int|string $position): void {
+it('refuses invalid registered reader row positions before writing a report', function (int|string $position, bool $reordered = false): void {
     $path = tempnam(sys_get_temp_dir(), 'kitsune-adapter-row-finding-');
     if ($path === false) {
         throw new RuntimeException('Could not create the adapter input fixture.');
@@ -473,7 +473,8 @@ it('refuses a registered reader row blocker outside the projected records', func
 
     try {
         $row = ['source_type' => 'item', 'source_id' => '0042', 'entry_type' => 'item', 'title' => 'Fixture device', 'slug' => 'fixture-device'];
-        $projection = new DraftSourceProjection('fixture-reader:v1', hash('sha256', 'fixture'), [$row], [], [
+        $rows = $reordered ? [1 => $row, 0 => [...$row, 'source_id' => '0043', 'slug' => 'other-device']] : [$row];
+        $projection = new DraftSourceProjection('fixture-reader:v1', hash('sha256', 'fixture'), $rows, [], [
             'blockers' => [],
             'notices' => [],
             'row_blockers' => [$position => [['code' => 'fixture-fatal-row']]],
@@ -492,12 +493,18 @@ it('refuses a registered reader row blocker outside the projected records', func
             '--source' => 'fixture-catalogue', '--format' => 'fixture-reader', '--type' => ['item=catalogue'], '--complete' => true,
         ], $output);
 
-        expect($status)->toBe(1)->and($output->fetch())->toContain('An import row finding must identify a projected record.')
+        $message = $reordered ? 'The projected import records must be an ordered list.' : 'An import row finding must identify a projected record.';
+        expect($status)->toBe(1)->and($output->fetch())->toContain($message)
             ->not->toContain('"records"')->and(ImportSource::count())->toBe(0)->and(Entry::count())->toBe(0);
     } finally {
         unlink($path);
     }
-})->with(['zero' => 0, 'past the final row' => 2, 'non-integer position' => '1.5']);
+})->with([
+    'zero' => [0],
+    'past the final row' => [2],
+    'non-integer position' => ['1.5'],
+    'reordered records' => [1, true],
+]);
 
 it('rejects duplicate members in a reviewed inline image inventory', function (): void {
     $inventory = '[{"source_type":"post","source_id":"17","source_id":"18","body_sha256":"'.str_repeat('a', 64)

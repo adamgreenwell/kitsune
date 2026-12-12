@@ -553,6 +553,8 @@ Local file readers bind the bytes they consume. An offline database reader uses 
 read-only consistent snapshot across discovery and data reads, including when the copy permits concurrent writes.
 Iterate in deterministic order within each section. Core counts the records it receives. Adapter or upstream
 counts are diagnostic. A truncated or inconsistent read is incomplete.
+Supply content records as an ordered list with consecutive zero-based keys.
+Report row findings by their one-based position in that list.
 
 The operator selects the source and destination. Core admits the destination and authorizes the operation before
 loading source credentials or opening the snapshot. The adapter receives its own source configuration and reads data through the

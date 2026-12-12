@@ -111,7 +111,7 @@ final readonly class ImportJournal
     }
 
     /**
-     * @param  list<array<string, mixed>>  $drafts
+     * @param  array<array-key, array<string, mixed>>  $drafts
      * @param  list<ImportMediaAsset>  $media
      * @param  Diagnostics|null  $sourceDiagnostics
      * @param  array<string, int>|null  $destinationTypes  When set, draft rows carry source entry type handles.
@@ -121,6 +121,10 @@ final readonly class ImportJournal
         array $media = [], ?string $mediaRoot = null, ?array $sourceDiagnostics = null, ?string $sourceAddress = null,
         bool $mediaIncluded = false, ?array $destinationTypes = null, ?SourceReview $sourceReview = null,
     ): ImportPlan {
+        if (! array_is_list($drafts)) {
+            throw new InvalidArgumentException('The projected import records must be an ordered list.');
+        }
+
         $siteId = $this->siteId();
         $orgId = $this->context->orgId() ?? throw new LogicException('The import journal requires a destination Org.');
         $source = ImportSource::query()->where('site_id', $siteId)->where('source_key', $sourceKey)->first();
