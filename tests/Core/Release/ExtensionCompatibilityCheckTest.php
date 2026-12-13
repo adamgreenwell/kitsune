@@ -175,6 +175,19 @@ it('runs the unchanged plugin and theme plus the replacement consumer on the can
         ->toBe(['published' => '1.2.0', 'candidate' => '1.3.0', 'exports' => 5, 'probes' => 3]);
 });
 
+it('explains unexpected probe stdout without printing it', function (): void {
+    $probe = '<?php echo "These checks are compatible\\n";';
+    file_put_contents($this->dir.'/candidate/replacement.php', $probe);
+    $candidate = $this->candidate;
+    $candidate['exports'][4]['probe_sha256'] = hash('sha256', $probe);
+
+    $report = runExtensionCompatibilityFixture($this->dir, $this->published, $candidate);
+    expect($report->getExitCode())->toBe(1)
+        ->and($report->getOutput())->toBe('')
+        ->and($report->getErrorOutput())->toContain('Failed replacement. Expected a single compatible line on standard output.')
+        ->not->toContain('These checks are compatible');
+});
+
 it('checks every verified runtime archive before qualifying a release', function (): void {
     $runtime = $this->dir.'/runtime';
     $extractions = $this->dir.'/extractions';
@@ -188,10 +201,29 @@ it('checks every verified runtime archive before qualifying a release', function
     chmod($runtime.'/vendor', 0755);
     $digest = hash_file('sha256', $archive);
 
-    $report = runExtensionCompatibilityFixture($this->dir, $this->published, $this->candidate, [$archive, $digest]);
+    $moduleProbe = <<<'PHP'
+        <?php
+        $scratch = dirname($argv[1], 3).'/module-rehearsal';
+        if ($argv[2] !== '--stock-runtime' || $argv[3] !== dirname(__DIR__).'/candidate/module-lifecycle.php'
+            || getenv('COMPOSER_VENDOR_DIR') !== dirname($argv[1])
+            || getenv('TMPDIR') !== $scratch || ! is_dir($scratch) || (fileperms($scratch) & 0777) !== 0700) {
+            throw new RuntimeException('Unexpected module rehearsal arguments or environment.');
+        }
+        echo "compatible\n";
+        PHP;
+    foreach (['published', 'candidate'] as $release) {
+        file_put_contents($this->dir.'/'.$release.'/module-lifecycle.php', $moduleProbe);
+    }
+    $module = ['name' => 'module.fixture-rehearsal', 'kind' => 'behavior',
+        'probe' => 'module-lifecycle', 'probe_sha256' => hash('sha256', $moduleProbe), 'status' => 'stable'];
+    $publishedProbeInventory = $this->published;
+    $publishedProbeInventory['exports'][] = $module;
+    $candidateProbeInventory = $this->candidate;
+    $candidateProbeInventory['exports'][] = $module;
+    $report = runExtensionCompatibilityFixture($this->dir, $publishedProbeInventory, $candidateProbeInventory, [$archive, $digest]);
     expect($report->getExitCode())->toBe(0)
         ->and(json_decode($report->getOutput(), true, flags: JSON_THROW_ON_ERROR))
-        ->toBe(['published' => '1.2.0', 'candidate' => '1.3.0', 'exports' => 5, 'probes' => 3, 'runtime_archive_sha256' => $digest])
+        ->toBe(['published' => '1.2.0', 'candidate' => '1.3.0', 'exports' => 6, 'probes' => 4, 'runtime_archive_sha256' => $digest])
         ->and(scandir($extractions))->toBe(['.', '..']);
 
     $refused = runExtensionCompatibilityFixture($this->dir, $this->published, $this->candidate, [$archive, hash('sha256', 'another release')]);

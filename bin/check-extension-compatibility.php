@@ -124,7 +124,12 @@ function runExtensionCheck(array $command, string $label, string $expected, arra
 {
     $process = new Process($command, env: $environment, timeout: $timeout);
     $process->run();
-    if (! $process->isSuccessful() || $process->getOutput() !== $expected || $process->getErrorOutput() !== '') {
+    if (! $process->isSuccessful() || $process->getErrorOutput() !== '') {
         throw new RuntimeException('Failed '.$label.'. '.trim($process->getErrorOutput()));
+    }
+    if ($process->getOutput() !== $expected) {
+        $detail = $expected === '' ? 'Expected empty standard output.' : 'Expected a single compatible line on standard output.';
+
+        throw new RuntimeException('Failed '.$label.'. '.$detail);
     }
 }
