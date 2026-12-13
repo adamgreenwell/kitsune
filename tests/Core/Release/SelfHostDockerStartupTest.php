@@ -74,7 +74,7 @@ it('checks the saved origin before starting services and preserves the configura
     $config = $this->state.'/.env';
     $database = $this->state.'/database.sqlite';
     $key = base64_encode(str_repeat('x', 32));
-    $content = "APP_KEY=base64:$key\nAPP_URL=$url\nAPP_ENV=production\nAPP_DEBUG=false\n"
+    $content = "APP_KEY=base64:$key\nAPP_URL=\"$url\"\nAPP_ENV=production\nAPP_DEBUG=false\n"
         ."DB_CONNECTION=sqlite\nDB_DATABASE=$database\n";
     File::put($config, $content);
     $fixture = <<<'BASH'
@@ -92,7 +92,7 @@ it('checks the saved origin before starting services and preserves the configura
 
     expect($process->getExitCode())->toBe($valid ? 0 : 1)
         ->and($process->getOutput())->toBe($valid ? "https:8080\n" : '')
-        ->and($process->getErrorOutput())->toBe($valid ? '' : "review the private volume configuration, APP_KEY and SQLite path\n")
+        ->and($process->getErrorOutput())->toBe($valid ? '' : "review the private volume configuration, APP_URL origin, APP_KEY and SQLite path\n")
         ->and(File::get($config))->toBe($content)
         ->and(File::exists($database))->toBeFalse();
 })->with([
@@ -100,6 +100,11 @@ it('checks the saved origin before starting services and preserves the configura
     'unclosed IPv6 bracket' => ['https://[::1x:8080', false],
     'unbracketed IPv6' => ['https://::1:8080', false],
     'valid IPv6' => ['https://[::1]:8080', true],
+    'IPv6 with an IPv4 tail' => ['https://[::ffff:192.0.2.1]:8080', true],
+    'DNS hostname' => ['https://preview.example.test:8080', true],
+    'subpath' => ['https://preview.example.test:8080/install-preview', false],
+    'query' => ['https://preview.example.test:8080?mode=preview', false],
+    'fragment' => ['https://preview.example.test:8080#preview', false],
 ]);
 
 it('uses the same IPv6 origin for Docker upgrade readiness', function (string $url, ?string $endpoint): void {
