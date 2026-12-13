@@ -11,6 +11,46 @@ declare(strict_types=1);
 use Kitsune\Release\SelfHostUpgradeJournal;
 use Symfony\Component\Process\Process;
 
+it('requires loopback health and staff sign-in to return HTTP 200', function (string $health, string $login, string $diagnostic): void {
+    $installer = dirname(__DIR__, 3).'/deploy/self-host/native/install.sh';
+    $script = <<<'BASH'
+        source "$1"
+
+        curl() {
+            case "${!#}" in
+                http://127.0.0.1:8080/up) status=$HEALTH_STATUS ;;
+                http://127.0.0.1:8080/admin/login) status=$LOGIN_STATUS ;;
+                *) return 2 ;;
+            esac
+            if [[ "$status" = unavailable ]]; then return 7; fi
+            printf '%s' "$status"
+        }
+
+        check_native_loopback
+        printf 'installer may record completion\n'
+        BASH;
+
+    $run = new Process(['bash', '-c', $script, 'native-loopback-probe', $installer], env: [
+        'HEALTH_STATUS' => $health, 'LOGIN_STATUS' => $login,
+    ]);
+    $run->run();
+
+    if ($diagnostic === '') {
+        expect($run->getExitCode())->toBe(0)
+            ->and(trim($run->getOutput()))->toBe('installer may record completion');
+    } else {
+        expect($run->getExitCode())->toBe(1)
+            ->and($run->getOutput())->toBe('')
+            ->and($run->getErrorOutput())->toContain($diagnostic);
+    }
+})->with([
+    ['200', '200', ''],
+    ['200', '302', '/admin/login returned HTTP 302'],
+    ['204', '200', '/up returned HTTP 204'],
+    ['200', '503', '/admin/login returned HTTP 503'],
+    ['200', 'unavailable', 'could not check the loopback route /admin/login'],
+]);
+
 it('gives only the host package subprocess the normal file mask', function (bool $failUpdate): void {
     $installer = dirname(__DIR__, 3).'/deploy/self-host/native/install.sh';
     $script = <<<'BASH'
