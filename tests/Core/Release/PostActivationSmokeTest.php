@@ -82,6 +82,8 @@ it('requests only the two anonymous HTTPS GETs with bounded transport settings',
     'hostname' => ['https://stage.example.test', 'https://stage.example.test'],
     'explicit port and trailing slash' => ['https://stage.example.test:8443/', 'https://stage.example.test:8443'],
     'IPv6 origin' => ['https://[::1]:443', 'https://[::1]:443'],
+    'uncompressed IPv6' => ['https://[2001:db8:1:2:3:4:5:6]', 'https://[2001:db8:1:2:3:4:5:6]'],
+    'IPv6 with an IPv4 tail' => ['https://[::ffff:192.0.2.1]/', 'https://[::ffff:192.0.2.1]'],
 ]);
 
 it('refuses invalid origins before starting curl', function (array $arguments): void {
@@ -101,6 +103,11 @@ it('refuses invalid origins before starting curl', function (array $arguments): 
     'user information' => [['https://operator@stage.example.test']],
     'zero port' => [['https://stage.example.test:0']],
     'out-of-range port' => [['https://stage.example.test:65536']],
+    'triple colon' => [['https://[:::]']],
+    'short IPv6 without compression' => [['https://[f:f:f]:443']],
+    'multiple compression markers' => [['https://[2001::db8::1]']],
+    'overfull compressed IPv6' => [['https://[2001:db8:1:2:3:4:5::6]']],
+    'invalid IPv4 tail' => [['https://[::ffff:192.0.2.256]']],
 ]);
 
 it('reports indeterminate product readiness when either route is unavailable', function (string $health, string $login): void {

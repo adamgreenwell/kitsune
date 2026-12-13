@@ -37,7 +37,7 @@ beforeEach(function (): void {
     stageGit($this->dir, 'init', '--quiet', '--bare', '--initial-branch=main', $this->dir.'/origin.git');
     stageGit($this->dir.'/work', 'init', '--quiet', '--initial-branch=main');
 
-    foreach (['sudo' => stageSudoStub(), 'perl' => stagePerlStub(), 'id' => stageIdStub()] as $name => $stub) {
+    foreach (['sudo' => stageSudoStub(), 'perl' => stagePerlStub(), 'id' => stageIdStub(), 'curl' => stageCurlStub()] as $name => $stub) {
         File::put($this->dir.'/bin/'.$name, $stub);
         chmod($this->dir.'/bin/'.$name, 0755);
     }
@@ -62,13 +62,16 @@ function stageGit(string $cwd, string ...$args): string
 }
 
 /** Commit the fake release body with a distinguishing file, push it to the origin's main, and return the commit. */
-function stageCommit(string $dir, string $message): string
+function stageCommit(string $dir, string $message, bool $withSmoke = false): string
 {
     $work = $dir.'/work';
 
     File::ensureDirectoryExists($work.'/deploy');
     File::put($work.'/deploy/release.sh', stageFakeRelease());
     File::put($work.'/commit.txt', $message."\n");
+    if ($withSmoke) {
+        File::copy(dirname(__DIR__, 3).'/deploy/post-activation-smoke.sh', $work.'/deploy/post-activation-smoke.sh');
+    }
 
     stageGit($work, 'add', '--all');
     stageGit($work, 'commit', '--quiet', '-m', $message);
@@ -274,6 +277,80 @@ function stageIdStub(): string
 
     BASH;
 }
+
+function stageCurlStub(): string
+{
+    return <<<'BASH'
+    #!/usr/bin/env bash
+    printf 'curl current=%s %s\n' "$(readlink "$SITE_ROOT/current")" "${!#}" >> "$STAGE_LOG"
+    case "${!#}" in
+      */up) printf '200' ;;
+      */admin/login) printf '%s' "${STAGE_LOGIN_STATUS:-200}" ;;
+      *) exit 89 ;;
+    esac
+    BASH;
+}
+
+it('smokes the newly active release after the requested PHP-FPM reload', function (): void {
+    $sha = stageCommit($this->dir, 'Add the smoke command', withSmoke: true);
+    $run = stageDeploy($this->dir, $sha, [
+        'POST_ACTIVATION_SMOKE_ORIGIN' => 'https://stage.example.test',
+        'PHP_FPM_RELOAD' => '1',
+    ]);
+    $active = $this->site.'/releases/'.stageCurrent($this->dir);
+    $calls = stageLog($this->dir);
+
+    expect($run->isSuccessful())->toBeTrue()
+        ->and($run->getOutput())->toContain('Post-activation smoke passed.')
+        ->and($calls)->toHaveCount(5)
+        ->and($calls[0])->toStartWith('release ')
+        ->and($calls[1])->toStartWith('perl rename ')
+        ->and($calls[2])->toBe('sudo -n /usr/sbin/service php8.5-fpm reload')
+        ->and($calls[3])->toBe("curl current=$active https://stage.example.test/up")
+        ->and($calls[4])->toBe("curl current=$active https://stage.example.test/admin/login")
+        ->and(stageGit($active, 'rev-parse', 'HEAD'))->toBe($sha)
+        ->and(File::exists($this->site.'/.deploy-lock'))->toBeFalse();
+});
+
+it('preserves the active and previous releases when the post-activation smoke fails', function (): void {
+    $older = $this->site.'/releases/20200101000000';
+    $previous = $this->site.'/releases/20200102000000';
+    File::makeDirectory($older, 0755, true);
+    File::makeDirectory($previous);
+    symlink($previous, $this->site.'/current');
+
+    $sha = stageCommit($this->dir, 'Add the smoke command', withSmoke: true);
+    $run = stageDeploy($this->dir, $sha, [
+        'POST_ACTIVATION_SMOKE_ORIGIN' => 'https://stage.example.test',
+        'STAGE_LOGIN_STATUS' => '503',
+        'KEEP_RELEASES' => '2',
+    ]);
+    $active = $this->site.'/releases/'.stageCurrent($this->dir);
+
+    expect($run->getExitCode())->toBe(1)
+        ->and($run->getOutput())->toContain('/up HTTP 200', '/admin/login HTTP 503')
+        ->and($run->getErrorOutput())->toContain('IS ACTIVE, but the post-activation smoke check failed.')
+        ->and(stageGit($active, 'rev-parse', 'HEAD'))->toBe($sha)
+        ->and(File::isDirectory($previous))->toBeTrue()
+        ->and(File::isDirectory($older))->toBeTrue()
+        ->and(File::exists($this->site.'/.deploy-lock'))->toBeFalse();
+});
+
+it('refuses an unusable smoke configuration before building or activating a release', function (bool $withSmoke, string $origin, string $error): void {
+    $sha = $withSmoke ? stageCommit($this->dir, 'Add the smoke command', withSmoke: true) : $this->sha;
+    $run = stageDeploy($this->dir, $sha, ['POST_ACTIVATION_SMOKE_ORIGIN' => $origin]);
+
+    expect($run->getExitCode())->toBe(1)
+        ->and($run->getErrorOutput())->toContain($error)
+        ->and(stageCurrent($this->dir))->toBeNull()
+        ->and(stageReleases($this->dir))->toBe([])
+        ->and(stageLog($this->dir))->toBe([])
+        ->and(File::exists($this->site.'/.deploy-lock'))->toBeFalse();
+})->with([
+    'invalid origin' => [true, 'http://stage.example.test', 'could not validate POST_ACTIVATION_SMOKE_ORIGIN'],
+    'malformed IPv6 origin' => [true, 'https://[f:f:f]:443', 'could not validate POST_ACTIVATION_SMOKE_ORIGIN'],
+    'older release' => [false, 'https://stage.example.test', 'has no post-activation smoke command'],
+]);
 
 it('is valid bash', function (): void {
     $check = new Process(['bash', '-n', dirname(__DIR__, 3).'/deploy/stage-deploy.sh']);
