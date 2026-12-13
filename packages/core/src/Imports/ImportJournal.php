@@ -10,26 +10,34 @@ declare(strict_types=1);
 
 namespace Kitsune\Core\Imports;
 
+use Closure;
 use DomainException;
+use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use Kitsune\Core\Database\TransactionRecovery;
+use Kitsune\Core\Http\Api\EntryFieldContract;
 use Kitsune\Core\Media\MediaFormats;
 use Kitsune\Core\Media\MediaIntake;
 use Kitsune\Core\Models\Entry;
 use Kitsune\Core\Models\EntryType;
+use Kitsune\Core\Models\EntryTypeAvailability;
+use Kitsune\Core\Models\ImportActionDiagnostic;
 use Kitsune\Core\Models\ImportActionReceipt;
 use Kitsune\Core\Models\ImportExecution;
 use Kitsune\Core\Models\ImportMapping;
 use Kitsune\Core\Models\ImportMediaReservation;
 use Kitsune\Core\Models\ImportSource;
+use Kitsune\Core\Models\Site;
 use Kitsune\Core\Relations\EntryRelationWriter;
 use Kitsune\Core\Tenancy\Context;
 use LogicException;
+use PDO;
 use RuntimeException;
+use Throwable;
 
 /**
  * The durable source and plan identities used by the migration writer.
@@ -39,19 +47,79 @@ use RuntimeException;
  *
  * @phpstan-import-type DraftAction from ImportPlan
  * @phpstan-import-type Finding from ImportPlan
+ * @phpstan-import-type LinkTargets from ImportPlan
+ * @phpstan-import-type Placement from InlineMediaPlacement
+ * @phpstan-import-type Diagnostics from DraftSourceProjection
+ *
+ * @phpstan-type ActionProgress array{position: int, source_type: string, source_id: string, outcome: string, entry_id: ?int, revision_id: ?int, reason?: string}
+ * @phpstan-type ActionStatus object{position: int|numeric-string, outcome: ?string, entry_id: int|numeric-string|null, entry_revision_id: int|numeric-string|null, reason_code: ?string}
  */
 final readonly class ImportJournal
 {
     public function __construct(private Context $context) {}
 
+    /** @param Closure(): MigrationSnapshot $open */
+    public function readSnapshot(Closure $open): DraftSourceProjection
+    {
+        $site = $this->context->site();
+        $siteId = $site?->getKey();
+        $orgId = $this->context->orgId();
+        if ($siteId === null || $orgId === null
+            || ! Site::query()->useWritePdo()->where('org_id', $orgId)->whereKey($siteId)->exists()) {
+            throw new DomainException('Select an available destination Site before opening an import source.');
+        }
+
+        try {
+            $snapshot = $open();
+            $readFailed = false;
+            try {
+                $projection = $snapshot->read();
+            } catch (Throwable $failure) {
+                $readFailed = true;
+
+                throw $failure;
+            } finally {
+                try {
+                    $snapshot->close();
+                } catch (Throwable $failure) {
+                    if (! $readFailed) {
+                        throw $failure;
+                    }
+                }
+            }
+
+            if ($this->context->siteId() !== $siteId || $this->context->orgId() !== $orgId) {
+                throw new DomainException('The import source changed the active destination.');
+            }
+
+            return $projection;
+        } finally {
+            if ($this->context->siteId() !== $siteId || $this->context->orgId() !== $orgId) {
+                $this->context->setSite($site);
+            }
+        }
+    }
+
+    /** @param array<string, int> $destinationTypes */
+    public function previewProjection(
+        string $sourceKey, DraftSourceProjection $source, array $destinationTypes, bool $complete, ?string $mediaRoot,
+    ): ImportPlan {
+        return $this->preview(
+            $sourceKey, $source->adapter, $source->fingerprint, $source->records, $complete, $source->media, $mediaRoot,
+            $source->diagnostics, $source->sourceAddress, $source->mediaIncluded, $destinationTypes, $source->sourceReview,
+        );
+    }
+
     /**
      * @param  list<array<string, mixed>>  $drafts
      * @param  list<ImportMediaAsset>  $media
-     * @param  array{blockers: list<Finding>, notices: list<Finding>}|null  $sourceDiagnostics
+     * @param  Diagnostics|null  $sourceDiagnostics
+     * @param  array<string, int>|null  $destinationTypes  When set, draft rows carry source entry type handles.
      */
     public function preview(
         string $sourceKey, string $adapter, string $snapshot, array $drafts, bool $sourceComplete,
         array $media = [], ?string $mediaRoot = null, ?array $sourceDiagnostics = null, ?string $sourceAddress = null,
+        bool $mediaIncluded = false, ?array $destinationTypes = null, ?SourceReview $sourceReview = null,
     ): ImportPlan {
         $siteId = $this->siteId();
         $orgId = $this->context->orgId() ?? throw new LogicException('The import journal requires a destination Org.');
@@ -63,11 +131,34 @@ final readonly class ImportJournal
         $positions = [];
         $identities = [];
         $slugs = [];
+        $blockersByPosition = $sourceDiagnostics['row_blockers'] ?? [];
+        foreach (array_keys($blockersByPosition) as $position) {
+            if (! is_int($position) || $position < 1 || ! array_key_exists($position - 1, $drafts)) {
+                throw new InvalidArgumentException('An import row finding must identify a projected record.');
+            }
+        }
 
         foreach ($drafts as $index => $draft) {
             $position = $index + 1;
 
+            $rowBlockers = $blockersByPosition[$position] ?? [];
+            if ($rowBlockers !== []) {
+                foreach ($rowBlockers as $blocker) {
+                    $findings[] = ['position' => $position, ...$blocker];
+                }
+
+                continue;
+            }
+
             try {
+                if ($destinationTypes !== null) {
+                    $sourceType = $draft['entry_type'] ?? null;
+                    if (! is_string($sourceType) || array_key_exists('entry_type_id', $draft)) {
+                        throw new InvalidArgumentException('An import source record must supply its own entry type handle.');
+                    }
+                    unset($draft['entry_type']);
+                    $draft['entry_type_id'] = $destinationTypes[$sourceType] ?? null;
+                }
                 $action = ImportPlan::draft((object) ($draft + ['expected_revision_id' => null]));
             } catch (InvalidArgumentException) {
                 $findings[] = ['position' => $position, 'code' => 'invalid-record'];
@@ -75,20 +166,22 @@ final readonly class ImportJournal
                 continue;
             }
 
-            $identity = $action['source_type'].':'.hash('sha256', $action['source_id']);
+            $identity = DraftRelations::identity($action['source_type'], $action['source_id']);
             $slug = $action['entry_type_id'].':'.$action['slug'];
             $type = $availableTypes->get($action['entry_type_id']);
-            $conflict = match (true) {
-                isset($identities[$identity]) => 'repeated-source-identity',
-                isset($slugs[$slug]) => 'repeated-destination-slug',
-                $type === null => 'unavailable-entry-type',
+            $conflicts = match (true) {
+                isset($identities[$identity]) => [['code' => 'repeated-source-identity']],
+                isset($slugs[$slug]) => [['code' => 'repeated-destination-slug']],
+                $type === null => [['code' => 'unavailable-entry-type']],
                 default => $this->previewTarget($source, $siteId, $type, $action),
             };
 
             $identities[$identity] = true;
             $slugs[$slug] = true;
-            if ($conflict !== null) {
-                $findings[] = ['position' => $position, 'code' => $conflict];
+            if ($conflicts !== []) {
+                foreach ($conflicts as $conflict) {
+                    $findings[] = ['position' => $position, ...$conflict];
+                }
 
                 continue;
             }
@@ -97,44 +190,61 @@ final readonly class ImportJournal
             $positions[] = $position;
         }
 
-        foreach ($this->relationFindings($records, $source, $siteId, $availableTypes, $media) as $finding) {
-            $findings[] = ['position' => $positions[$finding['position'] - 1], 'code' => $finding['code']];
-        }
-
+        $uniqueMedia = [];
+        $mediaFindings = [];
         foreach ($media as $index => $asset) {
             $position = count($drafts) + $index + 1;
+            $identity = DraftRelations::identity($asset->sourceType, $asset->sourceId);
+            if (isset($identities[$identity])) {
+                $mediaFindings[] = ['position' => $position, 'code' => 'repeated-source-identity', 'source_id' => $asset->sourceId];
+
+                continue;
+            }
+            $identities[$identity] = true;
+            $uniqueMedia[] = $asset;
+
             if ($asset->entryTypeId !== null) {
                 $type = $availableTypes->get($asset->entryTypeId)?->fresh();
                 if ($type?->is_media !== true) {
-                    $findings[] = ['position' => $position, 'code' => 'unavailable-media-type'];
+                    $mediaFindings[] = ['position' => $position, 'code' => 'unavailable-media-type'];
                 } else {
                     $formats = MediaFormats::namedBy($type->settings, $type->handle);
                     if ($formats !== null && ! in_array(MediaFormats::of(MediaIntake::extensionOf($asset->originalName)), $formats, true)) {
-                        $findings[] = ['position' => $position, 'code' => 'unsupported-media-format'];
+                        $mediaFindings[] = ['position' => $position, 'code' => 'unsupported-media-format'];
                     }
                 }
             }
             $conflict = app(ImportMediaReservations::class)->previewConflict($source, $siteId, $asset);
             if ($conflict !== null) {
-                $findings[] = ['position' => $position, 'code' => $conflict];
+                $mediaFindings[] = ['position' => $position, 'code' => $conflict];
             }
             try {
                 ImportMediaInput::inspect($mediaRoot ?? '', $asset);
             } catch (DomainException) {
-                $findings[] = ['position' => $position, 'code' => 'unavailable-media-asset'];
+                $mediaFindings[] = ['position' => $position, 'code' => 'unavailable-media-asset'];
             }
         }
 
+        $media = $uniqueMedia;
+        foreach ($this->relationFindings($records, $source, $siteId, $availableTypes, $media) as $finding) {
+            $findings[] = ['position' => $positions[$finding['position'] - 1], 'code' => $finding['code']];
+        }
+        array_push($findings, ...$mediaFindings);
+
         $schemaDigest = ImportSchema::digest($availableTypes->only([...array_column($records, 'entry_type_id'), ...array_filter(array_column($media, 'entryTypeId'))]));
+        $schemaComparison = $sourceReview === null ? null : ImportSchemaReview::compare($sourceReview, $destinationTypes ?? [], $availableTypes);
 
         return ImportPlan::prepare(
             $orgId, $siteId, $sourceKey, $adapter, $snapshot, $schemaDigest, $records, $findings, $media,
-            $sourceDiagnostics['notices'] ?? [], $sourceAddress,
+            $sourceDiagnostics['notices'] ?? [], $sourceAddress, $mediaIncluded, $sourceReview, $schemaComparison,
         );
     }
 
-    /** @param DraftAction $action */
-    private function previewTarget(?ImportSource $source, int $siteId, EntryType $type, array &$action): ?string
+    /**
+     * @param  DraftAction  $action
+     * @return list<array{code: string, field?: string}>
+     */
+    private function previewTarget(?ImportSource $source, int $siteId, EntryType $type, array &$action): array
     {
         $mapping = $source === null ? null : $this->mappingQuery($siteId, (int) $source->getKey(), $action['source_type'], $action['source_id'])->first();
         $entry = $mapping === null ? null : Entry::query()->where('site_id', $siteId)->find($mapping->entry_id);
@@ -142,12 +252,12 @@ final readonly class ImportJournal
 
         if ($mapping !== null) {
             if (! $this->usableDraft($entry, $action['entry_type_id'])) {
-                return 'mapped-draft-unavailable';
+                return [['code' => 'mapped-draft-unavailable']];
             }
 
             $expectedRevision = $this->revisionId($entry, lock: false);
             if ($expectedRevision !== $mapping->entry_revision_id || self::entryState($entry) !== $mapping->entry_state_hash) {
-                return 'mapped-draft-changed';
+                return [['code' => 'mapped-draft-changed']];
             }
         }
 
@@ -158,18 +268,30 @@ final readonly class ImportJournal
         }
 
         if ($collision->exists()) {
-            return 'destination-slug-in-use';
+            return [['code' => 'destination-slug-in-use']];
         }
 
         try {
             DraftFieldValues::attributes($type, $entry, ['title' => $action['title'], 'slug' => $action['slug']], $action['values'] ?? []);
-        } catch (ValidationException) {
-            return 'invalid-field-values';
+        } catch (ValidationException $failure) {
+            $definitions = EntryFieldContract::forType($type)->definitions();
+            $invalid = [];
+            foreach (array_keys($failure->errors()) as $attribute) {
+                $path = explode('.', $attribute, 3);
+                $handle = $path[1] ?? '';
+                $field = $path[0] === 'values' && isset($definitions[$handle]) ? $handle : '';
+                $invalid[$field] = [
+                    'code' => 'invalid-field-values',
+                    ...($field === '' ? [] : ['field' => $field]),
+                ];
+            }
+
+            return $invalid === [] ? [['code' => 'invalid-field-values']] : array_values($invalid);
         }
 
         $action['expected_revision_id'] = $expectedRevision;
 
-        return null;
+        return [];
     }
 
     /**
@@ -258,13 +380,13 @@ final readonly class ImportJournal
 
         $recorded = $this->executionForPlan($plan, $approvedDigest);
         if ($recorded !== null && $recorded->state === 'completed') {
-            $receipts = $this->receiptQuery($plan->siteId, $recorded->id)
-                ->where('position', '<=', count($plan->records))->orderBy('position')->get();
-            if ($receipts->count() !== count($plan->records)) {
+            $entryIds = $this->receiptQuery($plan->siteId, $recorded->id)
+                ->where('position', '<=', count($plan->records))->orderBy('position')->pluck('entry_id');
+            if ($entryIds->count() !== count($plan->records)) {
                 throw new RuntimeException('The completed import is missing action receipts.');
             }
 
-            return $receipts->pluck('entry_id')->all();
+            return $entryIds->all();
         }
 
         $availableTypes = EntryType::visibleFor($this->context->site(), $plan->orgId)->keyBy('id');
@@ -283,6 +405,14 @@ final readonly class ImportJournal
         ]));
         if (! hash_equals($plan->schemaDigest, $schema->fingerprint())) {
             throw new DomainException('The destination schema changed. Review a new import preview.');
+        }
+
+        foreach ($plan->records as $action) {
+            DraftFieldValues::verifyReviewedRichText(
+                $availableTypes->get($action['entry_type_id']),
+                $action['reviewed_rich_text'] ?? [],
+                $action['values'] ?? [],
+            );
         }
 
         $source = ImportSource::query()->where('site_id', $plan->siteId)->where('source_key', $plan->sourceKey)->first();
@@ -310,7 +440,11 @@ final readonly class ImportJournal
                 $action['source_type'],
                 $action['source_id'],
                 $availableTypes->get($action['entry_type_id']),
-                ['title' => $action['title'], 'slug' => $action['slug'], 'values' => $action['values'] ?? []],
+                [
+                    'title' => $action['title'], 'slug' => $action['slug'],
+                    'values' => $action['values'] ?? [], 'links' => $action['links'] ?? [],
+                    'inline_media' => $action['inline_media'] ?? [],
+                ],
                 $action['expected_revision_id'],
                 $index + 1,
                 $schema,
@@ -329,12 +463,41 @@ final readonly class ImportJournal
     }
 
     /**
+     * @param  array{values?: array<string, mixed>, links?: LinkTargets, inline_media?: list<Placement>}  $action
+     * @return array<string, mixed>
+     */
+    private function resolveInlineMedia(int $siteId, int $sourceId, array $action): array
+    {
+        $values = $action['values'] ?? [];
+        foreach ($action['inline_media'] ?? [] as $placement) {
+            $field = $placement['field'];
+            $links = $action['links'][$placement['relation']];
+            $ids = [];
+            foreach ($placement['positions'] as $index) {
+                $target = $links[$index];
+                $entry = $this->mappedEntry($siteId, $sourceId, $target['source_type'], $target['source_id']);
+                if ($entry === null || ! $entry->mediaFile()->exists()) {
+                    throw new DomainException('The approved inline media is unavailable on this Site.');
+                }
+                $ids[] = (int) $entry->getKey();
+            }
+            $html = $values[$field] ?? null;
+            if (! is_string($html)) {
+                throw new DomainException('The approved inline media body is unavailable.');
+            }
+            $values[$field] = InlineMediaPlacement::apply($html, $ids);
+        }
+
+        return $values;
+    }
+
+    /**
      * @param  DraftAction  $action
      * @param  Collection<int, EntryType>  $types
      */
     private function writeLinks(int $siteId, int $executionId, int $position, array $action, Collection $types, ImportSchema $schema): void
     {
-        TransactionRecovery::run(DB::connection(), function () use ($siteId, $executionId, $position, $action, $types, $schema): void {
+        $this->runAction($siteId, $executionId, $position, function () use ($siteId, $executionId, $position, $action, $types, $schema): void {
             $execution = ImportExecution::query()->where('site_id', $siteId)->lockForUpdate()->findOrFail($executionId);
             $source = ImportSource::query()->where('site_id', $siteId)->lockForUpdate()->findOrFail($execution->import_source_id);
             if ($this->receiptQuery($siteId, $executionId)->where('position', $position)->lockForUpdate()->exists()) {
@@ -349,17 +512,24 @@ final readonly class ImportJournal
             $entry = Entry::query()->where('site_id', $siteId)->lockForUpdate()->find($mapping->entry_id);
             if (! $this->usableDraft($entry, $action['entry_type_id']) || $mapping->last_execution_id !== $executionId
                 || $this->revisionId($entry) !== $mapping->entry_revision_id || self::entryState($entry) !== $mapping->entry_state_hash) {
-                throw new DomainException('The destination draft changed before its relationship write.');
+                throw new ImportActionRefusal(ImportActionReason::RelationshipDraftChanged);
             }
 
             $links = $action['links'] ?? [];
             $resolved = [];
             $type = $schema->currentType($types->get($action['entry_type_id']));
+            $site = $this->siteForAvailableType($siteId, $type);
+            $availability = [$type->id => true];
             $fields = DraftRelations::validate($type, $links, false,
-                function (string $kind, string $id) use ($siteId, $execution, $types, &$resolved): ?string {
+                function (string $kind, string $id) use ($siteId, $execution, $types, $site, &$resolved, &$availability): ?string {
                     $target = $this->mappedEntry($siteId, $execution->import_source_id, $kind, $id);
-                    if ($target === null || ! $types->has($target->entry_type_id)) {
+                    $targetType = $target === null ? null : $types->get($target->entry_type_id);
+                    if ($target === null || $targetType === null) {
                         return null;
+                    }
+                    $availability[$targetType->id] ??= EntryTypeAvailability::isEnabledFor($targetType, $site);
+                    if (! $availability[$targetType->id]) {
+                        throw new DomainException('An approved relation target entry type is no longer available.');
                     }
                     $resolved[DraftRelations::identity($kind, $id)] = $target->id;
 
@@ -378,7 +548,7 @@ final readonly class ImportJournal
             $revision = $this->revisionId($entry) ?? throw new RuntimeException('The related draft has no revision.');
             $mapping->forceFill(['entry_revision_id' => $revision, 'entry_state_hash' => self::entryState($entry)]);
             if (! $mapping->save()) {
-                throw new RuntimeException('The import relationship checkpoint was refused.');
+                throw new ImportActionRefusal(ImportActionReason::RelationshipCheckpointRefused);
             }
             $this->saveReceipt($execution, $position, 'linked', $entry, $revision);
         });
@@ -434,10 +604,10 @@ final readonly class ImportJournal
     }
 
     /**
-     * Read receipts for this exact approved plan. Pending includes actions
-     * whose outcome was never committed.
+     * Read committed outcomes and known refusals for this exact approval.
+     * Pending includes actions whose outcome could not be confirmed.
      *
-     * @return list<array{position: int, source_type: string, source_id: string, outcome: string, entry_id: ?int, revision_id: ?int}>
+     * @return list<ActionProgress>
      */
     public function progress(string $report, string $approvedDigest): array
     {
@@ -447,7 +617,8 @@ final readonly class ImportJournal
     /**
      * @return array{
      *     state: string,
-     *     records: list<array{position: int, source_type: string, source_id: string, outcome: string, entry_id: ?int, revision_id: ?int}>,
+     *     records: list<ActionProgress>,
+     *     source_omissions?: list<array{position: int, code: string, source_id: string}>,
      *     media?: list<array{source_type: string, source_id: string, outcome: string, entry_id: ?int}>
      * }
      */
@@ -455,33 +626,35 @@ final readonly class ImportJournal
     {
         $plan = $this->checkedPlan($report, $approvedDigest);
         $execution = $this->executionForPlan($plan, $approvedDigest);
-        $receipts = $execution === null ? collect() : $this->receiptQuery($plan->siteId, $execution->id)->get()->keyBy('position');
+        $statuses = $execution === null ? collect() : $this->actionStatuses($plan->siteId, $execution->id)->groupBy('position');
         $progress = [];
 
         foreach ($plan->records as $index => $action) {
-            $receipt = $receipts->get($index + 1);
-            $progress[] = [
-                'position' => $index + 1,
-                'source_type' => $action['source_type'],
-                'source_id' => $action['source_id'],
-                'outcome' => $receipt->outcome ?? 'pending',
-                'entry_id' => $receipt?->entry_id,
-                'revision_id' => $receipt?->entry_revision_id,
-            ];
+            $position = $index + 1;
+            $progress[] = $this->actionProgress($position, $action, $statuses->get($position));
         }
 
         foreach ($plan->records as $index => $action) {
             if (($action['links'] ?? []) !== []) {
                 $position = count($plan->records) + $index + 1;
-                $receipt = $receipts->get($position);
-                $progress[] = [
-                    'position' => $position, 'source_type' => $action['source_type'], 'source_id' => $action['source_id'],
-                    'outcome' => $receipt->outcome ?? 'pending', 'entry_id' => $receipt?->entry_id, 'revision_id' => $receipt?->entry_revision_id,
-                ];
+                $progress[] = $this->actionProgress($position, $action, $statuses->get($position));
             }
         }
 
         $report = ['state' => $execution->state ?? 'not-started', 'records' => $progress];
+        foreach ($plan->sourceNotices as $notice) {
+            if (isset($notice['source_id']) && in_array($notice['code'], [
+                'wordpress-reviewed-source-row-omitted',
+                'wordpress-reviewed-operational-row-omitted',
+            ], true)) {
+                $report['source_omissions'][] = [
+                    'position' => $notice['position'],
+                    'code' => $notice['code'],
+                    'source_id' => $notice['source_id'],
+                ];
+            }
+        }
+
         if ($plan->media === []) {
             return $report;
         }
@@ -493,7 +666,9 @@ final readonly class ImportJournal
         foreach ($plan->media as $asset) {
             $reservation = $reservations->get(DraftRelations::identity($asset->sourceType, hash('sha256', $asset->sourceId)));
             $outcome = 'pending';
-            if ($reservation?->staged === true) {
+            if ($reservation?->staging_purged === true && $reservation->entry_id === null) {
+                $outcome = 'purged';
+            } elseif ($reservation?->staged === true) {
                 $outcome = match (true) {
                     $reservation->path === null => 'reused',
                     $reservation->entry_id !== null => 'finalized',
@@ -521,6 +696,35 @@ final readonly class ImportJournal
     private function checkedPlan(string $report, string $approvedDigest): ImportPlan
     {
         $plan = ImportPlan::restore($report);
+        $this->requireApprovedScope($plan, $approvedDigest);
+
+        return $plan;
+    }
+
+    /** @return array<string, int> */
+    public function completedDraftIds(ImportPlan $plan, string $approvedDigest): array
+    {
+        $this->requireApprovedScope($plan, $approvedDigest);
+        $execution = $this->executionForPlan($plan, $approvedDigest);
+        if ($execution?->state !== 'completed') {
+            throw new DomainException('Finish the approved draft import before planning redirects.');
+        }
+
+        $entryIds = $this->receiptQuery($plan->siteId, $execution->id)->toBase()
+            ->whereBetween('position', [1, count($plan->records)])->pluck('entry_id', 'position');
+        $drafts = [];
+        foreach ($plan->records as $index => $action) {
+            $entryId = $entryIds->get($index + 1);
+            if ($entryId !== null) {
+                $drafts[DraftRelations::identity($action['source_type'], $action['source_id'])] = (int) $entryId;
+            }
+        }
+
+        return $drafts;
+    }
+
+    private function requireApprovedScope(ImportPlan $plan, string $approvedDigest): void
+    {
         $siteId = $this->siteId();
         if (! hash_equals($plan->digest(), $approvedDigest)) {
             throw new DomainException('The import report differs from the approved report.');
@@ -530,13 +734,102 @@ final readonly class ImportJournal
             throw new DomainException('The import report belongs to a different Org or Site.');
         }
 
-        return $plan;
     }
 
     /** @return Builder<ImportActionReceipt> */
     private function receiptQuery(int $siteId, int $executionId): Builder
     {
         return ImportActionReceipt::query()->useWritePdo()->where('site_id', $siteId)->where('import_execution_id', $executionId);
+    }
+
+    /** @return Collection<int, ActionStatus> */
+    private function actionStatuses(int $siteId, int $executionId): Collection
+    {
+        $receipts = $this->receiptQuery($siteId, $executionId)->toBase()
+            ->select('position', 'outcome', 'entry_id', 'entry_revision_id')->selectRaw('NULL AS reason_code');
+        $diagnostics = ImportActionDiagnostic::query()->where('site_id', $siteId)->where('import_execution_id', $executionId)->toBase()
+            ->select('position')->selectRaw('NULL AS outcome, NULL AS entry_id, NULL AS entry_revision_id')->addSelect('reason_code');
+
+        // Read both in one statement so a just-committed receipt cannot be missed behind a stale refusal.
+        /** @var Collection<int, ActionStatus> $rows */
+        $rows = $receipts->unionAll($diagnostics)->get();
+
+        return $rows;
+    }
+
+    /**
+     * @param  DraftAction  $action
+     * @param  Collection<int, ActionStatus>|null  $rows
+     * @return ActionProgress
+     */
+    private function actionProgress(int $position, array $action, ?Collection $rows): array
+    {
+        $receipt = $rows?->firstWhere('reason_code', '===', null);
+        $reason = $receipt === null ? ImportActionReason::tryFrom($rows?->first()->reason_code ?? '') : null;
+
+        return [
+            'position' => $position,
+            'source_type' => $action['source_type'],
+            'source_id' => $action['source_id'],
+            'outcome' => $receipt->outcome ?? $reason?->outcome() ?? 'pending',
+            // Some MariaDB versions return UNION columns as strings even when the receipt stores integers.
+            'entry_id' => isset($receipt->entry_id) ? (int) $receipt->entry_id : null,
+            'revision_id' => isset($receipt->entry_revision_id) ? (int) $receipt->entry_revision_id : null,
+            ...($reason === null ? [] : ['reason' => $reason->value]),
+        ];
+    }
+
+    /**
+     * @template T
+     *
+     * @param  Closure(): T  $action
+     * @return T
+     */
+    private function runAction(int $siteId, int $executionId, int $position, Closure $action): mixed
+    {
+        $connection = DB::connection();
+        $pdo = $connection->transactionLevel() === 0 ? $connection->getRawPdo() : null;
+        try {
+            return TransactionRecovery::run($connection, $action);
+        } catch (ImportActionRefusal $refused) {
+            // This exception leaves the action callback before commit. Observe the same, now rolled-back connection.
+            // An outer host transaction, driver failure or lost connection leaves the action unresolved.
+            $this->recordRefusal($connection, $pdo instanceof PDO ? $pdo : null, $siteId, $executionId, $position, $refused->reason);
+
+            throw $refused->reason->failure();
+        }
+    }
+
+    private function recordRefusal(Connection $connection, ?PDO $pdo, int $siteId, int $executionId, int $position, ImportActionReason $reason): void
+    {
+        try {
+            if ($pdo === null || $connection->getRawPdo() !== $pdo || $connection->transactionLevel() !== 0 || $pdo->inTransaction()) {
+                return;
+            }
+
+            TransactionRecovery::run($connection, function () use ($siteId, $executionId, $position, $reason): void {
+                $execution = ImportExecution::query()->where('site_id', $siteId)->lockForUpdate()->find($executionId);
+                if ($execution?->state !== 'active') {
+                    return;
+                }
+                $source = ImportSource::query()->where('site_id', $siteId)->lockForUpdate()->find($execution->import_source_id);
+                if ($source?->active_execution_id !== $execution->id
+                    || $this->receiptQuery($siteId, $executionId)->where('position', $position)->lockForUpdate()->exists()) {
+                    return;
+                }
+
+                $diagnostic = ImportActionDiagnostic::query()->where('site_id', $siteId)->where('import_execution_id', $executionId)
+                    ->where('position', $position)->lockForUpdate()->first() ?? new ImportActionDiagnostic;
+                $diagnostic->forceFill([
+                    'import_source_id' => $source->id,
+                    'import_execution_id' => $executionId,
+                    'position' => $position,
+                    'reason_code' => $reason->value,
+                ])->save();
+            });
+        } catch (Throwable) {
+            // A journal write can itself be interrupted. Preserve the original refusal for the caller.
+        }
     }
 
     private function source(string $key): ImportSource
@@ -569,7 +862,7 @@ final readonly class ImportJournal
     /**
      * Apply one approved draft action. The plan supplies the expected target revision for updates.
      *
-     * @param  array{title: string, slug: string, values?: array<string, mixed>}  $content
+     * @param  array{title: string, slug: string, values?: array<string, mixed>, links?: LinkTargets, inline_media?: list<Placement>}  $content
      */
     private function writeDraft(
         int $executionId,
@@ -591,10 +884,10 @@ final readonly class ImportJournal
         $attributes = [
             'title' => $content['title'],
             'slug' => $content['slug'],
-            ...array_intersect_key($content, ['values' => true]),
+            ...array_intersect_key($content, ['values' => true, 'links' => true, 'inline_media' => true]),
         ];
 
-        return TransactionRecovery::run(DB::connection(), function () use (
+        return $this->runAction($siteId, $executionId, $position, function () use (
             $siteId, $executionId, $sourceType, $sourceId, $type, $entryTypeId, $attributes, $expectedRevisionId, $position, $schema
         ): Entry {
             $execution = ImportExecution::query()->where('site_id', $siteId)->lockForUpdate()->findOrFail($executionId);
@@ -620,7 +913,7 @@ final readonly class ImportJournal
             $creating = $mapping === null;
             if ($mapping === null) {
                 if ($expectedRevisionId !== null) {
-                    throw new RuntimeException('The expected import mapping no longer exists.');
+                    throw new ImportActionRefusal(ImportActionReason::MappingMissing);
                 }
 
                 $mapping = (new ImportMapping)->forceFill($identity);
@@ -628,12 +921,12 @@ final readonly class ImportJournal
             } else {
                 $entry = Entry::query()->where('site_id', $siteId)->lockForUpdate()->find($mapping->entry_id);
                 if (! $this->usableDraft($entry, $entryTypeId)) {
-                    throw new RuntimeException('The import mapping does not point to an available destination draft of the expected type.');
+                    throw new ImportActionRefusal(ImportActionReason::MappedDraftUnavailable);
                 }
 
                 $revisionId = $this->revisionId($entry);
                 if ($revisionId !== $mapping->entry_revision_id || self::entryState($entry) !== $mapping->entry_state_hash) {
-                    throw new RuntimeException('The destination draft changed after the previous import.');
+                    throw new ImportActionRefusal(ImportActionReason::MappedDraftChanged);
                 }
 
                 if ($mapping->last_execution_id === $execution->id) {
@@ -641,19 +934,19 @@ final readonly class ImportJournal
                 }
 
                 if ($revisionId !== $expectedRevisionId) {
-                    throw new DomainException(
-                        'The approved destination revision is stale. Check status, then abandon this approval before preparing a new preview.',
-                    );
+                    throw new ImportActionRefusal(ImportActionReason::ApprovedRevisionStale);
                 }
             }
 
+            $type = $schema->currentType($type);
+            $this->siteForAvailableType($siteId, $type);
             $entry->fill(DraftFieldValues::attributes(
-                $schema->currentType($type), $creating ? null : $entry, ['title' => $attributes['title'], 'slug' => $attributes['slug']],
-                $attributes['values'] ?? [],
+                $type, $creating ? null : $entry, ['title' => $attributes['title'], 'slug' => $attributes['slug']],
+                $this->resolveInlineMedia($siteId, $execution->import_source_id, $attributes),
             ));
 
             if (! $entry->save()) {
-                throw new RuntimeException('The destination draft write was refused.');
+                throw new ImportActionRefusal(ImportActionReason::DraftWriteRefused);
             }
 
             $entry->refresh();
@@ -666,7 +959,7 @@ final readonly class ImportJournal
             ]);
 
             if (! $mapping->save()) {
-                throw new RuntimeException('The import mapping write was refused.');
+                throw new ImportActionRefusal(ImportActionReason::MappingWriteRefused);
             }
 
             $this->saveReceipt($execution, $position, $creating ? 'created' : 'updated', $entry, $revisionId);
@@ -687,7 +980,7 @@ final readonly class ImportJournal
         ]);
 
         if (! $receipt->save()) {
-            throw new RuntimeException('The import action receipt was refused.');
+            throw new ImportActionRefusal(ImportActionReason::ReceiptWriteRefused);
         }
     }
 
@@ -735,6 +1028,19 @@ final readonly class ImportJournal
     private static function validKey(string $key): bool
     {
         return preg_match('/^[a-z0-9][a-z0-9._:-]{0,95}$/D', $key) === 1;
+    }
+
+    private function siteForAvailableType(int $siteId, EntryType $type): Site
+    {
+        $orgId = $this->context->orgId();
+        $site = $orgId === null || $siteId !== $this->context->siteId() ? null
+            : Site::query()->useWritePdo()->where('org_id', $orgId)->find($siteId);
+        if ($site === null || ($type->org_id !== null && $type->org_id !== $site->org_id)
+            || ! EntryTypeAvailability::isEnabledFor($type, $site)) {
+            throw new DomainException('A destination entry type is no longer available.');
+        }
+
+        return $site;
     }
 
     private function siteId(): int

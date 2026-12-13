@@ -20,14 +20,15 @@ use Kitsune\Core\Http\Api\EntryFieldContract;
 use Kitsune\Core\Models\EntryType;
 
 /**
- * Describe and validate the inline fields of a draft inside an established Site.
+ * Describe and validate the inline fields of a draft for the active staff actor inside an established Site.
  *
- * @internal Candidate for the v1.2 extension audit.
+ * Reviews draft field definitions and validates inline values in a Site.
  *
  * @phpstan-type FieldDescription array{type: string, cardinality: int, required: bool, inline: bool}
  */
 final readonly class SiteDraftFields
 {
+    /** @internal Resolved by the application container. */
     public function __construct(private SiteDraftAccess $access) {}
 
     /**
@@ -36,7 +37,8 @@ final readonly class SiteDraftFields
      */
     public function describe(int $siteId, string $typeHandle, Authenticatable $actor, array $expected = []): array
     {
-        $type = $this->access->type($this->access->site($siteId), $typeHandle, $actor);
+        $current = $this->access->activeActor($actor);
+        $type = $this->access->type($this->access->site($siteId), $typeHandle, $current);
         $contract = EntryFieldContract::forType($type);
         $definitions = $contract->definitions();
         $fields = array_map(self::describeField(...), $definitions);
@@ -69,8 +71,9 @@ final readonly class SiteDraftFields
         array $values,
         ?int $entryId = null,
     ): array {
-        $type = $this->access->type($this->access->site($siteId), $typeHandle, $actor);
-        $entry = $this->access->writeTarget($siteId, $type, $actor, $entryId);
+        $current = $this->access->activeActor($actor);
+        $type = $this->access->type($this->access->site($siteId), $typeHandle, $current);
+        $entry = $this->access->writeTarget($siteId, $type, $current, $entryId);
 
         $contract = EntryFieldContract::forType($type);
         if (! hash_equals(self::fingerprint($siteId, $type, $contract), $fingerprint)) {

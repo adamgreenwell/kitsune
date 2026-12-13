@@ -279,6 +279,94 @@ Not to be discouraging — just so nobody wastes an afternoon:
 
 ---
 
+## Review a module's source
+
+Use a trusted Kitsune development checkout to scan a separate, unpacked module before
+installing it or running its code. The scanner uses the checkout's Composer development
+dependencies. Point it at the directory that contains the module's `composer.json`.
+
+```sh
+composer install
+php bin/check-plugin.php /path/to/reviewed-module
+```
+
+The command uses the module manifest's PSR-4 roots and parses PHP with a dedicated
+parser loader. It refuses namespaces that overlap the trusted checkout's installed
+Composer prefixes. It checks declarations against their source paths without running
+Composer's application autoloader or loading the module. It reports a JSON list of
+findings with relative files, lines and rules. Exit 1 means a source check failed.
+Exit 2 means the scanner could not validate the input or its manifest. Exit 0 means
+no finding in the declared PHP source roots. Routes, migrations, templates, config
+and package dependencies still need separate review.
+Running this command after an unreviewed Composer install cannot undo code that
+Composer or its dependencies already loaded.
+
+Use `php bin/check-plugin.php --strict /path/to/reviewed-module` in CI to also
+fail on findings that require review. Exit 3 means the scan found review items
+and no confirmed violations.
+
+Review the items in `review` with the package author. They include raw queries with a
+visible scope predicate, validation factory calls with an unresolved receiver, dynamic
+calls and deliberate kernel boundary crossings. The
+source scan cannot establish runtime authorization or which Org and Site a caller
+actually selects. Use the module verifier in a disposable host, then test requests from
+a sibling Site and another Org. The CLI is a development tool for the pre-alpha
+repository.
+
+### Verify the installed module
+
+Record the reviewed unpacked library before installing it. Verify the installed copy
+against that receipt and Composer's resolved metadata before loading the module.
+
+```sh
+php bin/check-plugin.php --strict "$source"
+php bin/check-plugin-distribution.php record "$source" > "$receipt"
+composer --working-dir="$consumer" install --no-plugins --no-scripts --no-interaction
+php bin/check-plugin-distribution.php verify "$installed" "$receipt" "$consumer/vendor/composer/installed.json"
+php bin/check-plugin.php --strict "$installed"
+```
+
+Use a disposable consumer and disable Composer plugins and scripts while installing the
+reviewed distribution. Use a consumer whose trusted Composer configuration selects that
+package. Pass its reviewed release version as the third `record` argument when the
+package manifest omits `version`, preserving a leading `v` when Composer records one.
+The receipt includes non-PHP files and the package metadata that influences
+Composer's installation. Keep the receipt from the review for the independent
+verification step. The service-free CI suite exercises this sequence and refuses changed
+files and changed resolver metadata. For runtime checks, use a trusted consumer and
+verify its generated autoloader and dependencies separately.
+
+### Rehearse a submitted package in CI
+
+The manual **Plugin source review** workflow on the trusted default branch
+accepts a same-repository Actions artifact, its archive SHA-256, and the commit
+SHA of the uploading workflow run. Upload the original Composer archive as a
+single file named `distribution.zip` in an artifact named `plugin-submission`.
+In a trusted workflow in this repository, the upload step can use the exact
+archive already downloaded and reviewed by the operator.
+
+```yaml
+- uses: actions/upload-artifact@v7
+  with:
+    name: plugin-submission
+    path: distribution.zip
+    if-no-files-found: error
+```
+
+Supply the artifact ID and SHA-256 from that upload and the commit SHA from its
+workflow run. Verify the Composer version against the release metadata,
+preserving the leading `v` when the tag has one (for example `v1.2.3` for tag
+`v1.2.3`), and compute the SHA-256 of the original distribution before uploading.
+The provenance report records the supplied version. When `composer.json` omits
+its version, the package receipt uses the supplied version for exact comparison
+with Composer's installed package metadata.
+
+The job checks both archives, inspects the package source, and retains the
+provenance, file receipt, and strict source report. Installation and runtime
+checks follow in a separate disposable consumer. The Composer archive and its
+expanded contents each have a 128 MiB budget, with up to 25,000 archive members
+and 64 path segments.
+
 ## Governance
 
 [`GOVERNANCE.md`](GOVERNANCE.md) — who decides, how maintainers earn commit rights, what happens if the maintainer disappears, and binding commitments about what will never happen to the licence — **is published now**, before there is anything to govern.

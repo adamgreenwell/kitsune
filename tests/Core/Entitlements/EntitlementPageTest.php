@@ -42,6 +42,7 @@ use Kitsune\Core\Models\Entitlement;
 use Kitsune\Core\Models\Org;
 use Kitsune\Core\Models\Site;
 use Kitsune\Core\Settings\SettingsResolver;
+use Kitsune\Core\Settings\SettingsWriter;
 use Kitsune\Core\Settings\SiteTimezone;
 use Kitsune\Core\Tenancy\Context;
 use Kitsune\Core\Tests\Fixtures\EntitlementFixture as Fx;
@@ -734,6 +735,37 @@ it('reads the picker\'s end in the site\'s timezone, through the application\'s,
     expect(pageEntitlementUtc(Entitlement::query()->where('entitlement', 'course.b')->sole()->expires_at))->toBe('2026-12-01 14:00:00');
 });
 
+it('keeps a comp expiry when the application timezone repeats the selected instant', function (): void {
+    config(['app.timezone' => 'America/Chicago']);
+    app(SettingsWriter::class)->set($this->site, 'timezone', 'UTC');
+
+    $page = pageEntitlementComp(entitlementsPage(), [
+        'reader' => $this->id, 'entitlement' => 'course.a', 'ends' => 'on', 'until' => '2026-11-01 07:30:00',
+    ]);
+
+    expect($page->mountedActions)->toBe([])
+        ->and(pageEntitlementUtc(Entitlement::query()->sole()->expires_at))->toBe('2026-11-01 07:30:00');
+});
+
+it('requires reopening the comp form after the Site timezone changes', function (): void {
+    $page = entitlementsPage();
+    $page->mountAction('comp');
+    $page->mountedActions[0]['data'] = [
+        'reader' => $this->id, 'entitlement' => 'course.a', 'ends' => 'on', 'until' => '2026-12-01 09:00:00',
+    ];
+    app(SettingsWriter::class)->set($this->site, 'timezone', 'Asia/Tokyo');
+
+    expect(fn () => $page->callMountedAction())->toThrow(ValidationException::class, __('kitsune::fields.timezone_changed'))
+        ->and(Entitlement::query()->count())->toBe(0);
+
+    $page->unmountAction();
+    pageEntitlementComp($page, [
+        'reader' => $this->id, 'entitlement' => 'course.a', 'ends' => 'on', 'until' => '2026-12-01 09:00:00',
+    ]);
+
+    expect(pageEntitlementUtc(Entitlement::query()->sole()->expires_at))->toBe('2026-12-01 00:00:00');
+});
+
 /* 10. A refusal. */
 it('shows a refusal in the writer\'s own words, escaped, and keeps the form with what was typed', function (): void {
     $typed = ['reader' => $this->id, 'entitlement' => 'Course A', 'ends' => 'none'];
@@ -926,7 +958,7 @@ it('tells a row\'s history, naming people only through the org\'s own members', 
     // A row naming a class of its own: named as one, and the class never built.
     $forged = 'Kitsune\\Nowhere\\ForgedActor';
     // `created_at` set to itself: MariaDB before 10.10 gives a table's first TIMESTAMP column ON UPDATE CURRENT_TIMESTAMP,
-    // which would move the record to the real clock (CI's 10.6).
+    // which moved the record to the real clock on the former 10.6 CI lane.
     AuditLog::query()->for($left)->toBase()->update(['actor_type' => $forged, 'created_at' => DB::raw('created_at')]);
 
     expect(pageEntitlementHistory($left))->toBe([['Granted', 'Oct 7, 2026 08:05:00', 'an account of another kind']])

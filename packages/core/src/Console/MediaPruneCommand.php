@@ -568,8 +568,7 @@ final class MediaPruneCommand extends Command
                 }
 
                 [$entryId] = $this->unpack($extra, $public, $private);
-                $this->warnings = [];
-                $this->collecting = true;
+                $this->startCollectingWarnings();
 
                 try {
                     // One there only through a link the listing left out, or under another name, is not the copy it
@@ -661,6 +660,12 @@ final class MediaPruneCommand extends Command
 
         /* A disk that refused is reported by the count disagreeing, rather than by silence. */
         return $failed === 0 ? self::SUCCESS : self::FAILURE;
+    }
+
+    private function startCollectingWarnings(): void
+    {
+        $this->warnings = [];
+        $this->collecting = true;
     }
 
     /**

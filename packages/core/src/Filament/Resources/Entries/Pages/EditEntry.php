@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\ValidationException;
 use Kitsune\Core\Auth\Permissions;
 use Kitsune\Core\Filament\Concerns\InteractsWithEntryType;
+use Kitsune\Core\Filament\Concerns\RemembersSiteTime;
 use Kitsune\Core\Filament\Concerns\SyncsFieldRelations;
 use Kitsune\Core\Filament\MediaDeletionNotice;
 use Kitsune\Core\Filament\MediaReaderActions;
@@ -31,6 +32,7 @@ use Kitsune\Core\Themes\PublicEntryRedirects;
 class EditEntry extends EditRecord
 {
     use InteractsWithEntryType;
+    use RemembersSiteTime;
     use RestrictsFileUploadsToSchemaComponents;
 
     // Relation fields are rows in entry_relations, not attributes, so they are

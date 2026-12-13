@@ -15,7 +15,7 @@
 #   --host <user@host>     the server to check, as ssh reaches it (required)
 #   --expect tunnel|dns-only   the topology the operator believes this host has (required)
 #   --manifest <path>      the promise file (default: deploy/runbook/manifest.txt)
-#   --token-file <path>    a Cloudflare read-only token file; without it every CF check is VOID
+#   --token-file <path>    a Cloudflare read-only token file for a selected Cloudflare family
 #   --egress-trace <url>   an https endpoint that reports this machine's address as a server sees it,
 #                          for the families that must know it on a host with no edge to ask
 #
@@ -178,8 +178,8 @@ read_manifest
 echo "Checking $host, expecting a $expect host, against ${#expected[@]} promised checks."
 echo "⚠️ The topology is asserted, not yet measured: the topology family has not landed."
 
-if [[ -z "$token_file" ]]; then
-  echo "No --token-file: every Cloudflare check will be VOID, so this run cannot report success."
+if [[ -z "$token_file" && " ${families[*]} " == *" cloudflare "* ]]; then
+  echo "No --token-file: the selected Cloudflare checks need a read-only token to measure provider state."
 fi
 
 # 2. Run each family, keeping its stream whole. A family that fails to run at all still has to
@@ -486,3 +486,4 @@ if (( fails > 0 || voids > 0 )); then
 fi
 
 echo "Every promised check passed."
+echo "This result covers the $expect checks in $manifest. See issue #111 for full ADR-034 qualification."

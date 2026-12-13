@@ -160,6 +160,45 @@ origin image and an override with `volumes.data.external: true` and `volumes.dat
 restored volume. Verify the rendered mount before starting. Use new custody for a later upgrade
 from the restored volume.
 
+## Prepare a native upgrade target
+
+[Verify the target release and archive](release-artifacts.md#offline-verifier) first. In Bash as
+root, set `staging` to the canonical path of a new sibling of the current installation, such as
+`/opt/kitsune-next`. Set `TARGET_ARCHIVE` to the verified file you will pass as `--target-archive`.
+Use the native installer's permission rules when extracting it. Admission checks both the contents
+and modes of the staged files.
+
+```bash
+(
+    set -euo pipefail
+    umask 022
+    : "${TARGET_ARCHIVE:?Set TARGET_ARCHIVE to the verified archive}"
+    LC_ALL=C tar --list --verbose --gzip --file="$TARGET_ARCHIVE" |
+        awk 'substr($0, 1, 1) !~ /^[-d]$/ { exit 1 } END { if (NR == 0) exit 1 }'
+    mkdir -m 0755 -- "$staging"
+    mkdir -m 0755 -- "$staging/app"
+    tar --extract --gzip --file="$TARGET_ARCHIVE" --directory="$staging/app" \
+        --no-same-owner --no-same-permissions
+)
+```
+
+The listing check accepts regular files and directories. Move the bundled `app/storage`
+directory outside `$staging`. Set `state` to the same canonical absolute path you will pass as
+`--state` and create these links.
+
+```bash
+(
+    set -eu
+    ln -sT -- "$state/.env" "$staging/app/.env"
+    ln -sT -- "$state/storage" "$staging/app/storage"
+    ln -sT -- "$state/storage/app/public" "$staging/app/public/storage"
+)
+```
+
+Create `$staging/.release` with mode `0600`. Write the target manifest's version, its source
+commit, and the lowercase SHA-256 of the verified target archive on three newline-terminated
+lines, in that order. The staging root should contain `app/` and `.release`.
+
 ## Request approval for a rehearsed native upgrade
 
 After a native rehearsal, retain its **pre-migration** SQLite snapshot and the staged target that was

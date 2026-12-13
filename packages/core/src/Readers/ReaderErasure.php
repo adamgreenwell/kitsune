@@ -124,7 +124,8 @@ final class ReaderErasure
             if ($found !== null && $found->getConnection() !== $host) {
                 throw new ReaderErasureReplayUnavailable('The account resolved outside its configured reader store.');
             }
-            $anchor = ReaderErasureReceipts::anchor($found);
+            $accountAnchor = ReaderErasureReceipts::accountAnchor($found);
+            $anchor = $accountAnchor['value'] ?? null;
             if ($anchor === null && $requireReceipt) {
                 throw new ReaderErasureReplayUnavailable('This reader has no usable erasure anchor in its host store.');
             }
@@ -146,12 +147,12 @@ final class ReaderErasure
             $accountErased = false;
             /** @var Closure|null $accountProof */
             $accountProof = null;
-            app(ReaderModuleData::class)->erase($reader, afterErase: function () use ($reader, $anchor, $host, $found, $org, &$accountErased, &$accountProof): void {
+            app(ReaderModuleData::class)->erase($reader, afterErase: function () use ($reader, $accountAnchor, $host, $found, $org, &$accountErased, &$accountProof): void {
                 $account = $this->readers->find($reader, lock: true);
                 if ($account !== null && $account->getConnection() !== $host) {
                     throw new ReaderErasureReplayUnavailable('The account changed reader stores during erasure.');
                 }
-                if ($anchor !== null && ReaderErasureReceipts::anchor($account) !== $anchor) {
+                if ($accountAnchor !== null && ReaderErasureReceipts::accountAnchor($account) !== $accountAnchor) {
                     throw new ReaderErasureReplayUnavailable('The reader changed during erasure.');
                 }
                 if ($found === null && $account === null) {
@@ -172,11 +173,14 @@ final class ReaderErasure
                 if (! is_string($key) && ! is_int($key)) {
                     throw new ReaderErasureReplayUnavailable('The reader account has no usable stored key.');
                 }
-                $accountProof = function () use ($accountConnection, $native, $table, $keyName, $key, $account, $org, $anchor): void {
+                $anchorColumn = $accountAnchor['column'] ?? null;
+                $anchorValue = $accountAnchor['value'] ?? null;
+                $accountProof = static function () use ($accountConnection, $native, $table, $keyName, $key, $org, $anchorColumn, $anchorValue): void {
                     // This exact primary key was owned and captured above. Even a foreign-Org transplant must be
                     // absent; the query returns no row or personal fields from another Org.
                     if ($accountConnection->getPdo() !== $native || $accountConnection->table($table)->useWritePdo()->where($keyName, $key)->exists()
-                        || ($anchor !== null && $this->receipts->retainsAccountAnchor($accountConnection, $table, $account::class, $org, $anchor))) {
+                        || ($anchorColumn !== null && $accountConnection->table($table)->useWritePdo()
+                            ->where('org_id', $org)->where($anchorColumn, $anchorValue)->exists())) {
                         throw new ReaderModuleDataUnavailable('erase');
                     }
                 };

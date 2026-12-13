@@ -73,14 +73,22 @@ it('keeps credential and journal ciphers separate with fixed internal callers', 
     $journalCallers = array_values(array_map($relative, array_filter($everything, static fn (string $f): bool => str_contains($read($f), '$this->journalCipher->'))));
 
     $readerDecoders = array_values(array_map($relative, array_filter($everything, static fn (string $f): bool => str_contains($read($f), 'ReaderColumnCast::read('))));
+    $sourceCipherSurface = array_values(array_map($relative, array_filter($everything, static fn (string $f): bool => str_contains($read($f), 'ImportSourceCipher'))));
+    $offlineSourceSurface = array_values(array_map($relative, array_filter($everything, static fn (string $f): bool => str_contains($read($f), 'OfflineWordPressSource'))));
+    $sourceOperatorCallers = array_values(array_map($relative, array_filter($everything, static fn (string $f): bool => str_contains($read($f), 'ImportSourceOperator::run('))));
+    $sourceStoreCallers = array_values(array_map($relative, array_filter($everything, static fn (string $f): bool => str_contains($read($f), 'ImportSourceConfigurations'))));
 
-    expect($decrypting)->toBe(['Credentials/CredentialCipher.php', 'Privacy/ErasureJournalCipher.php', 'Readers/ReaderColumnCast.php'])
+    expect($decrypting)->toBe(['Credentials/CredentialCipher.php', 'Imports/ImportSourceCipher.php', 'Privacy/ErasureJournalCipher.php', 'Readers/ReaderColumnCast.php'])
         ->and($opening)->toBe(['Credentials/CredentialReader.php'])
         ->and($journalCallers)->toBe(['Readers/ReaderErasureJournal.php', 'Schema/RevisionErasureJournal.php'])
-        ->and($readerDecoders)->toBe(['Readers/ReaderColumnProjection.php']);
+        ->and($readerDecoders)->toBe(['Readers/ReaderColumnProjection.php'])
+        ->and($sourceCipherSurface)->toBe(['Imports/ImportSourceCipher.php', 'Imports/ImportSourceConfigurations.php'])
+        ->and($offlineSourceSurface)->toBe(['Imports/ImportSourceConfigurations.php', 'Imports/OfflineWordPressSource.php'])
+        ->and($sourceOperatorCallers)->toBe(['Console/ImportDraftsCommand.php', 'Console/ImportSourceConfigurationCommand.php'])
+        ->and($sourceStoreCallers)->toBe(['Console/ImportDraftsCommand.php', 'Console/ImportSourceConfigurationCommand.php', 'Imports/ImportSourceConfigurations.php']);
 
     foreach ([...credentialSourceFiles('Filament'), ...credentialSourceFiles('Http')] as $file) {
-        foreach (['CredentialReader', 'CredentialCipher', 'reveal('] as $needle) {
+        foreach (['CredentialReader', 'CredentialCipher', 'ImportSourceCipher', 'ImportSourceConfigurations', 'ImportSourceOperator', 'OfflineWordPressSource', 'reveal('] as $needle) {
             expect(str_contains($read($file), $needle))->toBeFalse($relative($file)." reaches {$needle}");
         }
     }
@@ -89,7 +97,7 @@ it('keeps credential and journal ciphers separate with fixed internal callers', 
 it('logs and reports nothing', function (): void {
     $core = dirname(__DIR__, 3).'/packages/core/src/';
 
-    foreach ([...credentialSourceFiles('Credentials'), $core.'Console/CredentialsCommand.php', $core.'Filament/Pages/Credentials.php', $core.'Http/Controllers/CredentialSetController.php', $core.'Http/Controllers/CredentialRemoveController.php', $core.'Http/Controllers/CredentialModeController.php', $core.'Http/Controllers/CredentialMutationRequest.php'] as $file) {
+    foreach ([...credentialSourceFiles('Credentials'), $core.'Console/CredentialsCommand.php', $core.'Filament/Pages/Credentials.php', $core.'Http/Controllers/CredentialSetController.php', $core.'Http/Controllers/CredentialRemoveController.php', $core.'Http/Controllers/CredentialModeController.php', $core.'Http/Controllers/CredentialMutationRequest.php', $core.'Console/ImportSourceConfigurationCommand.php', $core.'Imports/ImportSourceCipher.php', $core.'Imports/ImportSourceConfigurations.php', $core.'Imports/ImportSourceOperator.php', $core.'Imports/OfflineWordPressSource.php'] as $file) {
         $source = (string) file_get_contents($file);
 
         // Not after a letter or digit: `AuditLog::` is not `Log::` and `->add(` is not `dd(` (the admin page reads the

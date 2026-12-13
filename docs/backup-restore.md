@@ -31,6 +31,12 @@ period or a new automated backup product.
 4. Expose the restored installation only after the operator has verified the application and host gates and
    authorised that cutover. A successful isolated rehearsal does not authorise production promotion.
 
+When the optional support module is implemented, its outbound admission must stay outside restored database
+and configuration backups (ADR-036). Before starting a restored app or worker, leave that admission unset;
+isolate a whole-host clone and revoke any copied admission before it starts. Reconcile local erasure records
+before reconnecting original provider links. A restore rehearsal must prove queued support work cannot reach
+those links while admission is absent.
+
 The [credential operations guide](credential-operations.md#rotating-app_key) contains the exact bounded rotation,
 strict status and previous-key retention procedure. Commerce exports and privacy obligations have their own
 [operator guide](commerce-exports.md); an export does not replace a full backup, and a backup does not replace a

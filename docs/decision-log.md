@@ -276,6 +276,39 @@ source and the adapter can prove how their typed IDs correspond. Ambiguous ident
 The bounded existing-site scripts remain a separate track. This is a design decision for v1.3, with the storage and
 write behavior outlined in [architecture §6](architecture.md#6-migration-adapters--source-agnostic).
 
+**Proposed amendment 2026-12-05 — One source snapshot and a separate destination approval.** The earlier API
+sketch used separate calls for discovery, count and offset-based reads. WordPress metadata, attachments and
+relations can change between those calls. Even a stable sort cannot keep an offset stable when a row is inserted
+or removed. Use one source snapshot for discovery, records and coverage. The preview can then name the
+exact source fingerprint it saw. Scope and destination validation remain Core responsibilities.
+
+The bounded draft journal already binds source and destination state and preserves mappings on replay. The WordPress
+and catalogue rehearsals expose the need to distinguish a missing inventory from a reviewed empty one. Preserve that
+distinction and approve only the operations the reviewed coverage supports. The [contract proposal](architecture.md#6-migration-adapters--source-agnostic)
+records the proposed shape and qualification cases. The supported interface still depends on [#235](https://github.com/adamgreenwell/kitsune/issues/235)
+and the evidence for [#242](https://github.com/adamgreenwell/kitsune/issues/242).
+
+**Amended 2026-12-07 — Private custody for an offline source configuration (#243).** The host may register
+the internal configuration command and admit named offline WordPress endpoints. A one-use console authority
+binds the action to the selected Org, Site and source. Preview checks the current destination and saved profile
+before reading credentials. An independent configuration row references its exact scoped import source and adapter.
+It preserves the reviewed blog and table prefix across credential replacement or removal. Each preview uses the
+admitted offline copy and one source snapshot. Existing approved actions resume from the saved report.
+The CLI, table, and internal profile shape are rehearsal surfaces. The adapter contract remains under #242.
+
+**Amended 2026-12-08 — Reviewable schema proposals in the first adapter contract.** A source describes its
+types and fields for review. Core previews content against the Site's existing schema. An operator who needs to
+change that schema uses the separate Blueprint workflow, then prepares a fresh content preview. This keeps the
+same destination preconditions for CSV, JSON and WordPress. A migration-specific schema writer would need its own
+approval, failure recovery and replay evidence on each supported database. See [#242](https://github.com/adamgreenwell/kitsune/issues/242).
+
+**Amended 2026-12-08 — Flat legacy permalinks.** Publisher samples use a single slug at the root of the former hostname.
+Core can report these exact observed paths to the hosting operator when the corresponding destination is published
+and routable. The proposal uses a confirmed source snapshot and retains the existing duplicate and ownership checks.
+A flat legacy route that already serves a Site home stays held without a hosting proposal.
+Prefixed paths still use the existing review rules because a first-level prefix and slug can form a live entry address.
+The application redirect writer still handles Site-owned former addresses through its separate approval.
+
 ---
 
 ## ADR-008 — Build on full Filament v5 panels
@@ -1192,6 +1225,8 @@ entries
 >
 > The compatibility promise remains part of the v1.2 freeze. Existing individual saves retain their per-save locking contract.
 >
+> **Proposed first v1.2 inventory amendment (2026-12-10).** Defer the batch above under #71 while persistent rollback-observer recovery requires a local Laravel patch. Keep the separate batch proposal in #479. The initial inventory rehearses the other extension entry points on the supported Laravel release.
+>
 > ⚠️ **And the rival lookup's currency is a PRECONDITION on PostgreSQL, not a property of `lockForUpdate()`.** Review found that the clause added for MySQL does not do the same work on Postgres: at REPEATABLE READ a row **inserted** after the transaction's snapshot is invisible, `FOR UPDATE` or not. Measured on PostgreSQL 17 — one session took a snapshot, a rival committed `x.test/`, and the locking read returned only the pre-snapshot `x.test/other`. The whole design rests on one requirement, *the rival lookup must see rivals that committed while this save queued*, and Postgres satisfies it at READ COMMITTED (its default, and Laravel's). That requirement is now **checked for each save**, because the effective level is a property of the *transaction* rather than of the connection — measured on one PostgreSQL connection: `read committed` outside a transaction, `repeatable read` inside a `REPEATABLE READ` one, `read committed` again after. A per-connection cache was tried and is rejected: it would skip the check for a later `REPEATABLE READ` transaction on a connection first seen at READ COMMITTED, and refuse every valid save on one first seen the other way round. A save under Postgres REPEATABLE READ is refused with the reason, rather than silently permitting the overlap the mutex exists to prevent. SERIALIZABLE is not refused: Postgres aborts a transaction whose read has been invalidated, which meets the requirement by failing loudly instead. MySQL and MariaDB run at REPEATABLE READ **by default** and are safe there, because a locking read is a current read — refusing every REPEATABLE READ connection fails 13 of their tests, which is why the check names the engine.
 >
 > This ADR previously said nested saves were safe, on the strength of a nested save re-locking nothing. That much is true and does not imply the rest.
@@ -1567,6 +1602,19 @@ entitlements page (ADR-037 decision 1, Adam): `hidden` or `shown`.
 Resolution itself is unchanged — every level may still override every other key. `locked_keys`, this entry's open
 question, is the general form of a key a lower level may not hold; this one was decided ahead of it, by the guard.
 
+### Amendment — preserve instants in open admin forms, 2026-12-08
+
+The earlier picker observations are the baseline for this change. Entry forms and the entitlement grant form
+keep the opening Site timezone and the original instants in Livewire's locked state. Each repeater item keeps
+its own original instant, including through a reorder. Leaving a displayed value untouched preserves its
+instant and fractional seconds. If the Site timezone changes while the form is open, a dated submission asks
+the operator to reopen the form before saving.
+
+New wall times must identify one instant. A skipped time or an ambiguous time in a repeated hour prompts the
+operator to choose another time. Clients that have a specific offset can supply it through the date-time API
+format. When the application timezone itself repeats the chosen time, the picker carries the offset through to
+the write. Calendar dates keep their existing date-only handling. The settings provenance UI remains open.
+
 ---
 
 ## ADR-023 — Governance: stated BDFL, with binding commitments and a disclosed conflict
@@ -1678,6 +1726,46 @@ retention remains seven days. Local HTML reports and traces remain available to 
 are not exported by this workflow. Reporter privacy/bounds checks run in the browser job alone; the bare-clone suite
 still requires neither Node nor a service.
 The account-free documentation browser suite keeps its own result directory and artifact upload.
+
+**Amended 2026-12-07 — maintained server baselines (#591).** The original MariaDB 10.6+ and MySQL 8.0+
+wording named versions that have since reached end of community support: [MySQL 8.0 in April
+2026](https://dev.mysql.com/doc/relnotes/mysql/8.0/en/) (Oracle states the month, not a day) and
+[MariaDB Community 10.6 on July 6, 2026](https://mariadb.org/about/). The historical reason for adding
+MariaDB to its own CI leg remains: its MySQL-compatible dialect still needs direct exercise. The tested
+server baselines are now **MySQL 8.4 LTS** and **MariaDB 11.4 LTS**; CI and the optional local Compose
+matrix use those images, including the separate case-folding Unicode custody jobs. Oracle lists MySQL
+8.4 Premier support through April 2029 and Extended support through April 2032 in its
+[lifecycle chart](https://www.oracle.com/assets/lsp-tech-chart-069290.pdf); MariaDB lists 11.4 community
+maintenance through May 29, 2029 on its [support table](https://mariadb.org/about/).
+
+Local PHP 8.5 qualification on resolved MariaDB 11.4.14 passed 155 focused engine/isolation/generated-column
+tests with 567 assertions and 44 Unicode custody tests with 163 assertions on a case-folding 11.4 server.
+The disposable 10.6.28-to-11.4.14 probes in [versioning guidance](versioning-and-upgrades.md#platforms-declared-requirements-versus-qualified-combinations)
+also showed that an old first-`TIMESTAMP` definition retains implicit `ON UPDATE` after the engine moves;
+SQL assertions in the suite continue guarding explicit timestamp writes even though a fresh 11.4 schema
+does not create that legacy definition. These are exact tested baselines, not an open-ended promise that every
+newer server or retained database can upgrade in place. Record the resolved server patch versions when
+qualifying a release and rehearse an existing installation's own schema, data and migration ledger before
+admitting its engine upgrade. PostgreSQL and SQLite remain in the matrix. In particular, the SQLite
+bare-clone suite and the 1 vCPU / 1 GB default install in ADR-027 gain no database service or container
+requirement from this amendment.
+
+**Retained-data rehearsal 2026-12-07.** The Kitsune skeleton at
+[`28b28904`](https://github.com/adamgreenwell/kitsune/commit/28b289044e925734246a32fcca70f9d1de4c26e4)
+seeded a MariaDB 10.6.28 database under Docker's Linux AMD64 emulation. The restored copy received an
+Org-leading index on a generated entry field. MariaDB 11.4.14 upgraded that data directory and preserved
+the application schema, data, migration ledger, and generated values. The [versioning guide](versioning-and-upgrades.md#platforms-declared-requirements-versus-qualified-combinations)
+records the fixture and the application checks. The [PHP 8.4](https://github.com/adamgreenwell/kitsune/actions/runs/47798856567/job/146559513244),
+[PHP 8.5](https://github.com/adamgreenwell/kitsune/actions/runs/47798856567/job/146559513154), and
+[Unicode custody](https://github.com/adamgreenwell/kitsune/actions/runs/47798856567/job/146559513012)
+jobs separately qualify fresh schemas on MariaDB 11.4.14.
+
+**Amended 2026-12-08 — separate MySQL commerce lifecycle checks.** One PHP 8.5 MySQL job reached the 105-minute
+limit. The seven CommerceLifecycle test classes accounted for 47 minutes on that runner. For each PHP version,
+a MySQL job runs that group against its own service and the original MySQL job runs every other test. The two
+selections cover the full test inventory without overlap. SQLite, PostgreSQL and MariaDB still run the full
+suite in their existing jobs, and the default SQLite suite remains service-free.
+[Timed-out MySQL job](https://github.com/adamgreenwell/kitsune/actions/runs/48051195024/job/147425147039)
 
 ---
 
@@ -1854,6 +1942,14 @@ download/inspect/run remains primary, with a companion pinned download-and-verif
 or extracts the fetched payload. Final package resolution/bundle proof, native/Docker integration and separately authorized real
 signing/publication with independent fetched-byte verification remain open under #213–#216. The existing
 core-only split workflow cannot silently stand in for the skeleton's complete first-party dependency graph.
+
+### Amendment — Keep the interactive shell in development, 2026-12-04 (#216)
+
+The skeleton puts Laravel Tinker in `require-dev`. A development Composer install still provides
+the interactive shell. The native and Docker runtime archive uses `--no-dev`, so the packaged
+installation ships the audited operator commands for first-owner setup and Site address changes.
+An operator who needs an interactive maintenance shell can declare Tinker in the host application's
+own Composer manifest.
 
 ---
 
@@ -3610,13 +3706,66 @@ Any one of these, and none is a schedule:
 2. Evidence justifies promoting chat into core, which would mean amending ADR-027 first.
 3. Wayfindr passes 1.0 and a second real host needs its domain in-process.
 
-### Open, and deliberately not decided here
+### Questions open at the original decision
 
 - **How the widget reaches a page.** Server-rendered into the theme's markup, or loaded client-side. The first puts a
   per-reader token into a cacheable document; the second costs a request and needs the token fetched from a same-origin
   endpoint. The theme layer and Kitsune's caching (both v1.1) decide this together, and neither exists.
 - **What the site does when Wayfindr is unreachable**, for the widget and for the webhook receiver's replay.
 - **Which identifier is stable**, per the warning above.
+
+### Amendment 2026-12-04 — Site identity, key custody and provider outages
+
+The November amendment settles how the widget gets its authorization. The remaining local identity
+and recovery decisions are below. They are requirements for the unbuilt module, not claims that support
+can be enabled now. [Support integration #234](https://github.com/adamgreenwell/kitsune/issues/234)
+
+- **Site and reader identity.** The optional support module assigns each participating Site an immutable
+  random UUID v4. It keeps that UUID across address changes, unlinking and recovery of the same Site.
+  A copy provisioned as a new Site gets its own UUID.
+  Use the host account's immutable erasure anchor as the reader identifier. A replacement account gets its
+  own anchor. If either UUID is missing or invalid, refuse identified support. Both UUIDs stay in Kitsune.
+  The provider receives `HMAC(K_subject, lower(site_uuid) . ':' . lower(reader_anchor))`, in that order.
+  [Host anchor contract](../packages/core/src/Readers/Contracts/AnchorsReaderErasure.php)
+- **Backup and recovery.** The module generates one 256-bit subject derivation key per installation and stores
+  it as encrypted module-owned data in the application database, using the installation's application key
+  ring. The database backup carries the encrypted key and Site UUIDs together. Backup and restore also require
+  the matching application keys. Application-key rotation must include this module-owned ciphertext in
+  strict key-status checks and re-encrypt it before retiring a key that opens it; retain previous keys
+  required by backups. Keep provider credentials separate, scoped to their linked Site. If link or
+  privacy records already exist and the derivation key is missing or unreadable, refuse issuance and surface
+  the recovery problem. A database restore also copies active links and queued work: the module must require
+  explicit operator admission held outside the restored database and configuration before any outbound
+  provider traffic or queued support work. A whole-host clone can copy that admission too, so isolate it
+  and revoke admission before starting the app or workers. An isolated rehearsal proves original provider
+  links remain disconnected. To recover the original service, verify key custody and replay the local
+  erasure records first. Re-admit the original links for privacy reconciliation, then resume identified
+  support after pending erasures have been reconciled.
+  [Backup and restore](backup-restore.md)
+- **Unavailable provider.** The Site page remains usable and the support control can report temporary
+  unavailability. Recheck current consent, reader session and active Site link before every private,
+  same-origin authorization. The widget drops its reader identity or shuts down on sign-out, consent
+  withdrawal or identity reset. A verified webhook gets a success response only after a payload-free receipt
+  and its effects commit together. Qualify a stable provider delivery identifier or an equivalent deduplication
+  key before implementation; acknowledge a committed repeat without repeating its effects. Give the provider
+  a retryable response when storage is unavailable. A receipt keeps references and event metadata, never
+  message content.
+- **Privacy during outages.** Before local account deletion, derive or capture the subject for every active
+  and former provider link of each mapped Site the reader may have reached. Persist erasure work per link in
+  the local erasure transaction, then contact the provider after commit. Retain former link references and
+  their scoped credentials while outstanding subjects still need reconciliation. An export identifies
+  unavailable provider data. Partial exports and pending erasures remain visible to the operator. Local
+  erasure and provider completion are separate: the latter stays pending until the provider acknowledges it,
+  even when a link is permanently unreachable. Retries use the provider's documented idempotency and
+  acknowledgement contract.
+
+Published Wayfindr v1.7.2 verifies a Site-keyed HMAC over the external identifier alone. Its visitor
+integration routes support listing and reading visitor records. Identified sessions require a published
+release with expiring authorization, identity reset and revocation, and export and erasure by external
+subject. The local and cross-service behavior above remains to be implemented and qualified.
+[Provider release](https://github.com/adamgreenwell/wayfindr/releases/tag/v1.7.2) ·
+[Visitor verifier](https://github.com/adamgreenwell/wayfindr/blob/91d020ec85091bf3269a70feea65f0bd0b625897/apps/server/app/Support/Visitors/VisitorIdentityVerification.php) ·
+[Integration routes](https://github.com/adamgreenwell/wayfindr/blob/91d020ec85091bf3269a70feea65f0bd0b625897/apps/server/routes/api.php)
 
 ### Enforced by
 
@@ -4326,6 +4475,15 @@ boot; it does not rebuild the current process or restart persistent workers. Ope
 deployment and cache generation, restart persistent workers and optionally build a fresh cache afterward; the
 [commerce operations guide](commerce-operations.md) records those boundaries. No distributed cache-build fence
 or transaction over filesystem and database is claimed.
+
+**A module notification can fail after the switch.** The standalone CLI reports
+a listener exception with a failure exit and says that the switch already
+committed. The receipt remains the record of the switch. Repeating an unchanged
+switch emits no new notification. Laravel can stop dispatch before later
+listeners run. When the switch joins a caller transaction, the diagnostic
+directs the operator to the final receipt. A listener can commit or roll back
+that transaction before throwing. The supported event contract for
+nested calls and queued delivery is still part of [#235](https://github.com/adamgreenwell/kitsune/issues/235).
 
 **What it does not claim.** Dependency resolution is Composer's, and the kernel adds none — the roadmap line asking
 for it is **amended** rather than satisfied. Load order is registration order and is explicitly **not** a contract, so
@@ -5464,6 +5622,15 @@ configuration or module admission. The registrar is a candidate for the v1.2
 extension audit in #235. The list of author symbols above governs compatibility
 until that audit selects its supported surface.
 
+### Proposed v1.2 amendment · Blueprint registration
+
+The [v1.2 inventory proposal](extension-compatibility.md#run-the-combined-rehearsal)
+includes `BlueprintRegistrar::register(BlueprintDefinition $definition)`.
+A trusted host or admitted module provider resolves the registrar from the
+application container and calls it during provider boot. The proposal keeps
+the constructor, registry, and application machinery internal. The supported
+surface remains subject to the v1.2 audit in #235.
+
 ## ADR-040 — Commerce is a module, entitlements are a kernel guard, and v1.0 waits for both
 
 **Status:** Decided · 2026-09-22 · **Amends ADR-011** (the v1.0 scope cut: v1.0 now contains a transactions substrate) and **`roadmap.md`** · **Builds on ADR-037** (readers), **ADR-016** (media are entries) and **ADR-039** (the blueprint/module line) · **Amended 2026-10-06 — the credential store, as built, its first half**: encrypted under a key derived from `APP_KEY`, one door in and one out, test and live mode, ~~no admin page yet~~ *(true of that half)*; see the end of this entry · **Amended 2026-10-06 — its second half, the admin**: an owner-only page that sets, replaces and removes a credential and switches the mode, the value posted outside Livewire and never shown back; see the end of this entry · **Amended 2026-10-06 — entitlements in core, as built (Phase 5a), first half**: one row per (reader, site, entitlement, **source**), by Adam's answer; a revoked source stays revoked until an owner comps; see the end of this entry · **Amended 2026-10-07 — entitlements' second half, the owner's page**: who holds what on a site, from which source and until when, a comp and a revoke of one source, and each row's history, owner-only, with nothing listed while no usable reader guard is declared; see the end of this entry · **Amended 2026-10-13 — catalogue design before implementation**: Adam’s five decisions, shared org price/stock with each site’s own content, supported currency minor units, finite/untracked stock and catalogue-first delivery; defaults and implementation proof remain explicit below · **Amended 2026-10-31 — timestamp portability beyond credentials**: media file rows and module receipts keep their stored time on MariaDB before 10.10; see *Timestamp portability beyond credentials*
@@ -5690,6 +5857,15 @@ both, and says why `orgs` carries no mode.
 The host reader export may use Laravel's application decoder for a field with a declared built-in encrypted cast.
 It reads only that field's retained bytes, and one internal reader projection owns the decoder. The architecture
 test pins that caller and the separate credential reader. Host accessors and custom casts remain outside this path.
+
+**Amendment for private import-source custody (#243).** The credential store keeps its Org-scoped cipher
+and reader. The offline migration store uses its own AES-256-GCM key derived from the application key
+under `kitsune/import-source-configuration/v1`. Its authenticated envelope binds the exact Org, Site,
+source, adapter, admitted endpoint and reviewed source identity. Only the internal import configuration
+service seals or opens it. That service is reached through the two explicit operator commands. The fixed
+crypto, caller and logging guards enforce those doors. Previous application keys remain readable until a
+scoped reseal succeeds. The private install-wide key-tag census informs key retirement alongside the
+credential-store deploy check. Approved import reports carry existing source identity and snapshot evidence.
 
 **Encryption.** `CredentialCipher` — the only code in core that encrypts or decrypts, asserted — seals with AES-256-GCM
 under `hash_hkdf('sha256', APP_KEY, 32, 'kitsune/credentials/v1')`. Measured, under the same cipher: that key cannot
@@ -7978,6 +8154,21 @@ The FastCGI deadline is not raised and no cache, worker, service or resource-flo
 Regression qualification, exact-head CI/review, development deployment and actual HTTP observations remain
 separate gates tracked on #303 and #287; this amendment grants no live commerce admission.
 
+### Amendment — Name-only MariaDB commerce readiness checks, 2026-12-09 (#612)
+
+Laravel 13.46 identifies JSON columns in MariaDB by inspecting check constraints when it reads full
+column descriptions. Commerce readiness checks need the column names. They now read those names from
+MariaDB's catalog on the write connection and continue to use the framework for table existence.
+The checks honor the active database, explicit qualifiers and the connection prefix. Column presence
+remains case-insensitive and separate from the existence of a base table or system-versioned table.
+A view can still supply column names. Results stay fresh across DDL and host callbacks. Full schema
+inspection elsewhere continues to use Laravel's JSON-aware descriptions.
+
+On PHP 8.5.12 and disposable MariaDB 11.4.14 databases, the same six historical-order privacy tests
+passed with 26 assertions in a stock, candidate, candidate, stock sequence using the Laravel 13.46 lock.
+Elapsed time was 90.59 and 92.47 seconds with the stock application and 44.97 and 43.27 seconds with
+the name-only checks. This comparison covers the selected test workloads on one host.
+
 ### Amendment — One allowance for a financial status read, 2026-10-20 (#287)
 
 An individual Stripe request's ten-second timeout did not bound a financial status refresh. Account identity,
@@ -8968,8 +9159,14 @@ not only Kitsune's, passes through what follows.
   `preventFilePathTampering()`, so it never writes to a disk and never mints a URL for a string the browser sends
   back. The handler takes only `TemporaryUploadedFile` values, authorises first, and removes the staged file
   **and** its `.json` sidecar — which holds the client's original filename — in a `finally`.
-- `RichEditor` is built with file attachments off. An image belongs in a relation field to a media entry, which
-  is what ADR-016 designed; an inline `<img>` in rich text stays allowed by the sanitiser but gains no upload path.
+- `RichEditor` is built with file attachments off. An image belongs in a relation field to a media entry, as
+  specified in ADR-016. A reviewed import can retain the image's position as a reference to the linked entry.
+  The staff preview resolves the reference through media authorization for the current Site. Public templates
+  resolve it once the file is served from the public disk. The stored body carries the entry ID and alternative
+  text for each position. All file intake and visibility changes go through the media library.
+  The reviewed inventory records a URL-path consistency check or an explicit operator-reviewed pairing for
+  each occurrence. A matching path does not prove the remote bytes, so source-to-attachment review is still
+  required before approving the inventory digest.
 - Table columns are never handed a disk path. Filament's `ImageColumn` treats a state that is not a URL or a
   `data:` URI as a path on its disk and, on any disk but `public` unless told otherwise, mints a `temporaryUrl()`
   for it — which on `local` skips `EntryPolicy`. Tiles are Kitsune's own column, built from the URLs in decision

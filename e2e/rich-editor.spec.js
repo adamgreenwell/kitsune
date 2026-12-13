@@ -13,10 +13,10 @@ test.beforeEach(async ({ page }) => {
         const asset = new URL('/js/filament/forms/components/rich-editor.js', location.origin);
         const { default: create } = await import(asset.href);
         Reflect.set(window, 'Alpine', { debounce: callback => callback, raw: value => value });
-        Reflect.set(window, 'mountRichEditor', async (state, hasResizableImages = false) => {
+        Reflect.set(window, 'mountRichEditor', async (state, hasResizableImages = false, extensions = []) => {
             const field = create({
                 canAttachFiles: false,
-                extensions: [],
+                extensions,
                 floatingToolbars: {},
                 hasResizableImages,
                 isDisabled: false,
@@ -42,6 +42,63 @@ test.beforeEach(async ({ page }) => {
             return field;
         });
     });
+});
+
+test('keeps a rehosted inline image reference through preview and editing', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const previewUrl = '/storage/rehosted-inline-image.png';
+        const wrapper = document.querySelector('#field');
+        wrapper.dataset.kitsuneInlinePreview = btoa(JSON.stringify({ 12: previewUrl }));
+        const storedBody = id => `<p>Look <img data-kitsune-media="${id}" alt="Detail"> here.</p>`;
+        const extension = '/js/kitsune/core/kitsune-rich-editor-inline-media.js';
+        const field = await Reflect.get(window, 'mountRichEditor')(storedBody('12'), false, [extension]);
+        const editor = field.getEditor();
+
+        try {
+            const image = document.querySelector('#editor .tiptap img[data-kitsune-media="12"]');
+            const hydratedType = editor.getJSON().content[0].content[1].type;
+            const preview = image?.getAttribute('src') ?? null;
+
+            editor.commands.insertContentAt(1, 'Edited ');
+            await new Promise(resolve => queueMicrotask(resolve));
+            const savedHtml = editor.getHTML();
+            const savedState = field.state;
+
+            editor.commands.setContent(savedHtml);
+            const reparsed = editor.getJSON().content[0].content.find(node => node.type === 'kitsuneInlineMedia') ?? null;
+
+            editor.commands.setContent(storedBody('99'));
+            const unavailable = document.querySelector('#editor .tiptap img[data-kitsune-media="99"]');
+
+            return {
+                hydratedType,
+                preview,
+                savedHtml,
+                savedState,
+                reparsed,
+                unavailable: unavailable && {
+                    hasSrc: unavailable.hasAttribute('src'),
+                    alt: unavailable.getAttribute('alt'),
+                },
+            };
+        } finally {
+            field.destroy();
+        }
+    });
+
+    expect(result.hydratedType).toBe('kitsuneInlineMedia');
+    expect(result.preview).toBe('/storage/rehosted-inline-image.png');
+    expect(result.savedHtml).toContain('data-kitsune-media="12"');
+    expect(result.savedHtml).toContain('Edited ');
+    expect(result.savedHtml).not.toContain('src=');
+    expect(result.savedState.content[0].content[0].text).toContain('Edited ');
+    expect(result.savedState.content[0].content).toContainEqual({
+        type: 'kitsuneInlineMedia', attrs: { mediaId: '12', alt: 'Detail' },
+    });
+    expect(result.reparsed).toEqual({
+        type: 'kitsuneInlineMedia', attrs: { mediaId: '12', alt: 'Detail' },
+    });
+    expect(result.unavailable).toEqual({ hasSrc: false, alt: 'Detail' });
 });
 
 test('finds the nearest ancestor that matches the requested attributes', async ({ page }) => {

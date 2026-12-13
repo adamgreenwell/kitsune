@@ -14,9 +14,9 @@ can contain lowercase letters, digits and hyphens. Add a `theme.json` manifest a
 {"entry_types":["article","page"]}
 ```
 
-The manifest lists the entry types the operator intends to publish with this theme. Use an empty
-list for a Site that needs only a home page. Install Blade files as trusted host code and choose
-which fields each template renders.
+The `entry_types` JSON array lists the entry types the operator intends to publish with this theme.
+Use an empty array for a Site that needs only a home page. Install Blade files as trusted host code
+and choose which fields each template renders.
 
 Run `php artisan kitsune:theme list` to discover usable themes. Select one using the Org slug and
 the Site handle.
@@ -79,7 +79,10 @@ manifest. Templates in that theme receive `$kitsune` with the Site name, canonic
 path, locale, direction, current published entry, and authored menus. Published content
 links and inline fields require an explicit host allowlist for the resolved Org, Site and
 entry type. The default supplies no fields or relations. Use normal Blade escaping for
-plain values and the view's `richText()` method for sanitized rich text.
+plain values and the view's `richText()` method for sanitized rich text. The formatted
+view resolves inline images through the entry's attached, publicly served Site media.
+Unavailable images leave their caption or alternative text. The plain field value
+omits internal image references.
 
 Prepare the replacement templates and host selection together. Rebuild the compiled view
 cache and start a fresh PHP runtime before switching traffic. For a Core rollback, restore

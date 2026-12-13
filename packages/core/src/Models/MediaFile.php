@@ -186,9 +186,9 @@ class MediaFile extends Model implements FixesColumnsAtCreation, RefusesInserted
      * `created_at` set to itself, for every UPDATE of the row below the model to carry.
      *
      * ⚠️ MARIADB BEFORE 10.10 WOULD MOVE IT OTHERWISE. With `explicit_defaults_for_timestamp=0`, its default until 10.10
-     * and CI's 10.6, the server gives a table's first TIMESTAMP `ON UPDATE CURRENT_TIMESTAMP`, and this is that column: an
-     * UPDATE that leaves it out stores the server's clock as when the file was stored. Measured on 10.6.28 — custody's move,
-     * a withdrawal, the visibility switch and the offer each did. Naming it as itself keeps it there and is a no-op on every
+     * and the former 10.6 CI lane, the server gives a table's first TIMESTAMP `ON UPDATE CURRENT_TIMESTAMP`. This column
+     * is first, so an UPDATE that leaves it out stores the server's clock as when the file was stored. Measured on 10.6.28:
+     * custody's move, a withdrawal, the visibility switch and the offer each did. Naming it as itself keeps it there and is a no-op on every
      * other engine, as the credentials' explicit `changed_at` is (ADR-040's *Credential timestamp portability*). An UPDATE
      * that changes no column moves nothing, so the lock `MediaCustody::locked()` takes on SQLite needs none. Unquoted:
      * the name is lower case and reserved by none of the four engines.

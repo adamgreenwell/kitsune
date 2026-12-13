@@ -717,6 +717,44 @@ final class MediaDisks
         return false;
     }
 
+    /** Refuse to build a local disk through a link whose target directory is absent. */
+    public static function refuseDanglingRoots(Repository $config, string $disk): void
+    {
+        self::refuseDanglingRootOf($config, $config->get("filesystems.disks.{$disk}"), $disk, '', 0);
+    }
+
+    private static function refuseDanglingRootOf(Repository $config, mixed $entry, string $disk, string $under, int $depth): void
+    {
+        [$base, $scoped] = self::unscoped($config, $entry, $disk);
+        if (! is_array($base)) {
+            return;
+        }
+
+        $driver = $base['driver'] ?? null;
+        $prefix = self::joined(self::joined(trim((string) ($base['prefix'] ?? ''), '/'), $scoped), $under);
+
+        // The adapter may create its root at construction and its prefixed directory at first write.
+        if ($driver === 'local' && is_string($base['root'] ?? null) && $base['root'] !== '') {
+            $root = $base['root'].($prefix === '' ? '' : '/'.$prefix);
+            clearstatcache(true, $root);
+            if (! is_dir($root)) {
+                self::normalised($root, $disk);
+            }
+        }
+
+        if ($driver !== 'read-through') {
+            return;
+        }
+
+        if ($depth >= 8) {
+            throw new ReadThroughCycle(sprintf('Refusing to build the [%s] disk: its read-through disks form a cycle.', $disk));
+        }
+
+        foreach ([$base['primary'] ?? null, $base['fallback'] ?? null] as $half) {
+            self::refuseDanglingRootOf($config, is_string($half) ? $config->get("filesystems.disks.{$half}") : $half, $disk, $prefix, $depth + 1);
+        }
+    }
+
     /**
      * Whether a disk a driver of the host's own builds is a read-through one — only the instance can say, so it is built;
      * a disk of the framework's own drivers says what it is in its configuration, and is not (review of slice 5c).
@@ -1016,7 +1054,7 @@ final class MediaDisks
      * unnoticed. Collapsing `..` as text instead would be wrong through a symlink, whose `..` is its target's parent;
      * stepping back from the resolved path is right in both cases.
      */
-    private static function normalised(string $root): string
+    private static function normalised(string $root, ?string $diskToBuild = null): string
     {
         $path = str_replace('\\', '/', $root);
 
@@ -1039,6 +1077,14 @@ final class MediaDisks
             }
 
             $next = $resolved.'/'.$part;
+            if ($diskToBuild !== null) {
+                clearstatcache(true, $next);
+
+                // PHP 8.6 recursive mkdir can create the missing target of an existing link.
+                if (is_link($next) && ! is_dir($next)) {
+                    throw new RuntimeException(sprintf('Refusing to build the [%s] disk: a local root passes through a link without a target directory.', $diskToBuild));
+                }
+            }
             $real = realpath($next);
             $resolved = $real !== false ? rtrim(str_replace('\\', '/', $real), '/') : $next;
         }

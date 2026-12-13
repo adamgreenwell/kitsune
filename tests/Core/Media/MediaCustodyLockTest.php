@@ -486,10 +486,14 @@ describe('under an enclosing repeatable read', function (): void {
             try {
                 $handle = MediaStream::openCurrent($entry, $file);
             } catch (PDOException $refused) {
-                // PostgreSQL refuses the earlier current-row lock when the old snapshot saw a changed row.
-                expect($snapshot->getDriverName())->toBe('pgsql')
-                    ->and($refused)->toBeInstanceOf(DeadlockException::class)
-                    ->and($refused->getMessage())->toContain('SQLSTATE[40001]');
+                // PostgreSQL and MariaDB with InnoDB snapshot isolation can reject the lock before any byte is opened.
+                $expected = match ($snapshot->getDriverName()) {
+                    'pgsql' => 'SQLSTATE[40001]',
+                    'mariadb' => 'SQLSTATE[HY000]: General error: 1020 ',
+                    default => throw $refused,
+                };
+                expect($refused)->toBeInstanceOf(DeadlockException::class)
+                    ->and($refused->getMessage())->toContain($expected);
             }
 
             $opened = is_resource($handle);

@@ -76,21 +76,11 @@ final class SiteTime
      * holding several instants gets the same conversion per item from `FieldValueRenderer`, because Filament's
      * simple repeater skips the hydrating half.
      *
-     * ⚠️ THE PICKER HOLDS A WALL-CLOCK TIME AND NO OFFSET, AND TWO CASES FOLLOW THAT ARE NOT RESOLVED. Measured in
-     * `SiteTimezoneTest`, both in America/New_York:
-     *
-     * - In the hour a zone repeats, one wall-clock time names two instants. 05:30 and 06:30 UTC on 2026-11-01 both
-     *   show as 01:30 and both save as the first, 05:30 — so an entry holding the second moves an hour when it is
-     *   saved, even untouched, and a revision is recorded.
-     * - In the hour a zone skips, a wall-clock time names none. 02:30 entered on 2026-03-08 is stored as 07:30 UTC
-     *   and shows as 03:30, with no message.
-     *
-     * And the zone is read when the form is built and again when it is saved, so a form rendered before the site's
-     * timezone changes reads its untouched instants in the new zone when saved. Nothing in the admin can change a
-     * timezone yet, so that needs a write from outside it while the form is open.
+     * Forms using RemembersSiteTime retain the original instant when the displayed value is unchanged. A new
+     * wall time must identify exactly one instant. An open form whose Site timezone changes requires a reload.
      */
     public static function picker(string $statePath): DateTimePicker
     {
-        return DateTimePicker::make($statePath)->timezone(SiteTimezone::current(...));
+        return SiteDateTimePicker::make($statePath)->timezone(SiteTimezone::current(...));
     }
 }

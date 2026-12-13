@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 namespace App\Providers\Filament;
 
+use App\Filament\Pages\StaffLogin;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -37,7 +38,7 @@ class AdminPanelProvider extends PanelProvider
                 ->default()
                 ->id('admin')
                 ->path('admin')
-                ->login()
+                ->login(StaffLogin::class)
                 // ⚠️ Amber's stock 600-on-50 badge pairing is 3.08:1 against a 4.5:1 threshold
                 // (issue #55, measured by axe). `ContrastSafeRamp` darkens that one shade to
                 // a value Filament already ships, and `ContrastSafeRampTest` checks the

@@ -29,9 +29,12 @@ class SiteTokenUlidStaff extends SiteTokenIntegerStaff
 
 function siteTokenMembershipFixture(string $staffClass, bool $cascade = true): void
 {
-    config(['database.connections.token-membership-fixture' => [
-        'driver' => 'sqlite', 'database' => ':memory:', 'foreign_key_constraints' => true, 'prefix' => 'probe_',
-    ]]);
+    // TestCase rebuilds when the optional token fixture set changes. On MySQL engines that first removes
+    // its explicitly named token foreign keys, which would collide with this prefixed probe's keys.
+    $config = DB::connection()->getDriverName() === 'sqlite'
+        ? ['driver' => 'sqlite', 'database' => ':memory:', 'foreign_key_constraints' => true]
+        : config('database.connections.'.DB::getDefaultConnection());
+    config(['database.connections.token-membership-fixture' => [...$config, 'prefix' => 'probe_']]);
 
     $schema = DB::connection('token-membership-fixture')->getSchemaBuilder();
     $schema->create('staff', function (Blueprint $table) use ($staffClass): void {
@@ -43,9 +46,11 @@ function siteTokenMembershipFixture(string $staffClass, bool $cascade = true): v
     });
 
     foreach (['site_user' => 'site_id', 'org_user' => 'org_id'] as $membership => $scope) {
-        $schema->create($membership, function (Blueprint $table) use ($scope, $staffClass, $cascade): void {
+        $schema->create($membership, function (Blueprint $table) use ($membership, $scope, $staffClass, $cascade): void {
             $table->foreignId($scope);
-            $staff = $table->foreignIdFor($staffClass, 'user_id')->constrained('staff', 'id');
+            // MySQL and MariaDB keep foreign-key names unique across the database, not per table.
+            $staff = $table->foreignIdFor($staffClass, 'user_id')
+                ->constrained('staff', 'id', "probe_{$membership}_user_id_foreign");
             if ($cascade) {
                 $staff->cascadeOnDelete();
             }
@@ -54,7 +59,17 @@ function siteTokenMembershipFixture(string $staffClass, bool $cascade = true): v
     }
 }
 
-afterEach(fn () => DB::purge('token-membership-fixture'));
+afterEach(function (): void {
+    if (config('database.connections.token-membership-fixture') === null) {
+        return;
+    }
+
+    $schema = DB::connection('token-membership-fixture')->getSchemaBuilder();
+    foreach ([SiteTokenSchema::TABLE, 'site_user', 'org_user', 'staff'] as $table) {
+        $schema->dropIfExists($table);
+    }
+    DB::purge('token-membership-fixture');
+});
 
 it('keeps the token migration outside ordinary application installs', function (): void {
     expect(Schema::hasTable(SiteTokenSchema::TABLE))->toBeFalse();
@@ -64,6 +79,7 @@ it('revokes credentials permanently when either membership ends and when the sta
     siteTokenMembershipFixture($staffClass);
     SiteTokenSchema::create($staffClass);
     $db = DB::connection('token-membership-fixture');
+    expect($db->getDriverName())->toBe(DB::connection()->getDriverName());
     $db->table('staff')->insert(['id' => $staffId]);
 
     foreach (['site_user' => 'site_id', 'org_user' => 'org_id'] as $membership => $scope) {

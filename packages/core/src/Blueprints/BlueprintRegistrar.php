@@ -13,9 +13,10 @@ namespace Kitsune\Core\Blueprints;
 use Illuminate\Foundation\Application;
 use LogicException;
 
-/** @internal Candidate for registration by a trusted host or admitted provider at boot. */
+/** Registers a blueprint from a trusted host or admitted provider at boot. */
 final readonly class BlueprintRegistrar
 {
+    /** @internal Resolved by the application container. */
     public function __construct(private Application $app, private BlueprintRegistry $registry) {}
 
     public function register(BlueprintDefinition $definition): void

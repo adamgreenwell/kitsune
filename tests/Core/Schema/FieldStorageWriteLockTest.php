@@ -21,135 +21,137 @@ use Kitsune\Core\Models\Site;
 use Kitsune\Core\Tenancy\Context;
 use Symfony\Component\Process\Process;
 
-beforeEach(function (): void {
-    $this->org = Org::create(['name' => 'Storage writes', 'slug' => 'field-write-lock']);
-    app(Context::class)->setOrg($this->org);
-    $this->site = Site::create(['org_id' => $this->org->id, 'handle' => 'main', 'slug' => 'field-write-main', 'name' => 'Main']);
-    app(Context::class)->setSite($this->site);
-    $this->type = EntryType::create([
-        'org_id' => $this->org->id, 'handle' => 'article', 'name' => 'Article', 'plural_name' => 'Articles',
-    ]);
-    $this->storage = FieldStorage::create([
-        'org_id' => $this->org->id, 'handle' => 'amount', 'type' => 'number',
-        'settings' => ['format' => 'decimal'], 'pii_class' => 'none',
-    ]);
-    Field::create(['entry_type_id' => $this->type->id, 'field_storage_id' => $this->storage->id, 'label' => 'Amount']);
-});
-
 afterEach(fn () => app(Context::class)->forget());
 
-it('arms storage when the first inline value is saved quietly', function (): void {
-    Entry::withoutEvents(fn (): Entry => Entry::create([
-        'org_id' => $this->org->id, 'site_id' => $this->site->id,
-        'entry_type_id' => $this->type->id, 'title' => 'Quiet amount', 'values' => ['amount' => 1.5],
-    ]));
+describe('single-connection storage writes', function (): void {
+    beforeEach(function (): void {
+        $this->org = Org::create(['name' => 'Storage writes', 'slug' => 'field-write-lock']);
+        app(Context::class)->setOrg($this->org);
+        $this->site = Site::create(['org_id' => $this->org->id, 'handle' => 'main', 'slug' => 'field-write-main', 'name' => 'Main']);
+        app(Context::class)->setSite($this->site);
+        $this->type = EntryType::create([
+            'org_id' => $this->org->id, 'handle' => 'article', 'name' => 'Article', 'plural_name' => 'Articles',
+        ]);
+        $this->storage = FieldStorage::create([
+            'org_id' => $this->org->id, 'handle' => 'amount', 'type' => 'number',
+            'settings' => ['format' => 'decimal'], 'pii_class' => 'none',
+        ]);
+        Field::create(['entry_type_id' => $this->type->id, 'field_storage_id' => $this->storage->id, 'label' => 'Amount']);
+    });
 
-    expect($this->storage->fresh()->is_locked)->toBeTrue();
-});
+    it('arms storage when the first inline value is saved quietly', function (): void {
+        Entry::withoutEvents(fn (): Entry => Entry::create([
+            'org_id' => $this->org->id, 'site_id' => $this->site->id,
+            'entry_type_id' => $this->type->id, 'title' => 'Quiet amount', 'values' => ['amount' => 1.5],
+        ]));
 
-it('arms a first quiet update without locking empty configured fields', function (): void {
-    $entry = Entry::create(['entry_type_id' => $this->type->id, 'title' => 'Empty']);
-    expect($this->storage->fresh()->is_locked)->toBeFalse();
-    $entry->forceFill(['values' => ['amount' => 0]])->saveQuietly();
-    expect($this->storage->fresh()->is_locked)->toBeTrue()
-        ->and($entry->fresh()->values['amount'])->toBe(0);
-});
+        expect($this->storage->fresh()->is_locked)->toBeTrue();
+    });
 
-it('leaves promoted storage unlocked when an unconvertible bulk or arithmetic write is refused', function (bool $arithmetic): void {
-    $this->storage->update(['type' => 'slug', 'settings' => []]);
-    $entry = Entry::create(['entry_type_id' => $this->type->id, 'title' => 'No slug']);
-    expect($this->storage->fresh()->is_locked)->toBeFalse();
-    $query = Entry::query()->whereKey($entry->id);
-    $write = $arithmetic
-        ? fn () => $query->increment('author_id', 0, ['slug' => 'first-value'])
-        : fn () => $query->update(['slug' => 'first-value']);
+    it('arms a first quiet update without locking empty configured fields', function (): void {
+        $entry = Entry::create(['entry_type_id' => $this->type->id, 'title' => 'Empty']);
+        expect($this->storage->fresh()->is_locked)->toBeFalse();
+        $entry->forceFill(['values' => ['amount' => 0]])->saveQuietly();
+        expect($this->storage->fresh()->is_locked)->toBeTrue()
+            ->and($entry->fresh()->values['amount'])->toBe(0);
+    });
 
-    expect($write)->toThrow(RuntimeException::class, '[slug] cannot be written in bulk')
-        ->and($this->storage->fresh()->is_locked)->toBeFalse()
-        ->and($entry->fresh()->slug)->toBeNull();
-})->with([false, true]);
+    it('leaves promoted storage unlocked when an unconvertible bulk or arithmetic write is refused', function (bool $arithmetic): void {
+        $this->storage->update(['type' => 'slug', 'settings' => []]);
+        $entry = Entry::create(['entry_type_id' => $this->type->id, 'title' => 'No slug']);
+        expect($this->storage->fresh()->is_locked)->toBeFalse();
+        $query = Entry::query()->whereKey($entry->id);
+        $write = $arithmetic
+            ? fn () => $query->increment('author_id', 0, ['slug' => 'first-value'])
+            : fn () => $query->update(['slug' => 'first-value']);
 
-it('arms configured promoted storage through an ordinary or quiet model save', function (bool $quiet): void {
-    $this->storage->update(['type' => 'slug', 'settings' => []]);
-    $entry = Entry::create(['entry_type_id' => $this->type->id, 'title' => 'No slug']);
-    expect($this->storage->fresh()->is_locked)->toBeFalse();
+        expect($write)->toThrow(RuntimeException::class, '[slug] cannot be written in bulk')
+            ->and($this->storage->fresh()->is_locked)->toBeFalse()
+            ->and($entry->fresh()->slug)->toBeNull();
+    })->with([false, true]);
 
-    $entry->slug = 'First Value';
-    $quiet ? $entry->saveQuietly() : $entry->save();
+    it('arms configured promoted storage through an ordinary or quiet model save', function (bool $quiet): void {
+        $this->storage->update(['type' => 'slug', 'settings' => []]);
+        $entry = Entry::create(['entry_type_id' => $this->type->id, 'title' => 'No slug']);
+        expect($this->storage->fresh()->is_locked)->toBeFalse();
 
-    expect($this->storage->fresh()->is_locked)->toBeTrue()->and($entry->fresh()->slug)->toBe('first-value');
-})->with([false, true]);
+        $entry->slug = 'First Value';
+        $quiet ? $entry->saveQuietly() : $entry->save();
 
-it('arms a quiet relation create and preserves the quiet move refusal', function (): void {
-    $this->storage->update(['type' => 'relation', 'settings' => []]);
-    $source = Entry::create(['entry_type_id' => $this->type->id, 'title' => 'Source']);
-    $target = Entry::create(['entry_type_id' => $this->type->id, 'title' => 'Target']);
-    $pivot = EntryRelation::createQuietly(['org_id' => $this->org->id, 'source_entry_id' => $source->id,
-        'target_entry_id' => $target->id, 'field_storage_id' => $this->storage->id]);
-    expect($this->storage->fresh()->is_locked)->toBeTrue();
-    $other = FieldStorage::create(['org_id' => $this->org->id, 'handle' => 'other', 'type' => 'relation', 'pii_class' => 'none']);
-    $pivot->field_storage_id = $other->id;
-    expect(fn () => $pivot->saveQuietly())->toThrow(RuntimeException::class);
-    expect($pivot->fresh()->field_storage_id)->toBe($this->storage->id)->and($other->fresh()->is_locked)->toBeFalse();
-});
+        expect($this->storage->fresh()->is_locked)->toBeTrue()->and($entry->fresh()->slug)->toBe('first-value');
+    })->with([false, true]);
 
-it('refuses relation data after an empty storage changes to a scalar strategy', function (): void {
-    $this->storage->update(['type' => 'relation', 'settings' => []]);
-    $source = Entry::create(['entry_type_id' => $this->type->id, 'title' => 'Source']);
-    $target = Entry::create(['entry_type_id' => $this->type->id, 'title' => 'Target']);
-    $this->storage->update(['type' => 'text']);
-    expect(fn () => EntryRelation::createQuietly(['org_id' => $this->org->id,
-        'source_entry_id' => $source->id, 'target_entry_id' => $target->id,
-        'field_storage_id' => $this->storage->id]))->toThrow(RuntimeException::class, 'Only relational');
-    expect(EntryRelation::count())->toBe(0)->and($this->storage->fresh()->is_locked)->toBeFalse();
-});
+    it('arms a quiet relation create and preserves the quiet move refusal', function (): void {
+        $this->storage->update(['type' => 'relation', 'settings' => []]);
+        $source = Entry::create(['entry_type_id' => $this->type->id, 'title' => 'Source']);
+        $target = Entry::create(['entry_type_id' => $this->type->id, 'title' => 'Target']);
+        $pivot = EntryRelation::createQuietly(['org_id' => $this->org->id, 'source_entry_id' => $source->id,
+            'target_entry_id' => $target->id, 'field_storage_id' => $this->storage->id]);
+        expect($this->storage->fresh()->is_locked)->toBeTrue();
+        $other = FieldStorage::create(['org_id' => $this->org->id, 'handle' => 'other', 'type' => 'relation', 'pii_class' => 'none']);
+        $pivot->field_storage_id = $other->id;
+        expect(fn () => $pivot->saveQuietly())->toThrow(RuntimeException::class);
+        expect($pivot->fresh()->field_storage_id)->toBe($this->storage->id)->and($other->fresh()->is_locked)->toBeFalse();
+    });
 
-it('takes no storage row lock from early relation model guards', function (): void {
-    $this->storage->update(['type' => 'relation', 'settings' => []]);
-    $source = Entry::create(['entry_type_id' => $this->type->id, 'title' => 'Source']);
-    $target = Entry::create(['entry_type_id' => $this->type->id, 'title' => 'Target']);
-    $storageQueries = [];
-    $beforeBuilder = [];
-    DB::listen(function ($query) use (&$storageQueries): void {
-        if (str_contains(strtolower($query->sql), 'field_storage')) {
-            $storageQueries[] = strtolower($query->sql);
+    it('refuses relation data after an empty storage changes to a scalar strategy', function (): void {
+        $this->storage->update(['type' => 'relation', 'settings' => []]);
+        $source = Entry::create(['entry_type_id' => $this->type->id, 'title' => 'Source']);
+        $target = Entry::create(['entry_type_id' => $this->type->id, 'title' => 'Target']);
+        $this->storage->update(['type' => 'text']);
+        expect(fn () => EntryRelation::createQuietly(['org_id' => $this->org->id,
+            'source_entry_id' => $source->id, 'target_entry_id' => $target->id,
+            'field_storage_id' => $this->storage->id]))->toThrow(RuntimeException::class, 'Only relational');
+        expect(EntryRelation::count())->toBe(0)->and($this->storage->fresh()->is_locked)->toBeFalse();
+    });
+
+    it('takes no storage row lock from early relation model guards', function (): void {
+        $this->storage->update(['type' => 'relation', 'settings' => []]);
+        $source = Entry::create(['entry_type_id' => $this->type->id, 'title' => 'Source']);
+        $target = Entry::create(['entry_type_id' => $this->type->id, 'title' => 'Target']);
+        $storageQueries = [];
+        $beforeBuilder = [];
+        DB::listen(function ($query) use (&$storageQueries): void {
+            if (str_contains(strtolower($query->sql), 'field_storage')) {
+                $storageQueries[] = strtolower($query->sql);
+            }
+        });
+        EntryRelation::creating(function () use (&$storageQueries, &$beforeBuilder): void {
+            $beforeBuilder = $storageQueries;
+        });
+        DB::transaction(fn () => EntryRelation::create(['org_id' => $this->org->id,
+            'source_entry_id' => $source->id, 'target_entry_id' => $target->id,
+            'field_storage_id' => $this->storage->id]));
+        expect($beforeBuilder)->not->toBeEmpty();
+        foreach ($beforeBuilder as $query) {
+            expect($query)->not->toContain('for update');
         }
+        expect($this->storage->fresh()->is_locked)->toBeTrue();
     });
-    EntryRelation::creating(function () use (&$storageQueries, &$beforeBuilder): void {
-        $beforeBuilder = $storageQueries;
-    });
-    DB::transaction(fn () => EntryRelation::create(['org_id' => $this->org->id,
-        'source_entry_id' => $source->id, 'target_entry_id' => $target->id,
-        'field_storage_id' => $this->storage->id]));
-    expect($beforeBuilder)->not->toBeEmpty();
-    foreach ($beforeBuilder as $query) {
-        expect($query)->not->toContain('for update');
-    }
-    expect($this->storage->fresh()->is_locked)->toBeTrue();
-});
 
-it('compares a stale shape edit with the current locked acceptance bounds', function (): void {
-    $this->storage->update(['settings' => ['format' => 'decimal', 'max' => 10]]);
-    $stale = $this->storage->fresh();
-    $this->storage->update(['settings' => ['format' => 'decimal', 'max' => 20]]);
-    Entry::create(['entry_type_id' => $this->type->id, 'values' => ['amount' => 15]]);
-    $stale->settings = ['format' => 'decimal', 'max' => 15];
-    expect(fn () => $stale->save())->toThrow(RuntimeException::class, 'cannot be narrowed');
-    expect($this->storage->fresh()->settings['max'])->toBe(20);
-    $this->storage->fresh()->update(['settings' => ['format' => 'decimal', 'max' => 30]]);
-    expect($this->storage->fresh()->settings['max'])->toBe(30);
-});
-
-it('rolls data and storage arming back when its audit cannot be recorded', function (): void {
-    $beforeEntries = Entry::count();
-    $level = DB::connection()->transactionLevel();
-    AuditLog::creating(static function (): never {
-        throw new RuntimeException('Owned audit failure fixture.');
+    it('compares a stale shape edit with the current locked acceptance bounds', function (): void {
+        $this->storage->update(['settings' => ['format' => 'decimal', 'max' => 10]]);
+        $stale = $this->storage->fresh();
+        $this->storage->update(['settings' => ['format' => 'decimal', 'max' => 20]]);
+        Entry::create(['entry_type_id' => $this->type->id, 'values' => ['amount' => 15]]);
+        $stale->settings = ['format' => 'decimal', 'max' => 15];
+        expect(fn () => $stale->save())->toThrow(RuntimeException::class, 'cannot be narrowed');
+        expect($this->storage->fresh()->settings['max'])->toBe(20);
+        $this->storage->fresh()->update(['settings' => ['format' => 'decimal', 'max' => 30]]);
+        expect($this->storage->fresh()->settings['max'])->toBe(30);
     });
-    expect(fn () => Entry::create(['org_id' => $this->org->id, 'site_id' => $this->site->id,
-        'entry_type_id' => $this->type->id, 'values' => ['amount' => 1.5]]))->toThrow(RuntimeException::class);
-    expect(Entry::count())->toBe($beforeEntries)->and($this->storage->fresh()->is_locked)->toBeFalse()
-        ->and(DB::connection()->transactionLevel())->toBe($level);
+
+    it('rolls data and storage arming back when its audit cannot be recorded', function (): void {
+        $beforeEntries = Entry::count();
+        $level = DB::connection()->transactionLevel();
+        AuditLog::creating(static function (): never {
+            throw new RuntimeException('Owned audit failure fixture.');
+        });
+        expect(fn () => Entry::create(['org_id' => $this->org->id, 'site_id' => $this->site->id,
+            'entry_type_id' => $this->type->id, 'values' => ['amount' => 1.5]]))->toThrow(RuntimeException::class);
+        expect(Entry::count())->toBe($beforeEntries)->and($this->storage->fresh()->is_locked)->toBeFalse()
+            ->and(DB::connection()->transactionLevel())->toBe($level);
+    });
 });
 
 function fieldWriteCopyApplication(string $source, string $target): void

@@ -13,7 +13,7 @@ namespace Kitsune\Core\Themes;
 /**
  * An installation's publication choices for the current render.
  *
- * @internal Candidate for the versioned Blade contract.
+ * Versioned Blade theme contract.
  *
  * @phpstan-type Selection array{fields: list<string>, hostData: array<string, mixed>}
  */

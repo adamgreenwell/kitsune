@@ -13,7 +13,7 @@
 | **PHP** | **`^8.4`** minimum; CI tests **8.4 and 8.5**; the alpha targets **8.5** on Ubuntu 26.04 | 8.4 security-supported to **Dec 2028**; 8.5 to **Dec 2029**. 8.3 is *already* security-only (active support ended Dec 2025), so it's a poor floor for a greenfield project. Revisit the floor at v1.0 |
 | **Laravel** | 13.x | Bugfixes to Q3 2027, security to 2028-03-17 |
 | **Filament** | **5.12.3 through 5.12.5** | Bound to the reviewed editor, upload and Support assets ([ADR-008](decision-log.md#adr-008--build-on-full-filament-v5-panels)) |
-| **Database** | PostgreSQL primary; MySQL 8.0+ / MariaDB 10.6+; **SQLite for small single-site installs** | Postgres/MySQL use STORED generated columns. **SQLite cannot `ALTER TABLE ADD COLUMN` a STORED generated column, but can add a VIRTUAL one, and VIRTUAL columns can be indexed** (as expression indexes) — so index-on-demand works there too, via the driver abstraction. Serves pillar three: no database server required |
+| **Database** | PostgreSQL primary; MySQL 8.4 LTS / MariaDB 11.4 LTS tested baselines; **SQLite for small single-site installs** | Postgres/MySQL use STORED generated columns. **SQLite cannot `ALTER TABLE ADD COLUMN` a STORED generated column, but can add a VIRTUAL one, and VIRTUAL columns can be indexed** (as expression indexes) — so index-on-demand works there too, via the driver abstraction. Serves pillar three: no database server required |
 | **License** | plain MPL-2.0 (never Exhibit B) | |
 
 **Why PHP 8.4 is the right floor for *this* project specifically** — beyond "newer is nicer":
@@ -494,6 +494,9 @@ answer that Composer and Packagist do that job. ~~One payload ships inside `kits
 `kitsune/core`: Blog, the Marketing Site and the DAM (`Kitsune\Core\Blueprints\FirstParty\BlogBlueprint`,
 `MarketingSiteBlueprint` and `DamBlueprint`), registered by core's own provider.
 
+See [Choosing a plugin integration](plugin-integrations.md) for the routing, authorization,
+scope, and UI responsibilities of each extension path.
+
 ### Module manifest
 
 Composer resolves package dependencies. Kitsune adds no module dependency resolver or provider load-order
@@ -531,20 +534,66 @@ The sketch this replaced read `tenancy: aware  # aware | agnostic`, with `handle
 
 ## 6. Migration adapters — source-agnostic
 
-**WordPress is one adapter, not the architecture.** The importer is a pluggable framework: every source maps into one canonical intermediate representation, and adapters never talk to Kitsune's internals directly.
+The v1.3 importer translates each source into one canonical representation. An adapter reads and interprets the source. Core owns destination mapping, preview, approval and writes. WordPress and structured CSV or JSON are the first sources.
+
+### Proposed reader contract
+
+Open one source snapshot for discovery and data reads. The following interface names describe the proposal in [ADR-007](decision-log.md#adr-007--migration-a-source-agnostic-adapter-framework). The supported PHP types and wire format are pending qualification under [#242](https://github.com/adamgreenwell/kitsune/issues/242) and the [extension surface review](https://github.com/adamgreenwell/kitsune/issues/235).
 
 ```php
 interface MigrationAdapter
 {
-    public function name(): string;
-    public function connect(array $config): void;
-    public function discoverSchema(): SchemaManifest;      // source types → proposed entry types
-    public function countRecords(string $sourceType): int;
-    public function readRecords(string $sourceType, int $offset, int $limit): iterable;
-    public function readMedia(): iterable;
-    public function validate(): ValidationReport;          // dry run, no writes
+    public function open(SourceConfiguration $source): MigrationSnapshot;
 }
 ```
+
+The snapshot exposes the adapter identifier and version, input format version, source fingerprint, section coverage and
+source findings. It yields typed source data using one consistent view, and Core closes it on success or failure.
+Local file readers bind the bytes they consume. An offline database reader uses an isolated copy and holds one
+read-only consistent snapshot across discovery and data reads, including when the copy permits concurrent writes.
+Iterate in deterministic order within each section. Core counts the records it receives. Adapter or upstream
+counts are diagnostic. A truncated or inconsistent read is incomplete.
+
+The operator selects the source and destination. Core admits the destination and authorizes the operation before
+loading source credentials or opening the snapshot. The adapter receives its own source configuration and reads data through the
+snapshot. Destination models, credentials and write services belong to Core. Installed adapters execute as trusted
+extension code. The host controls which adapters may be installed and supplies least-privilege source access.
+Direct SQL adapters use SELECT-only credentials for the selected source tables.
+
+The internal draft command can exercise a local-file reader supplied by an installed host provider. Register its
+factory with `MigrationAdapterRegistry` and select its handle with `--format`. Core resolves the factory and
+passes a `LocalSourceFile` after admitting the destination Site. The snapshot identifies the selected handle
+and its version, such as `catalogue-export:v1`. Content and media rows supply source types. The command maps those
+types through the operator's `--type` choices before reporting destination actions, and verifies media against the
+operator's `--media-root`. The operator can confirm the snapshot's exact source URL with
+`--confirm-source-url`. Unconfirmed URL observations can be reviewed, while redirect planning requires a confirmed
+source URL. The host registers the reader in PHP. Registration and projection types remain internal during qualification.
+
+### Canonical source data
+
+| Section | Data supplied by the snapshot | Destination validation in Core |
+|---|---|---|
+| Schema | Stable source type and field handles, proposed field kind, cardinality, options and locations of unsupported definitions. | Map to supported field types and review additions or changes against the current schema. |
+| Content | Typed source identity, title and slug where available, field values and ordered references to typed source identities. Keep source status as metadata. | Map to enabled destination types and fields, check required values and relation targets, and prepare draft actions. |
+| Media | Typed identity, local file reference, original filename, byte length and checksum. References from content use the same identity as the media descriptor. | Admit the reviewed file under the approved source root and verify its bytes before staging into scoped private storage. |
+| Former addresses | Typed source identity and an observed former URL. | Resolve through committed mappings and check current publication and route ownership under a separate redirect approval. |
+
+A typed identity pairs a source type with a stable string ID. Preserve IDs such as `0042` and keep equal ID
+strings in different source types distinct. Hold ambiguous identities, including aliases introduced by a database
+collation. Keep relation order. Preserve the difference between an absent field and an explicit empty value.
+Core validates the empty value against the mapped field before it can clear anything.
+
+Every section can be omitted, reviewed empty, or reviewed with records. A supplied but incomplete section carries
+its coverage limit and a finding with the source location. Core decides what coverage the requested operation
+requires. A required incomplete section blocks that operation. A metadata-only report can still record a reviewed
+body or media limitation when its requested operation excludes that data.
+
+For example, a structured export can omit schema, supply two content records, and supply an empty reviewed media
+inventory. The first record can link to the second by `page` and `0042`. Core can preview both records against an
+existing page type, while the same snapshot yields no schema proposal. The media inventory contributes coverage
+even when it contains zero descriptors.
+
+### Destination planning and writing
 
 The v1.3 design separates three identities. These are logical records. The released schema and adapter API
 still need implementation and qualification.
@@ -558,20 +607,26 @@ still need implementation and qualification.
 Derive the recorded Org from the destination Site at creation. Look up migrations, executions and mappings
 through the current Org and Site before reading configuration, reports or destination records. Refuse any scope
 mismatch, including a mapped target outside the destination. Keep decrypted source credentials within the adapter
-invocation and out of plans, reports and logs. Direct database sources use read-only credentials. The adapter
-reports data and coverage through the canonical representation. Use a source snapshot or stable ordering and
-check the approved input before writing, since pagination over a changing source can skip records.
+invocation and out of plans, reports and logs.
 
 Use a canonical record type and stable source identifier for each map key, including media. Keep source identity
 fixed once mappings exist. Cross-format matching requires evidence that the source identifiers correspond.
 An ambiguous match is a dry-run conflict.
 
-Dry-run reports the planned changes, failures and source coverage before the writer changes destination state.
-Approval binds the destination, migration, adapter version, coverage, input digests and expected destination state.
-The writer refuses to apply changed inputs under that approval. Hold independently edited or missing mapped
-targets for review. Source absence never authorizes deletion. A completed action replayed against unchanged state
-retains its destination identity. Report completed, skipped, failed and unresolved actions so the operator can
-decide how to continue.
+Dry-run combines source findings with Core's validation and presents the actions, coverage and blockers before
+any destination write. Approval binds the saved preview bytes to the destination, migration, adapter version,
+coverage, input digests, explicit mapping and expected destination state. Equivalent exports may share mappings
+and still require distinct approvals. A report version defines its deterministic encoding and validation rules.
+An older accepted report is verified using the byte format it was approved with.
+
+Apply checks the saved report and current destination preconditions through the same scoped writer. Verify any
+needed source bytes against their approved digests before using them. An interrupted execution can resume from
+its saved actions and verified local files. Changes to the plan or its required preconditions need a fresh preview.
+Hold independently edited or missing mapped targets for review. Source absence leaves existing rows alone.
+Content approval admits draft writes. The first adapter contract reports schema proposals and checks content
+against the existing destination schema. An operator can use the separate Blueprint workflow to apply a reviewed
+schema change. Redirect activation also requires its own approval. Replay
+retains completed destination identities and reports completed, skipped, failed and unresolved actions.
 
 Allow only one execution to apply for a migration at a time. Commit the destination record, its mapping and
 the successful action receipt in the same database transaction. Resolve relationships against existing or newly committed mappings and report unresolved targets. When remote
@@ -579,7 +634,46 @@ media cannot share that transaction, persist a scoped staging reservation before
 or an unknown outcome, verify the bytes at the reserved key before adopting the object. Different bytes are a
 conflict and must remain untouched. Keep uncertain outcomes distinct from completed mappings.
 
-The first adapter is WordPress, followed by CSV and JSON. Add other formats when there is demonstrated demand.
+The [bounded draft journal](import-drafts-rehearsal.md) currently creates a
+destination-specific version 2 report with explicit content and optional media
+coverage. Accepted version 1 reports retain their original encoding and approval
+digest. Explicit media coverage belongs to version 2. The separate former-address report has its own approval and route
+ownership checks. The proposed source snapshot comes before these Core-built
+reports and supplies the evidence for the destination operation the operator selects.
+
+An adapter that supplies schema proposals or former-address observations produces a version 3 draft report. Each
+provided section records its observed rows and either reviewed coverage or an incomplete finding. A reviewed empty
+section contributes coverage. An incomplete section retains its finding and contributes no coverage. The draft
+approval binds these sections along with the content actions. Applying it writes drafts and approved media.
+Schema changes go through the Blueprint workflow, and redirect activation uses its own report and approval.
+The schema comparison records the available destination type from the operator's map, plus differences in field
+kind, cardinality, requiredness, and missing option values. It also reports unmapped types and unknown field kinds.
+These findings describe the proposals. The content actions still use the destination schema and its validation rules.
+
+The bounded WordPress readers snapshot the WXR file or selected InnoDB rows.
+The reviewed field schema, local attachment inventory and former-address report
+carry separate input evidence or approvals. Qualification still needs to prove
+one consistent source view across schema, content, media, and former addresses.
+
+### Evidence required to publish
+
+- Use the [bounded draft workflow](import-drafts-rehearsal.md) to check typed IDs, ordered relations, review and
+  replay. Use equivalent CSV and JSON with distinct approval digests and compare the results on both approved runs.
+- Compare a reviewed WordPress export with an authorized offline database snapshot. Record which schema, body,
+  taxonomy, media and address data each input actually covers. Verify that an omitted section differs from an
+  explicitly empty section and that changes during source discovery cannot produce a false complete preview.
+  Record source-specific ordering differences, including taxonomy order, and preserve the order in each reviewed input.
+- Try the same reviewed report at a sibling Site and in a separate Org. Check refusal before source access or
+  destination writes. Exercise changed target records, interruption, replay and unresolved media custody.
+  Use a test adapter to verify source access begins only after admission and its snapshot closes on success and failure.
+- Measure a representative snapshot and preview on the default SQLite, 1 vCPU and 1 GiB installation. Include
+  per-item parsing, complete row and report materialization, and temporary-file use. Use bounded batches
+  or local spooling where the measurements require them. Check the writer on SQLite, PostgreSQL, and the
+  MySQL driver against both MySQL and MariaDB.
+
+The merged draft readers and journal are the starting evidence. A reviewed real source, canonical schema proposals
+and former-address observations, and qualification of the published adapter types remain tracked under
+[#242](https://github.com/adamgreenwell/kitsune/issues/242).
 
 ---
 

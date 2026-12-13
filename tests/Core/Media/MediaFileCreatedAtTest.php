@@ -27,15 +27,16 @@ use Kitsune\Core\Tests\Fixtures\RefusingDisk;
 /*
  * `media_files.created_at` records when the file was stored, and every write after that keeps it.
  *
- * ⚠️ MARIADB BEFORE 10.10 MOVES IT. With `explicit_defaults_for_timestamp=0`, its default until 10.10 and CI's 10.6, the
- * server gives a table's first TIMESTAMP `DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP`, and this is that column:
- * an UPDATE that leaves it out stores the server's clock in it. Measured on 10.6.28, as the credentials were (ADR-040's
- * *Credential timestamp portability*). The clock is frozen far from the server's, and moved on before each write, so the
+ * ⚠️ MARIADB BEFORE 10.10 MOVES IT. With `explicit_defaults_for_timestamp=0`, its default until 10.10 and the former
+ * 10.6 CI lane, the server gives a table's first TIMESTAMP `DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP`.
+ * This is that column: an UPDATE that leaves it out stores the server's clock in it. Measured on 10.6.28, as the
+ * credentials were (ADR-040's *Credential timestamp portability*). The clock is frozen far from the server's, and moved on before each write, so the
  * substitution fails every time rather than when a second ticks over between the insert and the update — which is how
  * #389's run of `MediaOfferTest` first showed it.
  *
- * ⚠️ AND THE SQL, FOR THE ENGINES THAT HAVE NO SUCH CLAUSE. On SQLite, PostgreSQL and MySQL 8.4 a write that left the
- * column out would keep it all the same, so each write is also read from the query log: it names `created_at` as itself.
+ * ⚠️ AND THE SQL, FOR THE ENGINES THAT HAVE NO SUCH CLAUSE. On SQLite, PostgreSQL, MySQL 8.4 and fresh MariaDB 11.4,
+ * a write that left the column out would keep it all the same, so each write is also read from the query log: it names
+ * `created_at` as itself.
  */
 
 const STAMP_PNG = "\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89\0\0\0\rIDATx\x9cc\xf8\x0f\0\0\x01\x01\0\x05\x18\xd8N\0\0\0\0IEND\xaeB`\x82";

@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\DB;
 use Kitsune\Core\Models\Org;
 use Kitsune\Core\Models\Role;
 use Kitsune\Core\Tenancy\Context;
+use Kitsune\Core\Tests\Fixtures\MariaDbSnapshotRetry;
 use Kitsune\Core\Tests\Fixtures\TestUser;
 
 /**
@@ -298,7 +299,7 @@ it('sees the owner set another transaction committed, not an older snapshot', fu
 
     // `$first` is now the only held owner role in the org, so taking it from its last holder locks the
     // org out — and the guard can only know that if it reads what the rival committed.
-    expect(fn () => $role->removeFrom($keeper))
+    expect(fn () => MariaDbSnapshotRetry::run(fn () => $role->removeFrom($keeper)))
         ->toThrow(RuntimeException::class, 'last member of this organisation');
 
     expect(DB::table('role_user')->where('role_id', $first)->where('user_id', $keeper)->count())->toBe(1);
@@ -359,7 +360,7 @@ it('sees a promotion another transaction committed before it deletes', function 
     // The stale instance still says ordinary — and the guard must not.
     expect((bool) $loaded->is_owner)->toBeFalse();
 
-    expect(fn () => $loaded->delete())
+    expect(fn () => MariaDbSnapshotRetry::run(fn () => $loaded->delete()))
         ->toThrow(RuntimeException::class, 'only owner role in this organisation');
 
     expect($rival->table('roles')->where('id', $role)->exists())->toBeTrue();
@@ -407,7 +408,7 @@ it('does not read an unrelated save as a demotion', function (): void {
 
     // A rename touches nothing the guard protects, and must not be refused.
     $loaded->name = 'Renamed while somebody else promoted it';
-    $loaded->save();
+    MariaDbSnapshotRetry::run(fn () => $loaded->save());
 
     /*
      * ⚠️ READ BACK ON THIS CONNECTION, NOT THE RIVAL'S — the rename lives in this test's own uncommitted

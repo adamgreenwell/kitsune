@@ -26,8 +26,8 @@ use Kitsune\Core\Fields\Projection;
  * time is how a scheduled post fires an hour early twice a year — the
  * conversion belongs at the edges, not in storage.
  *
- * ⚠️ A wall-clock time the site's zone repeats or skips does not round-trip
- * through the picker, which holds no offset — see `SiteTime::picker()`.
+ * The picker preserves the original instant on untouched edits. New local
+ * values must identify exactly one instant — see `SiteTime::picker()`.
  */
 final class DateTimeType extends BaseFieldType
 {

@@ -31,10 +31,13 @@ first-party exceptions in [CONTRIBUTING](../CONTRIBUTING.md#things-that-wont-be-
 limits; the host-owned reader-model contract does not gain mandatory methods during an upgrade.
 
 The v1.2 audit must name the supported surface and resolve accidental exposure before declaring it stable
-([#235](https://github.com/adamgreenwell/kitsune/issues/235)). Once frozen, announce a deprecation with its
-replacement and migration instructions in release notes and the relevant documentation. **Never remove
-deprecated public extension surface within the same major.** The SDK and enforcement work in
-[#238](https://github.com/adamgreenwell/kitsune/issues/238) remain open; this policy does not claim they exist.
+([#235](https://github.com/adamgreenwell/kitsune/issues/235)). The compatibility promise starts with v1.2.0;
+its stable release must publish the selected inventory and covers only the declarations and behaviors named there.
+Once frozen, announce a deprecation with its replacement and migration instructions in release notes and the
+relevant documentation. **Never remove deprecated public extension surface within the same major.**
+The SDK and remaining release-admission work in [#238](https://github.com/adamgreenwell/kitsune/issues/238)
+remain open. The [candidate extension compatibility guide](extension-compatibility.md) describes the release
+checks and signing qualification without selecting exports or authorizing publication.
 
 ## Security maintenance
 
@@ -67,9 +70,42 @@ these ranges alone do not prove that every resolvable combination works or that 
 |---|---|---|
 | PHP | `^8.4`; CI targets 8.4 and 8.5 | A future PHP version satisfying the constraint is not automatically qualified. |
 | Laravel | Core `^13.0`; skeleton `^13.17` | Check the resolved graph and host code, not only core's lower bound. |
-| Filament / Livewire | Core `^5.6` / `^4.1` | These are package constraints, not a stability promise for their internals. |
+| Filament / Livewire | Core `>=5.12.3 <5.12.6` / `^4.1` | These are package constraints, not a stability promise for their internals. Filament's narrow range covers the reviewed replacement assets. |
 | SQLite | Supported default for small installs; CI uses the runner's SQLite | A stable release's matrix must record its actual SQLite version and required features. |
-| PostgreSQL / MySQL / MariaDB | CI service images `postgres:17-alpine`, `mysql:8.4`, `mariadb:10.6` | Image tags and green fresh-schema tests do not qualify every advertised engine version or old schema. Record resolved engine versions and upgrade evidence. |
+| PostgreSQL / MySQL / MariaDB | CI service images `postgres:17-alpine`, `mysql:8.4`, `mariadb:11.4` | PostgreSQL 17, MySQL 8.4 LTS, and MariaDB 11.4 LTS are the tested server baselines. Image tags and green fresh-schema tests do not qualify later engine versions or old schemas. Record resolved engine versions and upgrade evidence. |
+
+Two disposable local engine rehearsals on 2026-12-07 moved isolated MariaDB **10.6.28** data directories
+to **11.4.14** on ARM64 Docker. One contained a hand-written schema modeled on Org/Site ownership, with
+foreign keys, JSON, an indexed generated column, and two rows including one org-shared row. After a dump
+and clean stop, the same data volume started under 11.4 with `MARIADB_AUTO_UPGRADE=1`; an explicit
+`mariadb-upgrade --force` checked the user tables. Both rows and generated values remained readable,
+the foreign-key join found no orphan, and `CHECK TABLE` passed. In a separate probe, 10.6 created a
+first `TIMESTAMP` with implicit `ON UPDATE CURRENT_TIMESTAMP`. Its stored table definition survived the
+upgrade: omitting that column from an update moved its 2001 value to the server clock, while explicitly
+setting it to itself kept the 2001 value. The entrypoint logged old system-table layout errors before its
+automatic system-table upgrade finished; the subsequent full upgrade and table checks passed.
+
+The ARM64 probes used hand-written tables and kept their logical dumps as evidence. A separate rehearsal seeded the Kitsune skeleton at
+[`28b28904`](https://github.com/adamgreenwell/kitsune/commit/28b289044e925734246a32fcca70f9d1de4c26e4)
+on MariaDB 10.6.28 using Linux AMD64 emulation in Docker Desktop. The seed produced 48 application tables
+and 41 migration records across three Orgs and seven Sites. The rehearsal restored a backup of the stopped
+data directory into a new disposable volume and verified that the logical data matched the origin. On that
+restored 10.6 server, Core's MySQL driver added a generated summary column and an Org-leading index. Eight
+entries had generated values, including Arabic text.
+
+After a clean shutdown, MariaDB 11.4.14 opened the retained data directory. Docker Desktop's emulation had
+created an empty cache directory that MariaDB treated as an invalid database. The rehearsal moved that
+directory out of the fixture before invoking
+[`mariadb-upgrade --force`](https://mariadb.com/docs/server/clients-and-utilities/deployment-tools/mariadb-upgrade).
+All eight upgrade phases completed, and the Kitsune tables passed the server checks. Data and schema dumps
+taken with the 11.4 client against both server versions matched byte for byte. Laravel reported no
+pending migrations. Scoped reads returned the expected rows for the selected Site, its sibling, and the
+foreign Org, and returned zero rows without context. An application write rolled back cleanly, and the
+generated field lookup used the retained index.
+
+This evidence covers the disposable fixture under CPU emulation. Existing installations still require the
+origin, backup, restore, and host checks below. Native hosted hardware and MySQL 8.0-to-8.4 upgrades require
+their own rehearsal.
 
 Current module constraints are not a released compatibility matrix: commerce requires core `self.version`,
 while person and svg-sanitizer require core `@dev`; the skeleton also requires core/person `@dev`.
@@ -162,9 +198,13 @@ host checks and maintenance-window requirements; reading this policy does not au
 
 The merged [installation](install.md), [backup/restore](backup-restore.md) and [upgrade](upgrades.md) guides
 describe the current operator boundaries; unfinished installer, signing and retained-upgrade work stays explicit.
-The cold module-upgrade correction in [#313](https://github.com/adamgreenwell/kitsune/pull/313) is still pending
-and is not current-main behavior. Link actual origin-specific acceptance evidence when available; do not
-replace it with this document's requirements or a successful documentation build.
+The cold module-upgrade correction in [#313](https://github.com/adamgreenwell/kitsune/pull/313) is merged.
+In a fresh process, the fully spelled `php artisan kitsune:module upgrade <package>` command skips module runtime
+registration during application boot, verifies the new manifest and model declarations, and runs pending
+migrations for an equal-version development package. It preserves the version receipt and enabled switch; partly
+applied DDL still needs inspection and a safe retry. This code path does not qualify a retained-origin release
+upgrade. Link actual origin-specific acceptance evidence when available; do not replace it with this document's
+requirements or a successful documentation build.
 
 ## Release communication and decisions still open
 

@@ -27,6 +27,11 @@ attached to the app container for administration and fixture requests.
 4. Confirm the app is healthy, then check the resolved commit and image in the
    deployment record. The Dockerfile pins the Kitsune commit and base images.
    The fixture Composer lock adds Sanctum to the skeleton's dependency graph.
+   The paired tag `kitsune-rehearsal:d146e9e682d1-filament-5.12.5-livewire-4.4.12-lock-f69818781a52`
+   identifies Kitsune revision `d146e9e682d19971004906a08912c9573f01bed1` and the
+   locked Filament and Livewire versions. The `lock-` suffix uses the first
+   12 characters of the SHA-256 digest of `app-dependencies/composer.lock`,
+   which includes Laravel 13.46.0, Carbon 3.15.2, and Guzzle 8.6.4.
 
 From the app terminal, with the default host, verify the origin before
 provisioning a fixture owner and Site:
@@ -40,15 +45,26 @@ php artisan kitsune:blueprint apply marketing-site --org=migration --owner=owner
 php artisan kitsune:site address https://migration.example.test --org=migration --site=migration
 ```
 
+The app registers the host-shell draft import command for this rehearsal profile.
+Run its read-only preview before approving any draft writes, and keep the exact
+report and approval digest. Follow the [draft import guide](../../../docs/import-drafts-rehearsal.md).
+
 Use fixture or approved offline source data. Use your chosen private transfer
 method to place an offline fixture file in the app's dedicated storage before
 running a rehearsal. Import plans and approval records belong with the operator.
 
 ## Qualify a profile change
 
-When refreshing the application pin, update the Compose image tag and
-fixture lock together. Resolve the lock against the pinned checkout's skeleton,
-local Core and Person packages, and the explicit Sanctum requirement.
+When refreshing the application source or dependency lock, update both Compose
+image tags with the first 12 characters of the source commit, the locked Filament
+and Livewire versions, and the first 12 characters of the SHA-256 digest of
+`app-dependencies/composer.lock` after `lock-`.
+Resolve the fixture lock with the profile's PHP base and Composer against the
+pinned checkout's skeleton, local Core and Person packages, and the explicit
+Sanctum requirement. For a targeted dependency fix, update the named packages
+and dependencies they require, then review the lock diff before building.
+Keep the previous paired image available until the replacement has passed both
+qualification modes and the retained state has been verified.
 
 Run both variants on a Docker host with Compose v2, OpenSSL and jq:
 

@@ -68,6 +68,19 @@ it('writes beside the path, reads the copy back, and renames it into place on a 
         ->and(Storage::disk('bytes-local')->exists('media/1/2026/09/photo.png.kitsune-partial'))->toBeFalse();
 });
 
+it('writes and reads through a directory link to shared storage', function (): void {
+    $root = ($this->root)('shared');
+    mkdir($root.'/directory');
+    symlink($root.'/directory', $root.'/link');
+    config(['filesystems.disks.bytes-shared' => ['driver' => 'local', 'root' => $root.'/link']]);
+
+    $photo = 'media/1/2026/09/photo.png';
+    MediaBytes::copyVerified('bytes-source', 'bytes-shared', $photo, $this->hash);
+
+    expect(MediaBytes::hash('bytes-shared', $photo))->toBe($this->hash)
+        ->and(file_get_contents($root.'/directory/'.$photo))->toBe('the bytes of a photo');
+});
+
 it('leaves neither the path nor a partial copy when the copy comes out short', function (): void {
     RefusingDisk::install('bytes-local', ($this->root)('local'))->truncateWritesTo = 5;
 

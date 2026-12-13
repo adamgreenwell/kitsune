@@ -429,7 +429,7 @@ final class MediaBytes
             $here = @stat(dirname($at));
 
             // Where the entry the name ends at cannot be told, it is taken for this one: kept.
-            if (! is_array($in) || ! is_array($here) || $real === false) {
+            if ($real === false || ! is_array($in) || ! is_array($here)) {
                 $reached[] = $key;
 
                 continue;
@@ -1161,9 +1161,13 @@ final class MediaBytes
      */
     private static function disk(string $disk): Filesystem
     {
-        if (MediaDisks::cycles(config(), $disk)) {
+        $config = config();
+
+        if (MediaDisks::cycles($config, $disk)) {
             throw new ReadThroughCycle(sprintf('Refusing to build the [%s] disk: its read-through disks form a cycle.', $disk));
         }
+
+        MediaDisks::refuseDanglingRoots($config, $disk);
 
         return Storage::disk($disk);
     }

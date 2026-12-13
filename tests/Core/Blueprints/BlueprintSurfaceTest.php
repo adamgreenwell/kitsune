@@ -9,6 +9,7 @@
 declare(strict_types=1);
 
 use Kitsune\Core\Blueprints\BlueprintDefinition;
+use Kitsune\Core\Blueprints\BlueprintRegistrar;
 use Kitsune\Core\Blueprints\Declarations\AvailabilityDeclaration;
 use Kitsune\Core\Blueprints\Declarations\EntryTypeDeclaration;
 use Kitsune\Core\Blueprints\Declarations\FieldDeclaration;
@@ -21,13 +22,14 @@ use Kitsune\Core\Blueprints\OnCollision;
 /*
  * What a blueprint author may build on — ADR-039's public surface, and nothing past it.
  *
- * Nine symbols cover the original five plus the two optional capabilities and their declarations.
+ * The definition symbols cover the original five plus the two optional capabilities and their declarations.
+ * The v1.2 proposal adds the registrar's boot-time registration method.
  * Everything else under `Blueprints/` is `@internal` on ADR-038's
  * precedent, Blog's own class included: its handle and what it creates are the contract, the class is not. A
  * symbol that loses the tag, or a new one that arrives without it, is a promise made without anybody deciding to.
  */
 
-it('makes exactly the nine decided author symbols public', function (): void {
+it('makes exactly the selected Blueprint author symbols public', function (): void {
     $root = dirname(__DIR__, 3).'/packages/core/src/Blueprints';
     $public = [];
 
@@ -52,6 +54,7 @@ it('makes exactly the nine decided author symbols public', function (): void {
 
     expect($public)->toBe([
         BlueprintDefinition::class,
+        BlueprintRegistrar::class,
         AvailabilityDeclaration::class,
         EntryTypeDeclaration::class,
         FieldDeclaration::class,
@@ -61,6 +64,13 @@ it('makes exactly the nine decided author symbols public', function (): void {
         DeclaresSeedContent::class,
         OnCollision::class,
     ]);
+
+    $registrarMethods = (new ReflectionClass(BlueprintRegistrar::class))->getMethods(ReflectionMethod::IS_PUBLIC);
+    $authorMethods = array_filter($registrarMethods, fn (ReflectionMethod $method): bool => ! str_contains(
+        (string) $method->getDocComment(), '@internal',
+    ));
+    expect(array_map(fn (ReflectionMethod $method): string => $method->getName(), array_values($authorMethods)))
+        ->toBe(['register']);
 });
 
 it('keeps the legacy definition required methods and types the optional availability capability', function (): void {

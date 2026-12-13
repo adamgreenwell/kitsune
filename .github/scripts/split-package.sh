@@ -12,6 +12,9 @@
 #   SOURCE_SHA   the monorepo commit that tag points at
 #   PREFIX       the package's directory, e.g. packages/core
 #   REMOTE       where the mirror lives: a URL carrying the token in CI, a path in the tests
+#   MIN_TAG      optional first stable tag for this package (author packages start at v1.2.0)
+#   REVIEWED_SDK_TAG           SDK release tag covered by the reviewed pair
+#   REVIEWED_CORE_REQUIREMENT  exact stable Core requirement covered by the reviewed pair
 #   MAIN_REF     this clone's view of the monorepo's main branch, e.g. origin/main
 #   RETRY_DELAY  seconds between attempts to move the mirror's main (default 5; the tests use 0)
 #
@@ -40,6 +43,9 @@ set -euo pipefail
 : "${REMOTE:?REMOTE is required}"
 : "${MAIN_REF:?MAIN_REF is required}"
 RETRY_DELAY="${RETRY_DELAY:-5}"
+MIN_TAG="${MIN_TAG:-}"
+REVIEWED_SDK_TAG="${REVIEWED_SDK_TAG:-}"
+REVIEWED_CORE_REQUIREMENT="${REVIEWED_CORE_REQUIREMENT:-}"
 
 number='(0|[1-9][0-9]*)'
 
@@ -49,11 +55,75 @@ if [[ ! "$TAG" =~ ^v${number}\.${number}\.${number}(-(alpha|beta|RC)(\.?${number
   exit 1
 fi
 
+if [[ ! "$PREFIX" =~ ^packages/([a-z][a-z0-9-]*)$ ]]; then
+  echo "Refusing to publish: PREFIX must name one package directory." >&2
+  exit 1
+fi
+package=${BASH_REMATCH[1]}
+
+# Check the destination before even an early-tag skip, so wrong configuration cannot appear healthy.
+# The real release remote names the fixed organisation; tests use an absolute local bare repository.
+if [[ "$REMOTE" =~ ^https://x-access-token:[^/@]+@github\.com/kitsune-cms/${package}\.git$ ]]; then
+  :
+elif [[ "$REMOTE" == /* && "$REMOTE" == */"$package".git ]]; then
+  :
+else
+  echo "Refusing to publish $package: the mirror destination does not match its package." >&2
+  exit 1
+fi
+
+if [[ -n "$MIN_TAG" ]]; then
+  if [[ ! "$MIN_TAG" =~ ^v${number}\.${number}\.${number}$ ]]; then
+    echo "Refusing to publish: MIN_TAG must be a stable vX.Y.Z release." >&2
+    exit 1
+  fi
+
+  tag_version=${TAG#v}
+  tag_version=${tag_version%%-*}
+  IFS=. read -r tag_major tag_minor tag_patch <<< "$tag_version"
+  floor_version=${MIN_TAG#v}
+  IFS=. read -r floor_major floor_minor floor_patch <<< "$floor_version"
+  if (( tag_major < floor_major || (tag_major == floor_major && tag_minor < floor_minor) || (tag_major == floor_major && tag_minor == floor_minor && tag_patch < floor_patch) )) \
+    || [[ "$TAG" == "$MIN_TAG"-* ]]; then
+    echo "Skipping $PREFIX at $TAG: publication starts at $MIN_TAG."
+    exit 0
+  fi
+fi
+
+if [[ "$package" == plugin-sdk && "$TAG" != "$REVIEWED_SDK_TAG" ]]; then
+  echo "Refusing to publish plugin-sdk: review the SDK/Core pair for $TAG." >&2
+  exit 1
+fi
+
 split=$(git subtree split --quiet --prefix="$PREFIX" "$SOURCE_SHA")
 
 if [[ ! "$split" =~ ^[0-9a-f]{40}$ ]]; then
   echo "Refusing to publish $TAG: the split of $PREFIX at $SOURCE_SHA did not produce a commit." >&2
   exit 1
+fi
+
+if [[ "$package" != core ]]; then
+  if ! manifest=$(git show "${split}:composer.json") \
+    || ! php -r '
+      try { $manifest = json_decode(stream_get_contents(STDIN), true, 512, JSON_THROW_ON_ERROR); }
+      catch (Throwable $error) { exit(1); }
+      exit(($manifest["name"] ?? null) === $argv[1] ? 0 : 1);
+    ' -- "kitsune/$package" <<< "$manifest"; then
+    echo "Refusing to publish $package: its Composer name does not match the mirror." >&2
+    exit 1
+  fi
+
+  if [[ "$package" == plugin-sdk ]]; then
+    if [[ ! "$REVIEWED_CORE_REQUIREMENT" =~ ^${number}\.${number}\.${number}$ ]] \
+      || ! php -r '
+        try { $manifest = json_decode(stream_get_contents(STDIN), true, 512, JSON_THROW_ON_ERROR); }
+        catch (Throwable $error) { exit(1); }
+        exit(($manifest["require"]["kitsune/core"] ?? null) === $argv[1] ? 0 : 1);
+      ' -- "$REVIEWED_CORE_REQUIREMENT" <<< "$manifest"; then
+      echo "Refusing to publish plugin-sdk: its kitsune/core requirement has not been reviewed for this release." >&2
+      exit 1
+    fi
+  fi
 fi
 
 git push --quiet "$REMOTE" "$split:refs/tags/$TAG"

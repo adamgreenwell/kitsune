@@ -1,0 +1,16 @@
+{
+  "probe": "model-scope",
+  "consumer_sha256": "9085bbeca58de03f75e684f14320f4a0b9a89b9c02c410d59d103726e74666cd",
+  "allowed_core_types": [
+    "Kitsune\\Core\\Tenancy\\Attributes\\OrgScoped",
+    "Kitsune\\Core\\Tenancy\\Attributes\\OrgScopedThroughPivot",
+    "Kitsune\\Core\\Tenancy\\Attributes\\SiteScoped",
+    "Kitsune\\Core\\Tenancy\\Attributes\\Unscoped",
+    "Kitsune\\Core\\Tenancy\\Concerns\\EnforcesScope",
+    "Kitsune\\Core\\Validation\\Rule"
+  ],
+  "allowed_core_methods": [
+    "Kitsune\\Core\\Validation\\Rule::scopedUnique",
+    "Kitsune\\Core\\Validation\\Rule::scopedExists"
+  ]
+}

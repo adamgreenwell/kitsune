@@ -40,9 +40,14 @@ lock=${4:-}
 if [[ -n "$lock" ]]; then
   [[ -f "$lock" ]] || refuse 'the supplied Composer lock is missing'
 fi
+unset UNZIP UNZIPOPT
+unzip_bin=$(type -P unzip) && unzip_bin=$(realpath -- "$unzip_bin") \
+  && unzip_version=$("$unzip_bin" -v) && [[ "${unzip_version%%$'\n'*}" == 'UnZip '*'Info-ZIP'* ]] \
+  || refuse 'Info-ZIP unzip is required on the build host to preserve dependency permissions'
 tar_version=$(tar --version)
 [[ "$tar_version" == 'tar (GNU tar)'* ]] || refuse 'GNU tar is required on the build host'
 php -r 'exit(PHP_VERSION_ID >= 80400 && PHP_VERSION_ID < 90000 ? 0 : 1);' || refuse 'PHP ^8.4 is required on the build host'
+php -r 'exit(function_exists("proc_open") ? 0 : 1);' || refuse 'PHP proc_open is required to run Info-ZIP unzip'
 
 work=$(mktemp -d "$(dirname -- "$output")/.kitsune-runtime.XXXXXXXX")
 work=$(cd "$work" && pwd -P)
@@ -131,7 +136,23 @@ php -r '
     }
 ' "$path_repository" > "$work/packages"
 [[ -s "$work/packages" ]] || refuse 'the runtime lock contains no Kitsune packages'
-composer --no-plugins install --no-dev --no-scripts --no-interaction --prefer-dist --optimize-autoloader
+
+# Composer can recover from a failed unzip by using ZipArchive, which drops the
+# stored UNIX permissions. Record any failed unzip so a recovered install still fails the build.
+mkdir "$work/bin"
+cat > "$work/bin/unzip" <<'SH'
+#!/bin/sh
+"$KITSUNE_BUILD_UNZIP" "$@"
+status=$?
+if [ "$status" -ne 0 ]; then
+  : > "$KITSUNE_BUILD_UNZIP_FAILURE"
+fi
+exit "$status"
+SH
+chmod 0755 "$work/bin/unzip"
+PATH="$work/bin:$PATH" KITSUNE_BUILD_UNZIP="$unzip_bin" KITSUNE_BUILD_UNZIP_FAILURE="$work/unzip-failed" \
+  composer --no-plugins install --no-dev --no-scripts --no-interaction --prefer-dist --optimize-autoloader
+[[ ! -e "$work/unzip-failed" ]] || refuse 'Info-ZIP unzip failed while extracting a dependency'
 [[ "$(sha256sum composer.lock)" == "$lock_digest  composer.lock" ]] || refuse 'Composer changed the runtime lock'
 while IFS= read -r name; do
   [[ -d "vendor/kitsune/$name" && ! -L "vendor/kitsune/$name" ]] || refuse "Kitsune package is not a local copy: $name"

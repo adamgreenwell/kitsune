@@ -26,9 +26,10 @@ use Kitsune\Core\Relations\EntryRelationWriter;
 use Kitsune\Core\Schema\RecordedRevisions;
 use Kitsune\Core\Validation\Rule;
 
-/** @internal Candidate for saving a reviewed draft and its ordered relations in one Site. */
+/** Saves a reviewed draft and its ordered relations in one Site. */
 final readonly class SiteDraftWriter
 {
+    /** @internal Resolved by the application container. */
     public function __construct(private SiteDraftAccess $access, private EntryRelationWriter $relations) {}
 
     /**

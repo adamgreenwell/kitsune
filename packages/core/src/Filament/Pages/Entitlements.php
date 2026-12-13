@@ -52,6 +52,7 @@ use Kitsune\Core\Entitlements\EntitlementSource;
 use Kitsune\Core\Entitlements\EntitlementWriter;
 use Kitsune\Core\Entitlements\GrantOutcome;
 use Kitsune\Core\Filament\AuditActors;
+use Kitsune\Core\Filament\Concerns\RemembersSiteTime;
 use Kitsune\Core\Filament\ReaderNames;
 use Kitsune\Core\Filament\Schemas\SiteTime;
 use Kitsune\Core\Models\AuditLog;
@@ -102,6 +103,7 @@ final class Entitlements extends Page implements HasTable
         getAllSelectableTableRecordsCount as private unmappedAllSelectableTableRecordsCount;
         getSelectedTableRecords as private unmappedSelectedTableRecords;
     }
+    use RemembersSiteTime;
 
     // Every Livewire class core ships restricts uploads to its schema's own fields (`UploadSurfaceTest`); this one has none.
     use RestrictsFileUploadsToSchemaComponents;
@@ -511,6 +513,10 @@ final class Entitlements extends Page implements HasTable
             ->modalHeading(__('kitsune::entitlements.comp.heading'))
             ->modalDescription(__('kitsune::entitlements.comp.description'))
             ->modalSubmitActionLabel(__('kitsune::entitlements.comp.submit'))
+            ->mountUsing(static function (Schema $schema, self $livewire): void {
+                $livewire->siteTimeForms = [];
+                $schema->fill();
+            })
             ->schema([
                 // No `maxLength`: a browser silently truncates a paste, where the writer refuses instead.
                 TextInput::make('reader')
@@ -551,8 +557,8 @@ final class Entitlements extends Page implements HasTable
      * Give a comp as the signed-in owner, and say what happened — or, refused, the writer's own words. False when refused,
      * so the modal stays open.
      *
-     * ⚠️ `$until` IS WALL-CLOCK TIME IN THE APPLICATION'S ZONE: the picker reads the site's and hands back the app's,
-     * never UTC by assumption.
+     * The picker returns the selected instant in the application's timezone, with an explicit offset when
+     * that zone repeats the time.
      */
     public static function giveComp(#[\SensitiveParameter] string $reader, string $entitlement, ?string $until): bool
     {

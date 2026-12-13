@@ -205,13 +205,18 @@ it('finishes a merge stopped after its rows committed, at the new version', func
         ->and(array_column($receipt->manifest['entry_types'][0]['fields'], 'handle'))->toBe(['dispatch_code', 'dispatch_ref'])
         ->and(FieldStorage::query()->where('handle', 'dispatch_ref')->count())->toBe(1);
 
+    $priorSyncCount = count($this->schema->syncedHandles);
     $result = BlueprintApplier::apply(new FixtureBlueprint);
+    $syncedOnResume = array_slice($this->schema->syncedHandles, $priorSyncCount);
+
+    // Resume reads the recorded fields without a query order.
+    sort($syncedOnResume, SORT_STRING);
 
     /* Every indexed field the manifest records, re-synced — idempotent, and what the stopped merge never reached. */
     expect($result['version'])->toBe('1.1.0')
         ->and($result['skipped'])->toBe(['rows: written by an earlier run that stopped before it finished; finished now'])
         ->and($result['indexed'])->toBe(2)
-        ->and(array_slice($this->schema->syncedHandles, -2))->toBe(['dispatch_code', 'dispatch_ref'])
+        ->and($syncedOnResume)->toBe(['dispatch_code', 'dispatch_ref'])
         ->and(Blueprint::receiptFor('fixture')->applied_at)->not->toBeNull()
         ->and(FieldStorage::query()->where('handle', 'dispatch_ref')->count())->toBe(1)
         ->and(BlueprintApplier::apply(new FixtureBlueprint)['skipped'])->toBe(['already applied at this version']);

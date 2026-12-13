@@ -24,7 +24,7 @@
 | Laravel | 13.x | Security to 2028-03-17 |
 | Admin | **Filament 5.12.3 through 5.12.5** | Bound to the reviewed editor, upload and Support assets ([ADR-008](decision-log.md#adr-008--build-on-full-filament-v5-panels)) |
 | Frontend (admin) | Livewire + Alpine | Via Filament |
-| Database | PostgreSQL primary, MySQL 8.0+ / MariaDB 10.6+, **SQLite** for small installs | SQLite needs VIRTUAL generated columns rather than STORED — it cannot add STORED via ALTER TABLE. Driver abstraction handles it |
+| Database | PostgreSQL primary, MySQL 8.4 LTS / MariaDB 11.4 LTS tested baselines, **SQLite** for small installs | SQLite needs VIRTUAL generated columns rather than STORED — it cannot add STORED via ALTER TABLE. Driver abstraction handles it |
 | Testing | **Pest**, plus **Playwright** for a narrow browser layer | Three layers per ADR-024. The Pest layer must stay runnable on a bare clone with SQLite — no Docker, no Node |
 | Local + CI environments | **Docker** | Backs the four-engine matrix — SQLite, PostgreSQL, MySQL and MariaDB — and the same image backs the self-host installer (ADR-026) |
 | Static analysis | PHPStan / Larastan, level 6+ from day one | Property hooks make this actually work |
@@ -583,7 +583,7 @@ tooling stay here. The 4–6 months is re-estimated once the v1.0 slice has size
 - [ ] `kitsune/plugin-sdk`: base classes, a two-org / two-site fixture, assertion helpers
 - [ ] **Validation CLI** failing on unscoped queries, missing tenancy declarations, unsafe validation rules. Run in CI for every submitted plugin
 - [ ] Written deprecation policy: deprecate, never remove within a major
-- [ ] Document the **two-tier reality** — third-party Filament plugins register their own Resources against their own models, so they sit *beside* the schema engine, not inside it
+- [ ] [Document the two extension tiers](plugin-integrations.md) and align the author guide with the frozen contract
 - [ ] ⚠️ **Tenancy-audit every allowlisted third-party plugin.** Most Filament plugins are not tenancy-aware
 - [ ] **`kitsune/plugin-guidelines`** (ADR-025) — the invariants in Boost's guidelines format, so an AI-assisted plugin author inherits the scope attribute, `scopedUnique()`, the driver abstraction and the reserved handles *before* the validation CLI ever runs. The CLI catches a violation; guidelines prevent it
 

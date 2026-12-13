@@ -59,10 +59,11 @@ jobs:
         include:
           - package: core
             repository: core
+            min_tag: ''
 
     steps:
       # ⚠️ PINNED BY COMMIT, because this job holds a token that can write to the mirror, and a tag can be moved.
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The whole history: the split replays it, and the script asks whether the tag is on main.
           fetch-depth: 0
@@ -80,6 +81,10 @@ jobs:
           TAG: ${{ github.ref_name }}
           SOURCE_SHA: ${{ github.sha }}
           PREFIX: packages/${{ matrix.package }}
+          MIN_TAG: ${{ matrix.min_tag }}
+          # The SDK/Core pair is selected with the stable extension release.
+          REVIEWED_SDK_TAG: ''
+          REVIEWED_CORE_REQUIREMENT: ''
           MAIN_REF: origin/main
           REMOTE: https://x-access-token:${{ secrets.ACCESS_TOKEN }}@github.com/kitsune-cms/${{ matrix.repository }}.git
         run: bash .github/scripts/split-package.sh

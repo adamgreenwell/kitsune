@@ -70,9 +70,11 @@ use Kitsune\Core\Filament\MediaReaderBulk;
 use Kitsune\Core\Filament\PatchedFormComponent;
 use Kitsune\Core\Filament\Resources\Entries\Pages\ListEntries;
 use Kitsune\Core\Filament\RichText\BlockDirectionPlugin;
+use Kitsune\Core\Filament\RichText\InlineMediaReference;
 use Kitsune\Core\Http\Api\SiteTokens;
 use Kitsune\Core\Http\Middleware\HoldMediaStaging;
 use Kitsune\Core\Http\MiddlewarePriority;
+use Kitsune\Core\Imports\MigrationAdapterRegistry;
 use Kitsune\Core\Media\MediaCustody;
 use Kitsune\Core\Media\MediaDisks;
 use Kitsune\Core\Media\MediaStaging;
@@ -153,6 +155,7 @@ final class KitsuneServiceProvider extends ServiceProvider
         // against it during boot, which is the extension point ADR-001
         // promises developers.
         $this->app->singleton(FieldTypeRegistry::class, static fn (): FieldTypeRegistry => new FieldTypeRegistry);
+        $this->app->singleton(MigrationAdapterRegistry::class);
 
         /*
          * What enabled modules add to the admin — ADR-038's `@internal` seam. A singleton because the module
@@ -395,6 +398,8 @@ final class KitsuneServiceProvider extends ServiceProvider
              * injects it, which is how Filament ships its own dynamically imported components.
              */
             Js::make(BlockDirectionPlugin::ASSET, __DIR__.'/../resources/js/rich-editor-direction.js')
+                ->loadedOnRequest(),
+            Js::make(InlineMediaReference::ASSET, __DIR__.'/../resources/js/rich-editor-inline-media.js')
                 ->loadedOnRequest(),
             Js::make('kitsune-select-value-direction', __DIR__.'/../resources/js/select-value-direction.js'),
             Js::make('kitsune-bulk-selection-recovery', __DIR__.'/../resources/js/bulk-selection-recovery.js'),

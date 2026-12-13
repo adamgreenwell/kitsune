@@ -8,13 +8,17 @@
 
 declare(strict_types=1);
 
+use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Kitsune\Core\Console\ImportDraftsCommand;
 use Kitsune\Core\Imports\ImportJournal;
 use Kitsune\Core\Imports\ImportMediaAsset;
 use Kitsune\Core\Imports\ImportMediaInput;
+use Kitsune\Core\Imports\ImportPlan;
+use Kitsune\Core\Imports\StructuredDraftInput;
 use Kitsune\Core\Media\MediaBytes;
 use Kitsune\Core\Media\MediaCustody;
 use Kitsune\Core\Media\MediaCustodyFailure;
@@ -25,12 +29,15 @@ use Kitsune\Core\Models\Entry;
 use Kitsune\Core\Models\EntryType;
 use Kitsune\Core\Models\Field;
 use Kitsune\Core\Models\FieldStorage;
+use Kitsune\Core\Models\ImportExecution;
 use Kitsune\Core\Models\ImportMapping;
 use Kitsune\Core\Models\ImportMediaReservation;
+use Kitsune\Core\Models\ImportSource;
 use Kitsune\Core\Models\MediaFile;
 use Kitsune\Core\Models\Org;
 use Kitsune\Core\Models\Site;
 use Kitsune\Core\Tenancy\Context;
+use Symfony\Component\Console\Output\BufferedOutput;
 
 beforeEach(function (): void {
     $this->mediaFixture = sys_get_temp_dir().'/kitsune-import-media-'.bin2hex(random_bytes(8));
@@ -45,6 +52,68 @@ beforeEach(function (): void {
 
 afterEach(function (): void {
     (new Filesystem)->deleteDirectory($this->mediaFixture);
+});
+
+it('reports repeated source identities across draft input and the media manifest', function (): void {
+    $context = app(Context::class);
+    try {
+        $org = Org::create(['name' => 'Imports', 'slug' => 'imports']);
+        $context->setOrg($org);
+        $site = Site::create(['handle' => 'fixtures', 'slug' => 'fixtures', 'name' => 'Fixtures']);
+        $context->setSite($site);
+        EntryType::create(['handle' => 'catalogue', 'name' => 'Catalogue', 'plural_name' => 'Catalogues']);
+        $disk = Storage::fake(MediaDisks::PRIVATE);
+
+        $input = $this->mediaFixture.'/drafts.json';
+        $manifest = $this->mediaFixture.'/media.json';
+        $report = $this->mediaFixture.'/review.json';
+        $root = $this->mediaFixture.'/inside';
+        $descriptor = $this->descriptor->descriptor();
+        file_put_contents($input, '[{"source_type":"article","source_id":"0042","entry_type":"catalogue","title":"Draft","slug":"draft"}]');
+        file_put_contents($manifest, json_encode([
+            array_replace($descriptor, ['source_type' => 'article']),
+            $descriptor,
+            array_replace($descriptor, ['original_name' => 'second.png']),
+        ], JSON_THROW_ON_ERROR));
+
+        $kernel = app(Kernel::class);
+        $kernel->registerCommand(app(ImportDraftsCommand::class));
+        $run = static function (string $action, string $path, array $options = []) use ($kernel): array {
+            $output = new BufferedOutput;
+            $exit = $kernel->call('kitsune:import-drafts', [
+                'action' => $action, 'path' => $path, '--org' => 'imports', '--site' => 'fixtures', ...$options,
+            ], $output);
+
+            return [$exit, $output->fetch()];
+        };
+
+        [$exit, $bytes] = $run('preview', $input, [
+            '--source' => 'catalogue', '--format' => 'json', '--type' => ['catalogue=catalogue'], '--complete' => true,
+            '--media-manifest' => $manifest, '--media-root' => $root,
+        ]);
+        expect($exit)->toBe(1)->and($bytes)->toStartWith('{');
+        $plan = ImportPlan::restore($bytes);
+        expect($plan->complete)->toBeFalse()
+            ->and($plan->findings)->toBe([
+                ['position' => 2, 'code' => 'repeated-source-identity', 'source_id' => '0042'],
+                ['position' => 4, 'code' => 'repeated-source-identity', 'source_id' => '0042'],
+            ])
+            ->and(array_column($plan->records, 'source_type'))->toBe(['article'])
+            ->and(array_map(static fn (ImportMediaAsset $asset): array => $asset->descriptor(), $plan->media))->toBe([$descriptor]);
+
+        file_put_contents($report, $bytes);
+        $approval = ['--approval' => $plan->digest()];
+        expect($run('digest', $report)[0])->toBe(1)
+            ->and($run('stage-media', $report, $approval + ['--media-root' => $root])[0])->toBe(1)
+            ->and($run('apply', $report, $approval)[0])->toBe(1)
+            ->and(Entry::count())->toBe(0)
+            ->and(ImportSource::count())->toBe(0)
+            ->and(ImportExecution::count())->toBe(0)
+            ->and(ImportMediaReservation::count())->toBe(0)
+            ->and($disk->allFiles())->toBe([]);
+    } finally {
+        $context->forget();
+    }
 });
 
 it('hands the writer a private verified copy even if the source changes after verification', function (): void {
@@ -82,6 +151,55 @@ it('refuses an escaped source and checks the file type even when the digest is c
         ->toThrow(DomainException::class, 'inside the import media directory')
         ->and(fn () => ImportMediaInput::inspect($root, $make('photo.png', 'photo.jpg')))
         ->toThrow(DomainException::class, 'not accepted by the media library');
+});
+
+it('refuses ambiguous media manifest JSON in preview and accepts the corrected inventory', function (): void {
+    $context = app(Context::class);
+    try {
+        $org = Org::create(['name' => 'Imports', 'slug' => 'imports']);
+        $context->setOrg($org);
+        $site = Site::create(['handle' => 'fixtures', 'slug' => 'fixtures', 'name' => 'Fixtures']);
+        $context->setSite($site);
+        $type = EntryType::create([
+            'handle' => 'imported_asset', 'name' => 'Asset', 'plural_name' => 'Assets', 'is_media' => true,
+        ]);
+        $disk = Storage::fake(MediaDisks::PRIVATE);
+        $manifest = $this->mediaFixture.'/manifest.json';
+        $input = $this->mediaFixture.'/records.json';
+        file_put_contents($input, '[]');
+        $descriptor = array_replace($this->descriptor->descriptor(), ['entry_type_id' => $type->id]);
+        $bytes = json_encode([$descriptor], JSON_THROW_ON_ERROR);
+        $kernel = app(Kernel::class);
+        $kernel->registerCommand(app(ImportDraftsCommand::class));
+
+        $preview = function (string $manifestBytes) use ($kernel, $manifest, $input): array {
+            file_put_contents($manifest, $manifestBytes);
+            $output = new BufferedOutput;
+            $exit = $kernel->call('kitsune:import-drafts', [
+                'action' => 'preview', 'path' => $input, '--org' => 'imports', '--site' => 'fixtures',
+                '--source' => 'fixtures', '--format' => 'json', '--complete' => true,
+                '--media-manifest' => $manifest, '--media-root' => $this->mediaFixture.'/inside',
+            ], $output);
+
+            return [$exit, $output->fetch()];
+        };
+
+        foreach (['[{', str_replace('"source_id":', '"source_\u0069d":"unreviewed","source_id":', $bytes)] as $invalid) {
+            [$exit, $output] = $preview($invalid);
+            expect($exit)->toBe(1)
+                ->and($output)->toContain('The import media manifest must be valid JSON with unique object keys.');
+        }
+
+        [$exit, $output] = $preview($bytes);
+        expect($exit)->toBe(0)
+            ->and(ImportPlan::restore($output)->media[0]->descriptor())->toBe($descriptor)
+            ->and(Entry::count())->toBe(0)
+            ->and(ImportMapping::count())->toBe(0)
+            ->and(ImportMediaReservation::count())->toBe(0)
+            ->and($disk->allFiles())->toBe([]);
+    } finally {
+        $context->forget();
+    }
 });
 
 it('hands verified bytes to normal Site-only private media storage', function (): void {
@@ -206,10 +324,11 @@ it('finalizes a staged media mapping and links it after a rollback without creat
         $journal = app(ImportJournal::class);
         $root = $this->mediaFixture.'/inside';
         $disk = Storage::fake(MediaDisks::PRIVATE);
-        $plan = $journal->preview('catalogue', 'json', hash('sha256', 'fixture'), [[
-            'source_type' => 'article', 'source_id' => 'draft', 'entry_type_id' => $type->id, 'title' => 'Draft', 'slug' => 'draft',
-            'links' => (object) ['lead_image' => [(object) ['source_type' => 'image', 'source_id' => '0042']]],
-        ]], true, [$asset], $root);
+        $input = app(StructuredDraftInput::class);
+        $links = ['lead_image' => [['source_type' => 'image', 'source_id' => '0042']]];
+        $csv = "source_type,source_id,entry_type,title,slug,links_json\narticle,draft,article,Draft,draft,\""
+            .str_replace('"', '""', json_encode($links, JSON_THROW_ON_ERROR))."\"\n";
+        $plan = $input->preview('csv', 'catalogue', $csv, ['article' => $type->id], true, [$asset], $root);
         $mediaStatus = fn (): array => $journal->executionReport($plan->report(), $plan->digest())['media'];
         expect($plan->complete)->toBeTrue()
             ->and($mediaStatus()[0])->toBe(['source_type' => 'image', 'source_id' => '0042', 'outcome' => 'pending', 'entry_id' => null])
@@ -295,10 +414,11 @@ it('finalizes a staged media mapping and links it after a rollback without creat
             ->and($journal->purgeStagedMedia($plan->report(), $plan->digest()))->toBe([$reservationId])
             ->and($mediaStatus()[0]['outcome'])->toBe('finalized');
 
-        $rerun = $journal->preview('catalogue', 'json', hash('sha256', 'revised fixture'), [[
-            'source_type' => 'article', 'source_id' => 'draft', 'entry_type_id' => $type->id, 'title' => 'Revised draft', 'slug' => 'draft',
-            'links' => (object) ['lead_image' => [(object) ['source_type' => 'image', 'source_id' => '0042']]],
-        ]], true, [$asset], $root);
+        $json = json_encode([[
+            'source_type' => 'article', 'source_id' => 'draft', 'entry_type' => 'article', 'title' => 'Revised draft', 'slug' => 'draft',
+            'links' => $links,
+        ]], JSON_THROW_ON_ERROR);
+        $rerun = $input->preview('json', 'catalogue', $json, ['article' => $type->id], true, [$asset], $root);
         expect($rerun->complete)->toBeTrue();
         [$reusedId] = $journal->stageMedia($rerun->report(), $rerun->digest(), $root);
         expect($reusedId)->not->toBe($reservationId)
@@ -420,17 +540,20 @@ it('cleans an abandoned prepared object only when it matches the recorded checks
         expect(fn () => $journal->apply($plan->report(), $plan->digest()))->toThrow(RuntimeException::class, 'media mapping was refused');
         $reservation = ImportMediaReservation::findOrFail($reservationId);
         $journal->abandon($plan->report(), $plan->digest());
+        $mediaStatus = fn (): array => $journal->executionReport($plan->report(), $plan->digest())['media'][0];
         $disk->put($reservation->managed_path, 'earlier contents replaced');
         expect(fn () => $journal->purgeStagedMedia($plan->report(), $plan->digest()))
             ->toThrow(MediaCustodyFailure::class)
             ->and($disk->get($reservation->managed_path))->toBe('earlier contents replaced')
             ->and($disk->get($reservation->path))->toBe($this->mediaBytes)
-            ->and($reservation->fresh()->staging_purged)->toBeFalse();
+            ->and($reservation->fresh()->staging_purged)->toBeFalse()
+            ->and($mediaStatus()['outcome'])->toBe('staged');
 
         $disk->put($reservation->managed_path, $this->mediaBytes);
         expect($journal->purgeStagedMedia($plan->report(), $plan->digest()))->toBe([$reservationId])
             ->and($journal->purgeStagedMedia($plan->report(), $plan->digest()))->toBe([$reservationId])
             ->and($reservation->fresh()->staging_purged)->toBeTrue()
+            ->and($mediaStatus())->toBe(['source_type' => 'image', 'source_id' => '0042', 'outcome' => 'purged', 'entry_id' => null])
             ->and($disk->allFiles())->toBe([])
             ->and(Entry::count())->toBe(0);
     } finally {
