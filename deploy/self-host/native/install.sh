@@ -149,6 +149,16 @@ disable_packaged_nginx_default() {
     unlink "$enabled"
 }
 
+check_native_loopback() {
+    local route status
+    for route in /up /admin/login; do
+        status=$(curl --silent --show-error --max-time 10 --retry 3 --retry-connrefused --noproxy '*' \
+            --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:8080$route") \
+            || refuse "could not check the loopback route $route"
+        [[ "$status" == 200 ]] || refuse "the loopback route $route returned HTTP $status. Expected HTTP 200."
+    done
+}
+
 start_services() {
     local nginx_config=/etc/nginx/conf.d/kitsune.conf
     disable_packaged_nginx_default
@@ -159,8 +169,7 @@ start_services() {
     systemctl enable --now "php$php_version-fpm.service" nginx.service 9>&-
     [[ -S /run/php/php"$php_version"-fpm.sock ]] || refuse 'the PHP-FPM socket is unavailable'
     systemctl reload nginx.service 9>&-
-    curl --fail --silent --show-error --max-time 10 --retry 3 --retry-connrefused --noproxy '*' http://127.0.0.1:8080/up >/dev/null
-    curl --fail --silent --show-error --max-time 10 --retry 3 --retry-connrefused --noproxy '*' http://127.0.0.1:8080/admin/login >/dev/null
+    check_native_loopback
 }
 
 install_host_packages() (
