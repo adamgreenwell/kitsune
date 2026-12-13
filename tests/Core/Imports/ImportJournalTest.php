@@ -3337,12 +3337,30 @@ it('plans former addresses from committed import identities and holds unroutable
             ->and(SiteEntryRedirect::query()->count())->toBe(0);
 
         $report = $preview($input);
-        file_put_contents($theme.'/redirects.json', $report);
-        $output = new BufferedOutput;
-        expect($kernel->call('kitsune:import-drafts', [
-            'action' => 'redirect-digest', 'path' => $theme.'/redirects.json', '--org' => 'home', '--site' => 'home',
-        ], $output))->toBe(0);
-        $digest = trim($output->fetch());
+        $approve = static function (string $reviewed, string $site = 'home') use ($kernel, $theme): array {
+            file_put_contents($theme.'/redirects.json', $reviewed);
+            $output = new BufferedOutput;
+            $exit = $kernel->call('kitsune:import-drafts', [
+                'action' => 'redirect-digest', 'path' => $theme.'/redirects.json', '--org' => 'home', '--site' => $site,
+            ], $output);
+
+            return [$exit, trim($output->fetch())];
+        };
+        $decoded = json_decode($report, flags: JSON_THROW_ON_ERROR);
+        unset($decoded->rows[0]->host_route);
+        $partialRow = json_encode($decoded, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        unset($decoded->rows);
+        $truncated = json_encode($decoded, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $duplicate = str_replace('"version":1', '"version":1,"version":1', $report);
+        expect($approve($truncated)[0])->toBe(1)
+            ->and($approve($partialRow)[0])->toBe(1)
+            ->and($approve($duplicate)[0])->toBe(1)
+            ->and($approve($report."\n")[0])->toBe(1)
+            ->and($approve('{')[1])->toContain('The redirect report is not valid JSON.')
+            ->and($approve($report, 'sibling')[0])->toBe(1);
+
+        [$exit, $digest] = $approve($report);
+        expect($exit)->toBe(0);
         expect($digest)->toBe(ImportRedirectPlan::digest($report));
 
         $currentObserved = $planner->preview($this->home, $plan->report(), $plan->digest(), null, 'site.home');
