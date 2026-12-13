@@ -133,10 +133,13 @@ if [[ "$phase" == confirm-private || "$phase" == begin-traffic || "$phase" == co
         require "/srv/kitsune/vendor/autoload.php";
         try {
             $url = Dotenv\Dotenv::parse(file_get_contents("/var/lib/kitsune/.env"))["APP_URL"] ?? "";
-            if (!preg_match("~\A(https?)://([a-zA-Z0-9.-]+|\[[a-fA-F0-9:]+\])(?::([0-9]{1,5}))?\z~D", $url, $matches)) exit(1);
+            if (!preg_match("~\A(https?)://([a-zA-Z0-9.-]+|\[[a-fA-F0-9:.]+\])(?::([0-9]{1,5}))?\z~D", $url, $matches)) exit(1);
+            $host = $matches[2];
+            if (str_starts_with($host, "[")
+                && filter_var(substr($host, 1, -1), FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false) exit(1);
             $port = $matches[3] ?? ($matches[1] === "https" ? "443" : "80");
             if ((int) $port < 1 || (int) $port > 65535) exit(1);
-            echo $matches[1]," ",$matches[2]," ",$port," ",$url;
+            echo $matches[1]," ",$host," ",$port," ",$url;
         } catch (Throwable) {
             exit(1);
         }
