@@ -282,6 +282,45 @@ it('previews and replays a host-registered migration adapter with private media'
     }
 });
 
+it('refuses adapter media descriptors without declared media coverage', function (): void {
+    $root = sys_get_temp_dir().'/kitsune-adapter-coverage-'.bin2hex(random_bytes(8));
+    mkdir($root, 0700);
+    $disk = Storage::fake(MediaDisks::PRIVATE);
+
+    try {
+        $path = $root.'/source.fixture';
+        file_put_contents($path, 'Partial media inventory');
+        $image = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXWQAAAAASUVORK5CYII=', true);
+        file_put_contents($root.'/photo.png', $image);
+        EntryType::create(['handle' => 'catalogue_asset', 'name' => 'Asset', 'plural_name' => 'Assets', 'is_media' => true]);
+        $asset = new ImportMediaAsset('image', '17', 'photo.png', 'photo.png', strlen($image), hash('sha256', $image));
+        $projection = new DraftSourceProjection('fixture-reader:v1', hash_file('sha256', $path), [], [$asset], [
+            'blockers' => [],
+            'notices' => [['position' => 0, 'code' => 'fixture-media-incomplete']],
+        ], mediaIncluded: false);
+        $snapshot = Mockery::mock(MigrationSnapshot::class);
+        $snapshot->shouldReceive('read')->once()->ordered()->andReturn($projection);
+        $snapshot->shouldReceive('close')->once()->ordered();
+        $adapter = Mockery::mock(MigrationAdapter::class);
+        $adapter->shouldReceive('open')->once()->andReturn($snapshot);
+        app(MigrationAdapterRegistry::class)->register('fixture-reader', static fn (): MigrationAdapter => $adapter);
+        $kernel = app(Kernel::class);
+        $kernel->registerCommand(app(ImportDraftsCommand::class));
+        $output = new BufferedOutput;
+        $status = $kernel->call('kitsune:import-drafts', [
+            'action' => 'preview', 'path' => $path, '--org' => 'home', '--site' => 'home',
+            '--source' => 'fixture-catalogue', '--format' => 'fixture-reader', '--type' => ['image=catalogue_asset'],
+            '--media-root' => $root, '--complete' => true,
+        ], $output);
+
+        expect($status)->toBe(1)->and($output->fetch())->toContain('Adapter media descriptors require reviewed media coverage.')
+            ->not->toContain('"coverage"')->and(ImportSource::count())->toBe(0)
+            ->and(Entry::count())->toBe(0)->and($disk->allFiles())->toBe([]);
+    } finally {
+        (new Filesystem)->deleteDirectory($root);
+    }
+});
+
 it('binds a registered adapter source URL only when it matches operator confirmation', function (string $confirmation, bool $matched): void {
     $path = tempnam(sys_get_temp_dir(), 'kitsune-adapter-address-');
     $sourceUrl = 'https://fixture.example.test/blog';

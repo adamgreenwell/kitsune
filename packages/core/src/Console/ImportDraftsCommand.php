@@ -375,6 +375,9 @@ final class ImportDraftsCommand extends Command
         if ($confirmedSourceUrl !== null && $source->sourceAddress !== $confirmedSourceUrl) {
             throw new InvalidArgumentException('The confirmed source URL does not match the migration snapshot.');
         }
+        if ($source->media !== [] && ! $source->mediaIncluded) {
+            throw new InvalidArgumentException('Adapter media descriptors require reviewed media coverage.');
+        }
 
         $media = [];
         foreach ($source->media as $asset) {
