@@ -525,6 +525,7 @@ host-owned routes and old URLs that the Site's former-address mechanism cannot s
 Dated URLs, query-string URLs and URLs on another origin need separate routing review.
 
 Use `redirect-digest` with the exact saved redirect report after reviewing its findings.
+The command checks the report envelope and JSON bytes before producing the approval digest.
 Run `apply-redirects` with the same approved import report, choice of inventory, Org and Site.
 Pass the saved redirect report as `--redirect-report` and its separately approved digest
 as `--redirect-approval`. The writer applies candidates in one transaction and checks the

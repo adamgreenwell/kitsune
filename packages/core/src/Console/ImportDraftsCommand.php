@@ -266,12 +266,7 @@ final class ImportDraftsCommand extends Command
             }
 
             if ($action === 'redirect-digest') {
-                $reviewed = json_decode($bytes, true, flags: JSON_THROW_ON_ERROR);
-                if (! is_array($reviewed) || ($reviewed['org_id'] ?? null) !== $site->org_id
-                    || ($reviewed['site_id'] ?? null) !== $site->id || ($reviewed['version'] ?? null) !== 1) {
-                    throw new DomainException('The redirect report does not belong to the selected Org and Site.');
-                }
-                $this->line(ImportRedirectPlan::digest($bytes));
+                $this->line(ImportRedirectPlan::reviewedDigest($site, $bytes));
 
                 return self::SUCCESS;
             }
