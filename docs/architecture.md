@@ -553,6 +553,8 @@ Local file readers bind the bytes they consume. An offline database reader uses 
 read-only consistent snapshot across discovery and data reads, including when the copy permits concurrent writes.
 Iterate in deterministic order within each section. Core counts the records it receives. Adapter or upstream
 counts are diagnostic. A truncated or inconsistent read is incomplete.
+Supply content records as an ordered list with consecutive zero-based keys.
+Report row findings by their one-based position in that list.
 
 The operator selects the source and destination. Core admits the destination and authorizes the operation before
 loading source credentials or opening the snapshot. The adapter receives its own source configuration and reads data through the
@@ -565,7 +567,9 @@ factory with `MigrationAdapterRegistry` and select its handle with `--format`. C
 passes a `LocalSourceFile` after admitting the destination Site. The snapshot identifies the selected handle
 and its version, such as `catalogue-export:v1`. Content and media rows supply source types. The command maps those
 types through the operator's `--type` choices before reporting destination actions, and verifies media against the
-operator's `--media-root`. The operator can confirm the snapshot's exact source URL with
+operator's `--media-root`. Set `mediaIncluded` for a reviewed inventory, including a reviewed empty inventory.
+If media review is incomplete, omit the descriptors and report the limitation as a blocker when the import requires them.
+The operator can confirm the snapshot's exact source URL with
 `--confirm-source-url`. Unconfirmed URL observations can be reviewed, while redirect planning requires a confirmed
 source URL. The host registers the reader in PHP. Registration and projection types remain internal during qualification.
 

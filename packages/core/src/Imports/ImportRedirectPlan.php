@@ -46,6 +46,42 @@ final readonly class ImportRedirectPlan
         return hash_final($digest);
     }
 
+    public static function reviewedDigest(Site $site, string $report): string
+    {
+        try {
+            $reviewed = json_decode($report, flags: JSON_THROW_ON_ERROR);
+        } catch (JsonException $failure) {
+            throw new InvalidArgumentException('The redirect report is not valid JSON. Save a new redirect preview.', previous: $failure);
+        }
+        if (! $reviewed instanceof stdClass || ($reviewed->org_id ?? null) !== $site->org_id
+            || ($reviewed->site_id ?? null) !== $site->id || ($reviewed->version ?? null) !== 1) {
+            throw new DomainException('The redirect report does not belong to the selected Org and Site.');
+        }
+
+        $envelope = get_object_vars($reviewed);
+        if (array_keys($envelope) !== ['version', 'org_id', 'site_id', 'source_key', 'approved_import', 'inventory_sha256', 'source_blog', 'entry_route', 'rows']
+            || ! is_string($reviewed->source_key) || ! ImportPlan::validKey($reviewed->source_key)
+            || ! is_string($reviewed->approved_import) || preg_match('/^[0-9a-f]{64}$/D', $reviewed->approved_import) !== 1
+            || ! is_string($reviewed->inventory_sha256) || preg_match('/^[0-9a-f]{64}$/D', $reviewed->inventory_sha256) !== 1
+            || ! is_string($reviewed->source_blog) || ! is_string($reviewed->entry_route) || $reviewed->entry_route === ''
+            || ! is_array($reviewed->rows) || ! array_is_list($reviewed->rows)) {
+            throw new InvalidArgumentException('The redirect report envelope is invalid. Save a new redirect preview.');
+        }
+        foreach ($reviewed->rows as $row) {
+            if (! $row instanceof stdClass || array_keys(get_object_vars($row)) !== [
+                'identity_basis', 'source_type', 'source_id', 'old_url', 'old_address', 'destination', 'disposition', 'findings',
+                'former_path', 'former_type', 'former_slug', 'target_path', 'host_route',
+            ] || ! is_array($row->findings) || ! array_is_list($row->findings)) {
+                throw new InvalidArgumentException('The redirect report contains an invalid row. Save a new redirect preview.');
+            }
+        }
+        if (self::encodeReport($envelope) !== $report) {
+            throw new InvalidArgumentException('The redirect report is outside its canonical byte format. Save a new redirect preview.');
+        }
+
+        return self::digest($report);
+    }
+
     public function preview(Site $site, string $approvedReport, string $approval, ?string $inventory, string $entryRoute): string
     {
         return self::encodeReport($this->report($site, $approvedReport, $approval, $inventory, $entryRoute, lock: false));

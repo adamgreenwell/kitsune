@@ -34,7 +34,9 @@ php bin/self-host-upgrade.php inspect --mode=docker --state=/path/to/volume
 
 `installed` means the installer receipts and expected layout were found. `incomplete` means there are
 unclassified files, missing persistent state or invalid receipts. Keep those files and investigate before
-running an installer again. Earlier Docker receipts record only the source commit. A versioned Docker
+running an installer again. An interrupted first native install also reports `incomplete` if the
+installer wrote its release record and stopped before recording completion.
+Earlier Docker receipts record only the source commit. A versioned Docker
 receipt also identifies the exact release archive and manifest. The local image still needs to be matched
 to the volume and verified release evidence.
 
@@ -225,9 +227,12 @@ Use `--approval` for the original payload, `--approval-signature` for the detach
 The native installer accepts the same upgrade phases with an `upgrade` prefix, for example
 `install.sh upgrade inspect --mode=native --installation=/opt/kitsune --state=/var/lib/kitsune`.
 A regular installer rerun verifies the requested release. An interrupted upgrade blocks a regular
-installer rerun until the journal is resolved. An installed release returns success
-without rerunning package setup or migrations. A different release requires the signed upgrade
-path described above.
+installer rerun until the journal is resolved. After an interrupted first install, correct the failure
+and rerun with the same verified release inputs. The installer checks the saved release record,
+reuses the persistent configuration and database, and records completion once `/up` and
+`/admin/login` both return HTTP 200 on loopback. Finish the initial install before starting a
+signed upgrade to another release. An installed release returns success without rerunning package
+setup or migrations.
 
 ### Migrate a fenced native installation
 

@@ -182,9 +182,15 @@ and describes a publicly readable instance property. The retained consumer
 checks the value and shape it relies on.
 
 Each probe receives the candidate’s Composer autoloader as its first argument. It
-exercises the actual API or rendered behavior. It exits successfully and prints one
-line containing `compatible` when the checks pass. The tool starts a separate PHP
-process for runtime inspection and for each distinct probe.
+exercises the actual API or rendered behavior. On success, it exits with status
+zero, writes exactly `compatible` followed by a line feed to standard output, and
+leaves standard error empty. The tool starts a separate PHP process for runtime
+inspection and for each distinct probe.
+
+When qualifying an archive, the retained `module-lifecycle` probe also receives
+`--stock-runtime` followed by the path to the candidate copy of its probe script.
+It uses that path to verify the supplied fixture, and installs the fixture in a
+private temporary directory alongside the extracted archive.
 
 A same-major candidate retains every published export and includes the same
 probe bytes in its own probe directory. The checker verifies both copies.

@@ -77,8 +77,38 @@ five seconds to connect and ten seconds total. Both routes must return HTTP 200.
 Any other status or incomplete request reports indeterminate product readiness
 and exits nonzero. This includes an Access redirect or HTTP 503 maintenance response.
 
-Run this as a separate operator step after activation. Use the deployment record
-to identify the active revision. The smoke reports availability of those two routes.
+Use the deployment record to identify the active revision. The smoke reports
+availability of those two routes.
+
+### Stage deployment
+
+Set `POST_ACTIVATION_SMOKE_ORIGIN` in the stage runner's environment to use the
+same check during deployment. Use the approved origin that already reaches the
+application from stage. The runner validates the origin before building the release,
+then runs the check after activation and any configured PHP-FPM reload. If the
+check fails, the runner exits nonzero with the new release active and the previous
+releases retained. Confirm `current` and investigate the origin before choosing
+recovery. Migrations precede activation, so a symlink change cannot undo them.
+
+### Forge deployment
+
+During an approved host rehearsal, add the origin validation before the shared
+release build and the HTTPS check after Forge's `$ACTIVATE_RELEASE()` macro.
+Use the checkout selected by the existing Forge deploy script. [Forge deployment tasks](https://laravel.com/forge/docs/sites/deployments#running-tasks-during-deployments)
+
+```bash
+# After entering the release directory and before the release build
+smoke_origin=https://alpha.example.test
+bash deploy/post-activation-smoke.sh --validate-origin "$smoke_origin" || exit 1
+
+# After activation and any existing queue restart
+bash deploy/post-activation-smoke.sh "$smoke_origin" || exit 1
+```
+
+The Forge rehearsal must record the deploy result, active revision and retained
+releases after a failed check. Hosts whose approved origin requires an interactive
+access challenge should use a separate operator check from an authorized network
+that can reach the application.
 
 ## Layout
 

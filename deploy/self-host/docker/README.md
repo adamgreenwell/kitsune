@@ -43,6 +43,39 @@ the terminal before exposing that port publicly. Use the persisted `.env` to cha
 keep `SESSION_SECURE_COOKIE=true` for HTTPS. The container health check probes the local nginx listener.
 Check the public certificate separately when setting up the public address.
 
+## Diagnose startup
+
+From the same Compose project, check the container state and recent startup messages. The state
+listing includes stopped containers and shows the published address and health when available.
+If Compose could not create a container, use the error from `docker compose up` to diagnose the
+Docker-side failure.
+
+```sh
+docker compose -f deploy/self-host/docker/compose.yaml ps -a
+docker compose -f deploy/self-host/docker/compose.yaml logs --tail 50 app
+```
+
+For the default HTTP profile, probe the published loopback port and expect HTTP 200.
+
+```sh
+published=$(docker compose -f deploy/self-host/docker/compose.yaml port app 8080)
+curl --noproxy '*' --fail --silent --show-error --max-time 5 \
+  --output /dev/null --write-out '%{http_code}\n' "http://$published/up"
+```
+
+To identify the local image, compare its revision and archive digest with the verified manifest.
+
+```sh
+docker image inspect "$KITSUNE_IMAGE" \
+  --format '{{ index .Config.Labels "org.opencontainers.image.revision" }} {{ index .Config.Labels "org.kitsunecms.runtime-archive.sha256" }}'
+```
+
+If startup reports a volume lock, find the container already serving that volume. If it reports a
+missing database, missing configuration or release mismatch, preserve the volume and check the
+installed release and backup before retrying. For a support request, share the revision, health
+state and relevant message after removing private paths or values. Keep the volume and its
+`.env` private.
+
 ## Restart, recover and upgrade
 
 The named volume at `/var/lib/kitsune` holds the SQLite file, the private `.env` with `APP_KEY`, and

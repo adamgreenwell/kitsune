@@ -282,6 +282,45 @@ it('previews and replays a host-registered migration adapter with private media'
     }
 });
 
+it('refuses adapter media descriptors without declared media coverage', function (): void {
+    $root = sys_get_temp_dir().'/kitsune-adapter-coverage-'.bin2hex(random_bytes(8));
+    mkdir($root, 0700);
+    $disk = Storage::fake(MediaDisks::PRIVATE);
+
+    try {
+        $path = $root.'/source.fixture';
+        file_put_contents($path, 'Partial media inventory');
+        $image = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXWQAAAAASUVORK5CYII=', true);
+        file_put_contents($root.'/photo.png', $image);
+        EntryType::create(['handle' => 'catalogue_asset', 'name' => 'Asset', 'plural_name' => 'Assets', 'is_media' => true]);
+        $asset = new ImportMediaAsset('image', '17', 'photo.png', 'photo.png', strlen($image), hash('sha256', $image));
+        $projection = new DraftSourceProjection('fixture-reader:v1', hash_file('sha256', $path), [], [$asset], [
+            'blockers' => [],
+            'notices' => [['position' => 0, 'code' => 'fixture-media-incomplete']],
+        ], mediaIncluded: false);
+        $snapshot = Mockery::mock(MigrationSnapshot::class);
+        $snapshot->shouldReceive('read')->once()->ordered()->andReturn($projection);
+        $snapshot->shouldReceive('close')->once()->ordered();
+        $adapter = Mockery::mock(MigrationAdapter::class);
+        $adapter->shouldReceive('open')->once()->andReturn($snapshot);
+        app(MigrationAdapterRegistry::class)->register('fixture-reader', static fn (): MigrationAdapter => $adapter);
+        $kernel = app(Kernel::class);
+        $kernel->registerCommand(app(ImportDraftsCommand::class));
+        $output = new BufferedOutput;
+        $status = $kernel->call('kitsune:import-drafts', [
+            'action' => 'preview', 'path' => $path, '--org' => 'home', '--site' => 'home',
+            '--source' => 'fixture-catalogue', '--format' => 'fixture-reader', '--type' => ['image=catalogue_asset'],
+            '--media-root' => $root, '--complete' => true,
+        ], $output);
+
+        expect($status)->toBe(1)->and($output->fetch())->toContain('Adapter media descriptors require reviewed media coverage.')
+            ->not->toContain('"coverage"')->and(ImportSource::count())->toBe(0)
+            ->and(Entry::count())->toBe(0)->and($disk->allFiles())->toBe([]);
+    } finally {
+        (new Filesystem)->deleteDirectory($root);
+    }
+});
+
 it('binds a registered adapter source URL only when it matches operator confirmation', function (string $confirmation, bool $matched): void {
     $path = tempnam(sys_get_temp_dir(), 'kitsune-adapter-address-');
     $sourceUrl = 'https://fixture.example.test/blog';
@@ -465,7 +504,7 @@ it('holds a registered reader failure or inconsistent adapter identity before cr
     }
 })->with([true, false]);
 
-it('refuses a registered reader row blocker outside the projected records', function (int|string $position): void {
+it('refuses invalid registered reader row positions before writing a report', function (int|string $position, bool $reordered = false): void {
     $path = tempnam(sys_get_temp_dir(), 'kitsune-adapter-row-finding-');
     if ($path === false) {
         throw new RuntimeException('Could not create the adapter input fixture.');
@@ -473,7 +512,8 @@ it('refuses a registered reader row blocker outside the projected records', func
 
     try {
         $row = ['source_type' => 'item', 'source_id' => '0042', 'entry_type' => 'item', 'title' => 'Fixture device', 'slug' => 'fixture-device'];
-        $projection = new DraftSourceProjection('fixture-reader:v1', hash('sha256', 'fixture'), [$row], [], [
+        $rows = $reordered ? [1 => $row, 0 => [...$row, 'source_id' => '0043', 'slug' => 'other-device']] : [$row];
+        $projection = new DraftSourceProjection('fixture-reader:v1', hash('sha256', 'fixture'), $rows, [], [
             'blockers' => [],
             'notices' => [],
             'row_blockers' => [$position => [['code' => 'fixture-fatal-row']]],
@@ -492,12 +532,18 @@ it('refuses a registered reader row blocker outside the projected records', func
             '--source' => 'fixture-catalogue', '--format' => 'fixture-reader', '--type' => ['item=catalogue'], '--complete' => true,
         ], $output);
 
-        expect($status)->toBe(1)->and($output->fetch())->toContain('An import row finding must identify a projected record.')
+        $message = $reordered ? 'The projected import records must be an ordered list.' : 'An import row finding must identify a projected record.';
+        expect($status)->toBe(1)->and($output->fetch())->toContain($message)
             ->not->toContain('"records"')->and(ImportSource::count())->toBe(0)->and(Entry::count())->toBe(0);
     } finally {
         unlink($path);
     }
-})->with(['zero' => 0, 'past the final row' => 2, 'non-integer position' => '1.5']);
+})->with([
+    'zero' => [0],
+    'past the final row' => [2],
+    'non-integer position' => ['1.5'],
+    'reordered records' => [1, true],
+]);
 
 it('rejects duplicate members in a reviewed inline image inventory', function (): void {
     $inventory = '[{"source_type":"post","source_id":"17","source_id":"18","body_sha256":"'.str_repeat('a', 64)
@@ -3337,12 +3383,30 @@ it('plans former addresses from committed import identities and holds unroutable
             ->and(SiteEntryRedirect::query()->count())->toBe(0);
 
         $report = $preview($input);
-        file_put_contents($theme.'/redirects.json', $report);
-        $output = new BufferedOutput;
-        expect($kernel->call('kitsune:import-drafts', [
-            'action' => 'redirect-digest', 'path' => $theme.'/redirects.json', '--org' => 'home', '--site' => 'home',
-        ], $output))->toBe(0);
-        $digest = trim($output->fetch());
+        $approve = static function (string $reviewed, string $site = 'home') use ($kernel, $theme): array {
+            file_put_contents($theme.'/redirects.json', $reviewed);
+            $output = new BufferedOutput;
+            $exit = $kernel->call('kitsune:import-drafts', [
+                'action' => 'redirect-digest', 'path' => $theme.'/redirects.json', '--org' => 'home', '--site' => $site,
+            ], $output);
+
+            return [$exit, trim($output->fetch())];
+        };
+        $decoded = json_decode($report, flags: JSON_THROW_ON_ERROR);
+        unset($decoded->rows[0]->host_route);
+        $partialRow = json_encode($decoded, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        unset($decoded->rows);
+        $truncated = json_encode($decoded, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $duplicate = str_replace('"version":1', '"version":1,"version":1', $report);
+        expect($approve($truncated)[0])->toBe(1)
+            ->and($approve($partialRow)[0])->toBe(1)
+            ->and($approve($duplicate)[0])->toBe(1)
+            ->and($approve($report."\n")[0])->toBe(1)
+            ->and($approve('{')[1])->toContain('The redirect report is not valid JSON.')
+            ->and($approve($report, 'sibling')[0])->toBe(1);
+
+        [$exit, $digest] = $approve($report);
+        expect($exit)->toBe(0);
         expect($digest)->toBe(ImportRedirectPlan::digest($report));
 
         $currentObserved = $planner->preview($this->home, $plan->report(), $plan->digest(), null, 'site.home');
@@ -4075,10 +4139,54 @@ it('plans the selected WordPress rich text field and writes only reviewed draft 
             )
             ->and($combined->digest())->not->toBe(ImportPlan::restore($manualReport)->digest());
         file_put_contents($inventory, json_encode([$reviewed], JSON_THROW_ON_ERROR));
-        [$inlineStatus, $inlineReport] = $preview($inlineBody, override: $inlineOptions, attachment: $attachment);
+        [$stockInlineStatus, $stockInlineReport] = $preview($inlineBody, override: $inlineOptions, attachment: $attachment);
+        expect($stockInlineStatus)->toBe(0);
+
+        $sourceLayout = str_replace('<!-- wp:image -->', '<!-- wp:image {"id":40,"sizeSlug":"large"} -->', $inlineBody);
+        $staticHtml = str_replace(['<!-- wp:image -->', '<!-- /wp:image -->'], '', $inlineBody);
+        $bodyReview = $temporary.'/static-bodies.json';
+        $reviewedSource = [
+            'format' => 1, 'source_key' => 'wordpress-body-fixture', 'source_blog' => 'https://fixture.example.test/blog',
+            'rows' => [['source_type' => 'post', 'source_id' => '17', 'body_sha256' => hash('sha256', $sourceLayout), 'html' => $staticHtml]],
+        ];
+        file_put_contents($bodyReview, json_encode($reviewedSource, JSON_THROW_ON_ERROR));
+        $staticOptions = $inlineOptions + ['--wordpress-reviewed-bodies' => $bodyReview];
+        [$wrongInlineStatus, $wrongInlineReport] = $preview($sourceLayout, override: $staticOptions, attachment: $attachment);
+        expect($wrongInlineStatus)->toBe(1)
+            ->and(array_column(ImportPlan::restore($wrongInlineReport)->findings, 'code'))
+            ->toContain('wordpress-finding-inline-image-inventory-mismatch');
+
+        file_put_contents($inventory, json_encode([array_replace($reviewed, [
+            'body_sha256' => hash('sha256', $staticHtml),
+        ])], JSON_THROW_ON_ERROR));
+        [$staleStatus, $staleReport] = $preview($sourceLayout.'<p>New source text.</p>', override: $staticOptions, attachment: $attachment);
+        expect($staleStatus)->toBe(1)
+            ->and(array_column(ImportPlan::restore($staleReport)->findings, 'code'))
+            ->toContain('wordpress-finding-reviewed-static-body-source-mismatch')
+            ->and(Entry::count())->toBe(2);
+        [$protectedStatus, $protectedReport] = $preview($sourceLayout, 'fixture-password', $staticOptions, attachment: $attachment);
+        expect($protectedStatus)->toBe(1)
+            ->and(array_column(ImportPlan::restore($protectedReport)->findings, 'code'))->toContain('wordpress-finding-body-is-password-protected')
+            ->and($protectedReport)->not->toContain('fixture-password', '<p>Before.</p>');
+
+        $wrongBlog = array_replace($reviewedSource, ['source_blog' => 'https://other.example.test/blog']);
+        file_put_contents($bodyReview, json_encode($wrongBlog, JSON_THROW_ON_ERROR));
+        [$wrongBlogStatus, $wrongBlogOutput] = $preview($sourceLayout, override: $staticOptions, attachment: $attachment);
+        expect($wrongBlogStatus)->toBe(1)
+            ->and($wrongBlogOutput)->toContain('The reviewed WordPress bodies must identify the selected source');
+        file_put_contents($bodyReview, json_encode($reviewedSource, JSON_THROW_ON_ERROR));
+        [$inlineStatus, $inlineReport] = $preview($sourceLayout, override: $staticOptions, attachment: $attachment);
+        $unchangedExport = file_get_contents($export);
+        expect($preview($sourceLayout, override: $staticOptions, attachment: $attachment))->toBe([$inlineStatus, $inlineReport])
+            ->and(file_get_contents($export))->toBe($unchangedExport)->toContain($sourceLayout)
+            ->and(Entry::count())->toBe(2);
         $inlinePlan = ImportPlan::restore($inlineReport);
         expect($inlinePlan->findings)->toBe([])
             ->and($inlineStatus)->toBe(0)
+            ->and($inlinePlan->digest())->not->toBe(ImportPlan::restore($stockInlineReport)->digest())
+            ->and($inlinePlan->sourceNotices)->toContain([
+                'position' => 1, 'code' => 'wordpress-body-reviewed-static-output', 'source_id' => '17', 'field' => 'source_body',
+            ])
             ->and($inlinePlan->records[0]['inline_media'])->toBe([
                 ['field' => 'source_body', 'relation' => 'illustration', 'positions' => [0, 0]],
             ])->and($inlinePlan->records[0]['values']['source_body'])

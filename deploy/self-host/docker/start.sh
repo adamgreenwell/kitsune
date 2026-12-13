@@ -58,8 +58,16 @@ if [ ! -e "$config" ]; then
     [ ! -e "$database" ] && [ ! -e "$storage" ] \
         || refuse 'restore the configuration and APP_KEY for the existing data'
     url=${KITSUNE_APP_URL:-http://localhost:8080}
-    php -r '$port = parse_url($argv[1], PHP_URL_PORT); exit($port !== false && $port !== 0 && preg_match("~\Ahttps?://(?:[a-zA-Z0-9.-]+|\\[[a-fA-F0-9:]+\\])(?::[0-9]{1,5})?\z~D", $argv[1]) === 1 ? 0 : 1);' "$url" \
-        || refuse 'KITSUNE_APP_URL must be an HTTP or HTTPS origin'
+    php -r '
+        $origin = $argv[1];
+        $url = parse_url($origin);
+        $host = $url["host"] ?? "";
+        if ($url === false || ($url["port"] ?? null) === 0
+            || preg_match("~\Ahttps?://(?:[a-zA-Z0-9.-]+|\\[[a-fA-F0-9:.]+\\])(?::[0-9]{1,5})?\z~D", $origin) !== 1
+            || (str_starts_with($host, "[") && filter_var(substr($host, 1, -1), FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false)) {
+            exit(1);
+        }
+    ' -- "$url" || refuse 'KITSUNE_APP_URL must be an HTTP or HTTPS origin'
     case "$url" in
         https://*) secure=true ;;
         http://*) secure=false ;;
@@ -89,14 +97,17 @@ origin=$(php -r '
     try {
         $config = Dotenv\Dotenv::parse(file_get_contents($argv[1]));
         $key = $config["APP_KEY"] ?? "";
-        $url = parse_url($config["APP_URL"] ?? "");
+        $configuredOrigin = $config["APP_URL"] ?? "";
+        $url = parse_url($configuredOrigin);
+        $host = $url["host"] ?? "";
         $scheme = $url["scheme"] ?? "";
         $port = $url["port"] ?? null;
         if (!preg_match("/\Abase64:[A-Za-z0-9+\\/=]+\z/", $key)
             || strlen(base64_decode(substr($key, 7), true) ?: "") !== 32
-            || !in_array($scheme, ["http", "https"], true)
+            || $url === false
             || $port === 0
-            || !isset($url["host"])
+            || preg_match("~\Ahttps?://(?:[a-zA-Z0-9.-]+|\\[[a-fA-F0-9:.]+\\])(?::[0-9]{1,5})?\z~D", $configuredOrigin) !== 1
+            || (str_starts_with($host, "[") && filter_var(substr($host, 1, -1), FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false)
             || ($config["APP_ENV"] ?? null) !== "production"
             || ($config["APP_DEBUG"] ?? null) !== "false"
             || ($config["DB_CONNECTION"] ?? null) !== "sqlite"
@@ -107,7 +118,7 @@ origin=$(php -r '
     } catch (Throwable) {
         exit(1);
     }
-' "$config" "$database") || refuse 'review the private volume configuration, APP_KEY and SQLite path'
+' "$config" "$database") || refuse 'review the private volume configuration, APP_URL origin, APP_KEY and SQLite path'
 
 scheme=${origin%%:*}
 port_suffix=${origin#"$scheme"}

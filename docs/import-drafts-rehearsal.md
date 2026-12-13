@@ -440,6 +440,28 @@ character sets before preview. A database with misdeclared text encoding can
 produce a self-consistent digest of mojibake; use a corrected offline source
 copy or reviewed WXR rather than guessing the original encoding in the adapter.
 
+### Supply reviewed static bodies
+
+Keep the original WXR or offline database export and add
+`--wordpress-reviewed-bodies=PATH` to a preview with a body mapping. The JSON
+file has `format` set to `1`, the exact preview `source_key`, the confirmed
+`source_blog` and a `rows` list. Each row carries the `source_type` and
+`source_id`, the SHA-256 of the original decoded body in `body_sha256`, and
+the reviewed replacement in `html`. Include each selected post at most once.
+
+Preview checks the original body and its digest before accepting the reviewed
+HTML through the existing rich-text checks. The approval binds the original
+source, review file and draft values. The report names the replaced body in
+its notices and holds approval if a reviewed post is missing, has changed or
+cannot be read. The review file is limited to 32 MiB, with up to 512 KiB of
+HTML per row and 16 MiB of HTML total. Keep the file with the private source
+materials.
+
+When reviewed HTML contains inline images, build its image inventory using the
+digest and image order of that HTML. The body review still identifies the
+original WordPress body. Check the preview's text, links, images and layout
+before approving the resulting draft actions.
+
 For supported inline images, add `--wordpress-inline-media=PATH` at preview along
 with the local media manifest and root. The inventory is a JSON list. Each row
 contains `source_type`, `source_id`, `body_sha256`, the destination media relation
@@ -503,6 +525,7 @@ host-owned routes and old URLs that the Site's former-address mechanism cannot s
 Dated URLs, query-string URLs and URLs on another origin need separate routing review.
 
 Use `redirect-digest` with the exact saved redirect report after reviewing its findings.
+The command checks the report envelope and JSON bytes before producing the approval digest.
 Run `apply-redirects` with the same approved import report, choice of inventory, Org and Site.
 Pass the saved redirect report as `--redirect-report` and its separately approved digest
 as `--redirect-approval`. The writer applies candidates in one transaction and checks the

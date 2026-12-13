@@ -29,6 +29,33 @@ and email, then open <http://localhost:8080/admin/login>. Configure production T
 as a separate host operation after creating the owner. The installer leaves Kitsune's web listener
 on loopback.
 
+## Diagnose startup
+
+From a checkout of the matching release, use the package preflight to identify the PHP-FPM unit.
+The commands below report its state alongside Nginx, show the local listener and check the HTTP
+health endpoint. A healthy installation returns HTTP 200 on loopback.
+
+```sh
+plan=$(bash bin/native-install-preflight.sh)
+php_version=$(printf '%s\n' "$plan" | sed -n 's/^php=//p')
+php_fpm="php${php_version}-fpm.service"
+systemctl show --property=Id,ActiveState,SubState nginx.service "$php_fpm"
+ss -ltn 'sport = :8080'
+curl --noproxy '*' --fail --silent --show-error --max-time 5 \
+  --output /dev/null --write-out '%{http_code}\n' http://127.0.0.1:8080/up
+```
+
+If a service failed, read its recent messages on the host.
+
+```sh
+sudo journalctl --no-pager --lines=50 --unit=nginx.service --unit="$php_fpm"
+```
+
+If the installer reports existing state or a release mismatch, preserve the data directory and
+check the installed release and backup before retrying. For a support request, share the unit state,
+health result and relevant message after removing private paths or values. Keep the data directory
+and its `.env` private.
+
 ## Recover or upgrade
 
 On an interrupted fresh install, rerun the same reviewed release with the same inputs.
