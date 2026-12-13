@@ -97,19 +97,17 @@ origin=$(php -r '
     try {
         $config = Dotenv\Dotenv::parse(file_get_contents($argv[1]));
         $key = $config["APP_KEY"] ?? "";
-        $url = parse_url($config["APP_URL"] ?? "");
+        $configuredOrigin = $config["APP_URL"] ?? "";
+        $url = parse_url($configuredOrigin);
         $host = $url["host"] ?? "";
-        $validHost = strpbrk($host, "[]:") === false
-            || (str_starts_with($host, "[") && str_ends_with($host, "]")
-                && filter_var(substr($host, 1, -1), FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false);
         $scheme = $url["scheme"] ?? "";
         $port = $url["port"] ?? null;
         if (!preg_match("/\Abase64:[A-Za-z0-9+\\/=]+\z/", $key)
             || strlen(base64_decode(substr($key, 7), true) ?: "") !== 32
-            || !in_array($scheme, ["http", "https"], true)
+            || $url === false
             || $port === 0
-            || $host === ""
-            || !$validHost
+            || preg_match("~\Ahttps?://(?:[a-zA-Z0-9.-]+|\\[[a-fA-F0-9:.]+\\])(?::[0-9]{1,5})?\z~D", $configuredOrigin) !== 1
+            || (str_starts_with($host, "[") && filter_var(substr($host, 1, -1), FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false)
             || ($config["APP_ENV"] ?? null) !== "production"
             || ($config["APP_DEBUG"] ?? null) !== "false"
             || ($config["DB_CONNECTION"] ?? null) !== "sqlite"
@@ -120,7 +118,7 @@ origin=$(php -r '
     } catch (Throwable) {
         exit(1);
     }
-' "$config" "$database") || refuse 'review the private volume configuration, APP_KEY and SQLite path'
+' "$config" "$database") || refuse 'review the private volume configuration, APP_URL origin, APP_KEY and SQLite path'
 
 scheme=${origin%%:*}
 port_suffix=${origin#"$scheme"}
