@@ -59,6 +59,14 @@ check the installed release and backup before retrying. For a support request, s
 health result and relevant message after removing private paths or values. Keep the data directory
 and its `.env` private.
 
+## Upload limits
+
+The Kitsune Nginx server accepts request bodies up to 24 MiB. For the application entry point,
+PHP-FPM accepts up to 20 MiB per file and 24 MiB per POST, including form data. These limits
+match the Docker profile and leave the system PHP settings alone. Application rules can impose
+smaller limits. If an upload returns HTTP 413, check the total request size and any reverse
+proxy in front of Kitsune.
+
 ## Recover or upgrade
 
 On an interrupted fresh install, rerun the same reviewed release with the same inputs.
