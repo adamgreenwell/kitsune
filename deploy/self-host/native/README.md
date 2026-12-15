@@ -20,8 +20,11 @@ sudo deploy/self-host/native/install.sh "$manifest" "$signature" "$public_key" "
 ```
 
 The installer verifies the release before extraction. It installs the PHP and Nginx packages,
-prepares SQLite and loads the Kitsune site on loopback. It disables the untouched packaged Nginx default
-site and preserves existing operator-managed services and configuration. The installed application lives
+prepares SQLite and loads the Kitsune site on loopback. Before APT installs Nginx, the installer places a comment-only
+file at `/etc/nginx/sites-enabled/default` so Ubuntu skips enabling its port 80 site during package setup.
+A fresh install refuses an existing default site. If APT fails, leave the placeholder in place during
+package recovery. A retry checks the file and removes it after APT succeeds. If the file has changed,
+review it before retrying. The installed application lives
 at `/opt/kitsune/app`; the persistent configuration, database and media live under `/var/lib/kitsune`.
 
 The installer prints the terminal command for creating the first owner. Run it with your org slug
