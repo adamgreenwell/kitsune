@@ -446,6 +446,7 @@ it('compares source schema proposals with the selected Site without writing sche
     foreach ([
         str_replace('"source_type":"item","destination_type"', '"source_type":"other-item","destination_type"', $plan->report()),
         str_replace('"destination-field-options-missing"]', 'null]', $plan->report()),
+        str_replace('destination-field-kind-differs', 'destination-field-media-target-unavailable', $plan->report()),
     ] as $invalid) {
         expect(fn () => ImportPlan::restore($invalid))->toThrow(InvalidArgumentException::class);
     }
@@ -459,6 +460,62 @@ it('compares source schema proposals with the selected Site without writing sche
     expect($plan->complete)->toBeTrue()->and($this->journal->apply($plan->report(), $plan->digest()))->toBe([])
         ->and(Entry::count())->toBe(0)->and(FieldStorage::count())->toBe(1)
         ->and(FieldStorage::where('handle', 'extra')->exists())->toBeFalse();
+});
+
+it('reviews media references against the destination Site even when no image is present', function (): void {
+    $asset = EntryType::create([
+        'org_id' => $this->home->org_id, 'handle' => 'illustration', 'name' => 'Image', 'plural_name' => 'Images', 'is_media' => true,
+    ]);
+    EntryTypeAvailability::create([
+        'entry_type_id' => $asset->id, 'scope_type' => 'site', 'scope_id' => $this->home->id, 'is_enabled' => false,
+    ]);
+    $this->context->setSite($this->foreign);
+    EntryType::create([
+        'org_id' => $this->foreign->org_id, 'handle' => 'foreign_asset', 'name' => 'File', 'plural_name' => 'Files', 'is_media' => true,
+    ]);
+    $this->context->setSite($this->home);
+    $fields = [];
+    foreach (['cover' => ['catalogue'], 'artwork' => ['catalogue', 'illustration'], 'logo' => ['foreign_asset'], 'photo' => []] as $handle => $targets) {
+        $storage = FieldStorage::create([
+            'handle' => $handle, 'type' => 'relation', 'settings' => ['targetTypes' => $targets], 'pii_class' => 'none', 'cardinality' => 1,
+        ]);
+        Field::create(['entry_type_id' => $this->type->id, 'field_storage_id' => $storage->id, 'label' => $handle, 'is_required' => false]);
+        $fields[] = ['name' => $handle, 'source_key' => 'field_'.$handle, 'required' => false, 'proposed_kind' => 'media-reference'];
+    }
+    $acf = json_encode(['blocked' => false, 'groups' => [['post_types' => ['post'], 'fields' => $fields]]], JSON_THROW_ON_ERROR);
+    $preview = fn (): ImportPlan => app(WordPressSourceInput::class)->preview('wxr', [
+        'sha256' => hash('sha256', 'no image'), 'blog' => 'https://fixture.example.test',
+        'rows' => [[
+            'id' => '17', 'type' => 'post', 'status' => 'publish', 'parent' => null,
+            'utc' => '2025-01-01 12:00:00', 'content_sha256' => hash('sha256', ''),
+            'title' => 'Article', 'slug' => 'article', 'meta' => [],
+        ]],
+    ], 'optional-image', $acf, ['post' => $this->type->id], true, [], null, reviewSource: true);
+
+    $home = $preview();
+    $unavailable = ['destination-field-media-target-unavailable'];
+    expect($home->complete)->toBeTrue()
+        ->and($home->findings)->toBe([])
+        ->and(ImportPlan::restore($home->report())->schemaComparison?->types[0]['fields'])->toBe([
+            ['handle' => 'cover', 'findings' => $unavailable],
+            ['handle' => 'artwork', 'findings' => $unavailable],
+            ['handle' => 'logo', 'findings' => $unavailable],
+            ['handle' => 'photo', 'findings' => $unavailable],
+        ]);
+
+    // Saved previews from before this advisory keep their exact approval bytes.
+    $previous = str_replace('["destination-field-media-target-unavailable"]', '[]', $home->report());
+    expect(ImportPlan::restore($previous)->report())->toBe($previous)
+        ->and(ImportPlan::restore($previous)->digest())->not->toBe($home->digest());
+
+    $this->context->setSite($this->sibling);
+    $sibling = $preview();
+    expect(ImportPlan::restore($sibling->report())->schemaComparison?->types[0]['fields'])->toBe([
+        ['handle' => 'cover', 'findings' => $unavailable],
+        ['handle' => 'artwork', 'findings' => []],
+        ['handle' => 'logo', 'findings' => $unavailable],
+        ['handle' => 'photo', 'findings' => []],
+    ])->and(Entry::count())->toBe(0)->and(ImportSource::count())->toBe(0);
 });
 
 it('refuses a built-in, duplicate or invalid migration adapter handle', function (): void {

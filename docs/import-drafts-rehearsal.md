@@ -246,7 +246,12 @@ continues to cover the content and media actions. Use Blueprint for reviewed sch
 former-address workflow for redirect approval.
 
 Read `schema_comparison` alongside the source proposals. It shows which type the operator mapped and which proposed
-fields are missing or differ in kind, cardinality, requiredness, or option values. Use `records`, `media` and
+fields are missing or differ in kind, cardinality, requiredness, or option values. For a media reference,
+`destination-field-media-target-unavailable` means the destination relation accepts no media type enabled
+for this Site. Check the field’s allowed target types and the Site’s enabled media types. This advisory can
+appear even when an optional field is empty. The row checks still block an actual link to an unavailable target.
+
+Use `records`, `media` and
 `source_review.former_addresses` to review draft actions, media descriptors and observed former links. The draft
 report includes all three when the input supplies them. The separate redirect report checks whether each former
 address can point to a published destination.
