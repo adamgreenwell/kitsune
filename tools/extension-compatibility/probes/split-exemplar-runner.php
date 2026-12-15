@@ -33,7 +33,7 @@ function runSplitExemplar(
     }
 
     $exemplar = dirname(__DIR__).'/exemplar';
-    $checkerBytes = splitExemplarRead(dirname(__DIR__, 3).'/bin/'.$checker, $checkerDigest);
+    $checkerBytes = splitExemplarRead($exemplar.'/'.$checker, $checkerDigest);
     $manifestBytes = splitExemplarRead($exemplar.'/'.$manifest, $manifestDigest);
     $contract = json_decode($manifestBytes, true, flags: JSON_THROW_ON_ERROR);
     if (! is_array($contract) || ($contract['probe'] ?? null) !== $probe || ! is_string($contract['consumer_sha256'] ?? null)) {
