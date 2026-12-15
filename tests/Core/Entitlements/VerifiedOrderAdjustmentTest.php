@@ -23,6 +23,7 @@ use Kitsune\Core\Tests\Fixtures\TestReader;
 
 beforeEach(function (): void {
     Fx::boot();
+    CarbonImmutable::setTestNow('2026-10-15 12:00:00 UTC');
     $this->org = Fx::org('order-adjustment');
     $this->site = Fx::site($this->org, 'main');
     Fx::declareReaders();
@@ -137,7 +138,6 @@ it('never clears an existing independent revocation through revision or a stale 
 })->with(['id', 'expires_at', 'revoked_at', 'changed_at', 'change_token']);
 
 it('distinguishes a same-second manual revoke from a producer suspension even when all old stamps collide', function (): void {
-    CarbonImmutable::setTestNow('2026-10-15 12:00:00 UTC');
     $witness = adjustOrderSource($this, true)->witness;
     restoreOrderSource($this, $witness);
     Fx::writer()->revoke($this->reader->getKey(), 'course.purchased', 'commerce.order:12');
@@ -223,7 +223,6 @@ it('can revoke a deleted host reader but refuses to restore it', function (): vo
 });
 
 it('requires a current canonical reader before extending a shortened unrevoked original term', function (bool $deleted, bool $permanent): void {
-    CarbonImmutable::setTestNow('2026-10-15 12:00:00 UTC');
     $sevenDays = CarbonImmutable::now('UTC')->addDays(7);
     $thirtyDays = CarbonImmutable::now('UTC')->addDays(30);
     adjustOrderSource($this, false, $sevenDays);
