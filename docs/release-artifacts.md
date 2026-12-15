@@ -152,6 +152,36 @@ files are explicit local build inputs and may differ from the source archive; th
 hashed. This is provenance, not a dependency solver or proof of archive contents. Package constraints, final
 lock/resolution inputs and actual bundled bytes still need separate release qualification.
 
+### Compare the runtime packages before signing
+
+On the build host, check the reviewed candidate manifest and its complete local artifact directory.
+Use a disposable workspace. Check that PHP's temporary directory (`sys_get_temp_dir()`) has room for
+a copy of the largest archive and its unpacked files. Keep signing keys off this host.
+
+```sh
+php bin/release-artifacts.php qualify-runtime \
+  --manifest="$manifest_file" --directory="$artifact_directory"
+```
+
+The command checks every listed size and digest, then inspects each native archive in a private
+temporary directory with `/usr/bin/tar`. It reads JSON without running the packaged application.
+The report contains the manifest SHA-256 and the observed first-party dependency versions by archive.
+Retain it with the build evidence. If a check fails, reconcile the build plan and the archive and
+rerun qualification before transferring the manifest to the offline signer.
+
+- The root project is `kitsune/kitsune`. Composer writes build settings into its configuration.
+  The check reads its name and required Kitsune dependencies. It cannot establish a root version.
+- Core and every bundled dependency must be present. Their exact versions in `composer.lock` and
+  `vendor/composer/installed.json` must agree with the manifest. Bundled dependencies must also
+  retain the committed `composer.json` digest.
+- A split package has a separate publisher. If installed, its name and version must agree.
+  Excluded and undeclared Kitsune packages must be absent.
+
+This check accepts local build inputs before a signature exists. It does not authenticate a download,
+compare all application files or run the upgrade. The offline signer does not consume this report.
+
+### Sign the reviewed manifest
+
 The signing command requires an already authorized **encrypted PEM private key on stdin** and the exact
 passphrase bytes on file descriptor 3. It creates no key, chooses no custodian and reads no signing secret
 from argv or environment. The public key, independently confirmed fingerprint, version and channel must match;

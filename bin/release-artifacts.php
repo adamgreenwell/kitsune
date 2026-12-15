@@ -13,6 +13,7 @@ use Kitsune\Release\Distribution;
 use Kitsune\Release\ExtensionReleaseQualification;
 use Kitsune\Release\Files;
 use Kitsune\Release\Manifest;
+use Kitsune\Release\RuntimePackageQualification;
 use Kitsune\Release\Signature;
 
 require_once __DIR__.'/release/Manifest.php';
@@ -27,11 +28,12 @@ try {
         throw new InvalidArgumentException('Release tooling requires CLI arguments.');
     }
     $command = $argv[1] ?? null;
-    if (! in_array($command, ['build', 'sign', 'verify', 'instructions'], true)) {
-        throw new InvalidArgumentException('Use build, sign, verify or instructions with explicit inputs.');
+    if (! in_array($command, ['build', 'qualify-runtime', 'sign', 'verify', 'instructions'], true)) {
+        throw new InvalidArgumentException('Use build, qualify-runtime, sign, verify or instructions with explicit inputs.');
     }
     $required = match ($command) {
         'build' => ['source', 'commit', 'version', 'channel', 'plan'],
+        'qualify-runtime' => ['manifest', 'directory'],
         'sign' => ['manifest', 'key', 'fingerprint', 'version', 'channel'],
         'verify' => ['manifest', 'signature', 'key', 'fingerprint', 'version', 'channel', 'directory'],
         'instructions' => ['manifest', 'signature', 'key', 'fingerprint', 'version', 'channel', 'directory', 'bootstrap', 'artifact'],
@@ -62,6 +64,17 @@ try {
         }
         $manifest = Builder::build($options['source'], $options['commit'], $options['version'], $options['channel'], $plan['artifacts'], $plan['packages']);
         fwrite(STDOUT, $manifest->bytes());
+        exit(0);
+    }
+    if ($command === 'qualify-runtime') {
+        require_once __DIR__.'/release/SelfHostNativeArchive.php';
+        require_once __DIR__.'/release/RuntimePackageQualification.php';
+        $manifest = Manifest::parse(Files::control($options['manifest'], Manifest::MAX_BYTES));
+        $runtimes = RuntimePackageQualification::inspect($manifest, $options['directory']);
+        fwrite(STDOUT, json_encode([
+            'manifest_sha256' => hash('sha256', $manifest->bytes()),
+            'runtimes' => $runtimes,
+        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)."\n");
         exit(0);
     }
     if ($command === 'sign') {
