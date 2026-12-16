@@ -29,7 +29,26 @@ final class LiveEntryRedaction
 
         unset($captured['witness'], $current['witness']);
 
-        return $captured === $current;
+        return self::orderedSchema($captured) === self::orderedSchema($current);
+    }
+
+    /**
+     * MySQL may reorder JSON object keys at every level. Compare the subject and its
+     * classified fields as maps, keeping every key, value and scalar type intact.
+     *
+     * @param  array<array-key, mixed>  $schema
+     * @return array<array-key, mixed>
+     */
+    private static function orderedSchema(array $schema): array
+    {
+        ksort($schema, SORT_STRING);
+        foreach ($schema as $key => $value) {
+            if (is_array($value)) {
+                $schema[$key] = self::orderedSchema($value);
+            }
+        }
+
+        return $schema;
     }
 
     public function agrees(Entry $entry, EntryRevision $revision, string $strategy, string $key): bool

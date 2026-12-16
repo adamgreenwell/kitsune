@@ -19,6 +19,7 @@ use Kitsune\Core\Models\FieldStorage;
 use Kitsune\Core\Models\Org;
 use Kitsune\Core\Models\Site;
 use Kitsune\Core\Relations\GuardedBelongsToMany;
+use Kitsune\Core\Schema\LiveEntryRedaction;
 use Kitsune\Core\Schema\RevisionSubject;
 use Kitsune\Core\Schema\SubjectDiscovery;
 use Kitsune\Core\Tenancy\Context;
@@ -74,6 +75,45 @@ describe('an entry type names the field that identifies the subject', function (
         ]);
 
         expect($entry->fresh()->subjectValue())->toBe('a@example.test');
+    });
+
+    it('compares live revision schema maps independently of JSON key order while retaining strict types', function (): void {
+        $this->type->update(['subject_field_id' => $this->emailField->id]);
+        $notes = FieldStorage::create([
+            'org_id' => $this->org->id, 'handle' => 'notes', 'type' => 'text',
+            'pii_class' => 'sensitive', 'cardinality' => 1,
+        ]);
+        Field::create(['entry_type_id' => $this->type->id, 'field_storage_id' => $notes->id, 'label' => 'Notes']);
+        $entry = Entry::create([
+            'entry_type_id' => $this->type->id, 'title' => 'First', 'values' => ['email' => 'a@example.test', 'notes' => 'first'],
+        ]);
+        $revision = $entry->revisions()->sole();
+        $live = app(LiveEntryRedaction::class);
+        expect($live->hasVersion($entry, $revision))->toBeTrue();
+
+        // Exercise the same reordering on engines that preserve the original JSON text.
+        $schema = array_reverse($revision->subject_schema, true);
+        $schema['fields'] = array_reverse($schema['fields'], true);
+        $schema['fields']['email'] = array_reverse($schema['fields']['email'], true);
+        $revision->subject_schema = $schema;
+        expect($live->hasVersion($entry, $revision))->toBeTrue();
+
+        foreach ([
+            ['site' => null],
+            ['org' => $this->org->id + 1],
+            ['fields' => ['email' => ['storage' => (string) $this->emailStorage->id]]],
+            ['fields' => ['notes' => ['storage' => $this->emailStorage->id]]],
+            ['fields' => ['notes' => ['strategy' => 'unknown']]],
+            ['fields' => ['notes' => null]],
+            ['unexpected' => null],
+        ] as $change) {
+            $revision->subject_schema = array_replace_recursive($schema, $change);
+            expect($live->hasVersion($entry, $revision))->toBeFalse();
+        }
+
+        $revision->subject_schema = $schema;
+        $entry->update(['title' => 'Updated']);
+        expect($live->hasVersion($entry, $revision))->toBeFalse();
     });
 
     it('keeps each revision with its own subject after the live subject and nomination change', function (): void {
