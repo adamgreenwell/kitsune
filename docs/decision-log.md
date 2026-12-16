@@ -3888,6 +3888,10 @@ according to its retention policy. The command also runs on a bare installation 
 choice stays at least until older records can be swept so an older grant cannot take effect again when a newer
 choice is removed.
 
+The privacy page and the processing check read the Site policy and latest choice from the primary database.
+A Site loaded earlier in the request or from a lagging replica can still carry an old notice or retention
+period. A reader can withdraw a saved grant even when the current policy no longer permits processing.
+
 Hosts with an overridden reader account view can add a link to `/account/privacy` under each Site's prefix.
 The route itself is registered with the other reader pages. Consent writes require the account, Site and event
 ledger to share one database connection so consent and account erasure can serialize.
