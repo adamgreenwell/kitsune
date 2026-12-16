@@ -17,19 +17,31 @@ copying an actively changing main file and ignoring its journal/WAL is not a res
 use its supported consistent backup tooling. This guide does not introduce a universal backup command, retention
 period or a new automated backup product.
 
+For each Org, [record reader erasures and export the encrypted journal](paid-retention-and-privacy.md#operator-and-restore-boundary).
+Keep the journal up to date outside the backups it may need to repair. A journal captured with a snapshot
+cannot include later erasures. Retain the original requests for cases that need manual reconciliation.
+
 ## Rehearse in isolation
 
 1. Restore into an isolated environment with no public traffic or provider business actions. Use the matching
    source/dependency versions, database, storage and keys. Keep mail and payment processing disabled or in a
    deliberately isolated test configuration.
 2. Verify database integrity and representative Org/Site content, access boundaries, media bytes and credential
-   key availability. Apply the host's erasure replay procedure: restoring a backup can bring erased readers and
-   their data back. The [reader export and erase instructions](../README.md#reader-accounts) explain that boundary.
-3. Follow the [upgrade guide](upgrades.md) if the target code differs. Reconcile media through its documented
+   key availability. A restore can bring erased readers back.
+   Put the restored application in Laravel maintenance mode (`php artisan down` from its application directory).
+   Stopping the web server alone does not enable this mode.
+3. Follow the host's erasure replay procedure.
+   [Replay each Org's reader journal](paid-retention-and-privacy.md#operator-and-restore-boundary)
+   against the restored stores. Replay checks the original account's erasure anchor, a stable identifier that
+   distinguishes it from another account using the same address or ID. If replay fails or reports unavailable
+   receipts, keep the restore isolated. Reconcile the original requests, including any that predate erasure
+   anchors, before proceeding.
+4. Follow the [upgrade guide](upgrades.md) if the target code differs. Reconcile media through its documented
    read-only inspection path before any separately authorised repair. Record actual verification results and
    remaining failures; a restore command acknowledgement is not recovered service.
-4. Expose the restored installation only after the operator has verified the application and host gates and
-   authorised that cutover. A successful isolated rehearsal does not authorise production promotion.
+5. Once erasures are reconciled, leave maintenance mode (`php artisan up`) for isolated service checks.
+   Expose the restored installation only after the operator verifies the application and host and authorises
+   the cutover. A successful isolated rehearsal does not authorise production promotion.
 
 When the optional support module is implemented, its outbound admission must stay outside restored database
 and configuration backups (ADR-036). Before starting a restored app or worker, leave that admission unset;
