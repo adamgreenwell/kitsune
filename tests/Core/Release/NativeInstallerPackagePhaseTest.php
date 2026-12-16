@@ -51,38 +51,93 @@ it('requires loopback health and staff sign-in to return HTTP 200', function (st
     ['200', 'unavailable', 'could not check the loopback route /admin/login'],
 ]);
 
-it('gives only the host package subprocess the normal file mask', function (bool $failUpdate): void {
+it('keeps the packaged site disabled throughout the native package phase', function (string $scenario, int $status): void {
     $installer = dirname(__DIR__, 3).'/deploy/self-host/native/install.sh';
     $script = <<<'BASH'
         source "$1"
+        work=$(mktemp -d)
+        trap 'rm -rf -- "$work"' EXIT
+        directory=$work/nginx
+        default=$directory/sites-enabled/default
+
+        # Match the Ubuntu command-line options on macOS development machines.
+        if [[ $OSTYPE == darwin* ]]; then
+            ln() { if [[ $1 == -T ]]; then shift; fi; command ln "$@"; }
+            stat() { command stat -f '%Lp:%l' "${!#}"; }
+        fi
 
         apt-get() {
             printf '%s %s %s\n' "$(umask)" "${DEBIAN_FRONTEND:-unset}" "$*"
-            if [[ "$1" = update && "$FAIL_UPDATE" = 1 ]]; then return 23; fi
+            if [[ $1 == update ]]; then
+                if [[ $SCENARIO == update-failure ]]; then return 23; fi
+                return 0
+            fi
+            # Simulate nginx-common's postinst before the service starts.
+            [[ -f "$default" && ! -L "$default" ]] || return 24
+            grep -q '^# Kitsune ' "$default"
+            if grep -qv '^#' "$default"; then return 25; fi
+            case $SCENARIO in
+                interrupted) return 26 ;;
+                changed) echo 'operator change' > "$default" ;;
+                linked) ln "$default" "$work/second" ;;
+                permissions) chmod 0666 "$default" ;;
+                replaced) mv "$default" "$work/original"; ln -s "$work/original" "$default" ;;
+            esac
         }
 
-        install_host_packages php-fpm nginx 9>&-
+        case $SCENARIO in
+            existing) mkdir -p "$directory/sites-enabled"; echo 'operator site' > "$default" ;;
+            redirected) mkdir "$directory"; ln -s "$work" "$directory/sites-enabled" ;;
+            retry)
+                set +e
+                (set -e; SCENARIO=interrupted; install_host_packages "$directory" php-fpm nginx 9>&-)
+                status=$?
+                set -e
+                [[ $status == 26 && -f "$default" ]] || exit 27
+                ;;
+        esac
+        install_host_packages "$directory" php-fpm nginx 9>&-
+        [[ ! -e "$default" && ! -L "$default" ]] || exit 28
         printf 'caller %s\n' "$(umask)"
         BASH;
 
     $run = new Process(['bash', '-c', $script, 'native-package-probe', $installer], env: [
         'DEBIAN_FRONTEND' => false,
-        'FAIL_UPDATE' => $failUpdate ? '1' : '0',
+        'SCENARIO' => $scenario,
     ]);
     $run->run();
 
-    if ($failUpdate) {
-        expect($run->getExitCode())->toBe(23)
-            ->and(trim($run->getOutput()))->toBe('0022 unset update');
+    expect($run->getExitCode())->toBe($status, $run->getErrorOutput());
+
+    if ($status === 0) {
+        $phase = [
+            '0022 unset update',
+            '0022 noninteractive install -y --no-install-recommends php-fpm nginx',
+        ];
+        expect(explode("\n", trim($run->getOutput())))->toBe([
+            ...($scenario === 'retry' ? $phase : []),
+            ...$phase,
+            'caller 0077',
+        ]);
+    } elseif ($scenario === 'update-failure') {
+        expect(trim($run->getOutput()))->toBe('0022 unset update');
+    } elseif (in_array($scenario, ['existing', 'redirected'], true)) {
+        expect($run->getOutput())->not->toContain('install -y')
+            ->and($run->getErrorOutput())->toContain('installation refused');
     } else {
-        expect($run->isSuccessful())->toBeTrue()
-            ->and(explode("\n", trim($run->getOutput())))->toBe([
-                '0022 unset update',
-                '0022 noninteractive install -y --no-install-recommends php-fpm nginx',
-                'caller 0077',
-            ]);
+        expect($run->getErrorOutput())->toContain('nginx default site changed');
     }
-})->with([false, true]);
+})->with([
+    ['fresh', 0],
+    ['update-failure', 23],
+    ['retry', 0],
+    ['existing', 1],
+    ['redirected', 1],
+    ['changed', 1],
+    ['linked', 1],
+    ['permissions', 1],
+    ['replaced', 1],
+]);
 
 it('leaves interrupted native upgrades for recovery before the installer changes anything', function (string $scenario): void {
     $repository = dirname(__DIR__, 3);

@@ -20,8 +20,11 @@ sudo deploy/self-host/native/install.sh "$manifest" "$signature" "$public_key" "
 ```
 
 The installer verifies the release before extraction. It installs the PHP and Nginx packages,
-prepares SQLite and loads the Kitsune site on loopback. It disables the untouched packaged Nginx default
-site and preserves existing operator-managed services and configuration. The installed application lives
+prepares SQLite and loads the Kitsune site on loopback. Before APT installs Nginx, the installer places a comment-only
+file at `/etc/nginx/sites-enabled/default` so Ubuntu skips enabling its port 80 site during package setup.
+A fresh install refuses an existing default site. If APT fails, leave the placeholder in place during
+package recovery. A retry checks the file and removes it after APT succeeds. If the file has changed,
+review it before retrying. The installed application lives
 at `/opt/kitsune/app`; the persistent configuration, database and media live under `/var/lib/kitsune`.
 
 The installer prints the terminal command for creating the first owner. Run it with your org slug
@@ -55,6 +58,14 @@ If the installer reports existing state or a release mismatch, preserve the data
 check the installed release and backup before retrying. For a support request, share the unit state,
 health result and relevant message after removing private paths or values. Keep the data directory
 and its `.env` private.
+
+## Upload limits
+
+The Kitsune Nginx server accepts request bodies up to 24 MiB. For the application entry point,
+PHP-FPM accepts up to 20 MiB per file and 24 MiB per POST, including form data. These limits
+match the Docker profile and leave the system PHP settings alone. Application rules can impose
+smaller limits. If an upload returns HTTP 413, check the total request size and any reverse
+proxy in front of Kitsune.
 
 ## Recover or upgrade
 

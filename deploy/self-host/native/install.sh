@@ -135,10 +135,7 @@ configure_application() {
 }
 
 disable_packaged_nginx_default() {
-    local enabled=/etc/nginx/sites-enabled/default site=/etc/nginx/sites-available/default
-    if [[ ! -e "$enabled" && ! -L "$enabled" ]]; then
-        return
-    fi
+    local enabled=$1/sites-enabled/default site=$1/sites-available/default
     [[ -L "$enabled" && "$(readlink --canonicalize "$enabled")" == "$site" ]] \
         || refuse 'existing nginx default site needs operator review'
     local expected
@@ -161,7 +158,6 @@ check_native_loopback() {
 
 start_services() {
     local nginx_config=/etc/nginx/conf.d/kitsune.conf
-    disable_packaged_nginx_default
     sed "s|@PHP_VERSION@|$php_version|g" "$profile/nginx.conf" > "$work/nginx.conf"
     install_managed_file "$work/nginx.conf" "$nginx_config"
     nginx -t
@@ -172,11 +168,37 @@ start_services() {
     check_native_loopback
 }
 
+require_nginx_placeholder() {
+    local enabled=$1/sites-enabled/default
+    [[ ! -L "$1" && ! -L "$1/sites-enabled" && -f "$enabled" && ! -L "$enabled" && -O "$enabled" ]] \
+        && [[ "$(stat -c '%a:%h' -- "$enabled")" == '644:1' ]] \
+        && cmp -s "$work/nginx-placeholder" "$enabled" \
+        || refuse 'nginx default site changed during installation; review it before retrying'
+}
+
 install_host_packages() (
+    local nginx=$1
+    shift
+    local enabled=$nginx/sites-enabled/default
+    [[ ! -L "$nginx" && ! -L "$nginx/sites-enabled" ]] || refuse 'unexpected nginx directory link'
+
     # Maintainer scripts create host files outside the installer's private state.
     umask 022
     apt-get update
+
+    # nginx-common enables its wildcard listener if this path is absent.
+    # Keep a comment-only file across failed installs and dpkg recovery.
+    mkdir -p -- "$nginx/sites-enabled"
+    if [[ -L "$enabled" ]]; then
+        # An interrupted older installer may have left the packaged link.
+        disable_packaged_nginx_default "$nginx"
+    fi
+    printf '%s\n' '# Kitsune native install: keep the packaged default site disabled.' > "$work/nginx-placeholder"
+    install_managed_file "$work/nginx-placeholder" "$enabled"
+    require_nginx_placeholder "$nginx"
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$@"
+    require_nginx_placeholder "$nginx"
+    unlink "$enabled"
 )
 
 require_install_journal_available() {
@@ -258,6 +280,8 @@ main() {
     if [[ ! -e "$destination" && ! -L "$destination" ]]; then
         [[ ! -e "$state" && ! -L "$state" && ! -e /etc/nginx/conf.d/kitsune.conf ]] \
             || refuse 'Kitsune paths already contain unmanaged state'
+        [[ ! -e /etc/nginx/sites-enabled/default && ! -L /etc/nginx/sites-enabled/default ]] \
+            || refuse 'existing nginx default site needs operator review'
         local listeners package status
         listeners=$(ss -H -ltn '( sport = :80 or sport = :8080 )') || refuse 'could not inspect listening ports'
         [[ -z "$listeners" ]] || refuse 'port 80 or 8080 is already in use'
@@ -282,7 +306,7 @@ main() {
     if [[ "$source_value" = sury ]]; then
         configure_sury
     fi
-    install_host_packages "${packages[@]}" 9>&-
+    install_host_packages /etc/nginx "${packages[@]}" 9>&-
     configure_application
     start_services
     mv -T -- "$work/release" "$destination/.installed"
