@@ -128,10 +128,15 @@ that, up to 64; nothing lowers it.
 `find`, `export` and `erase` act on one reader — for an access or erasure request — and read the reader's address at
 a prompt, or from the first line of standard input, never from an option, which other users on the machine can read;
 `--reader=<id>` names one by number instead. `export` includes any link waiting for the reader, and `erase --force`
-deletes the reader's account, every entitlement they hold and any such link, in one transaction. For an address with
-no account, both report or erase only a sign-up link it never used and exit 1, because nothing held under a reader's
-identifier can be found by an address — for a reader whose account the host deleted, use `--reader=<id>`. After
-restoring a backup, run each `erase` again: the restore brings the reader back.
+deletes the reader's account, every entitlement they hold and any such link, in one transaction. When the address has no
+account, `export` can only report a pending sign-up link and exits 1. `erase --force` removes any such link
+and exits 1 too, unless `--record` was supplied and the link was erased with a receipt. Use `--reader=<id>`
+to look up data held under a known ID after the host deleted the account.
+
+**Plan for restores.** Use `erase --force --record` to require a receipt. Then use `export-erasure-journal`
+to save the Org's encrypted journal separately from the database backup. After a restore,
+[replay the journal in maintenance mode](docs/backup-restore.md#rehearse-in-isolation). Repeating an old
+`erase` command by address or ID can delete a different account that now uses it.
 
 The pages' views and words are core's (`kitsune::readers`), and a site may override them under
 `resources/views/vendor/kitsune/readers/` and `lang/vendor/kitsune/`, with no promise they keep their shape before
