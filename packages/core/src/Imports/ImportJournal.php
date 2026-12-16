@@ -293,6 +293,11 @@ final readonly class ImportJournal
             return $invalid === [] ? [['code' => 'invalid-field-values']] : array_values($invalid);
         }
 
+        $mismatch = DraftFieldValues::reviewedRichTextMismatch($type, $action['reviewed_rich_text'] ?? [], $action['values'] ?? []);
+        if ($mismatch !== null) {
+            return [['code' => 'reviewed-rich-text-mismatch', 'field' => $mismatch]];
+        }
+
         $action['expected_revision_id'] = $expectedRevision;
 
         return [];
@@ -412,11 +417,13 @@ final readonly class ImportJournal
         }
 
         foreach ($plan->records as $action) {
-            DraftFieldValues::verifyReviewedRichText(
+            if (DraftFieldValues::reviewedRichTextMismatch(
                 $availableTypes->get($action['entry_type_id']),
                 $action['reviewed_rich_text'] ?? [],
                 $action['values'] ?? [],
-            );
+            ) !== null) {
+                throw new DomainException('Reviewed rich text no longer matches the destination field. Review a new import preview.');
+            }
         }
 
         $source = ImportSource::query()->where('site_id', $plan->siteId)->where('source_key', $plan->sourceKey)->first();

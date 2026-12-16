@@ -10,7 +10,6 @@ declare(strict_types=1);
 
 namespace Kitsune\Core\Imports;
 
-use DomainException;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use Kitsune\Core\Fields\StorageStrategy;
@@ -68,10 +67,10 @@ final class DraftFieldValues
      * @param  list<string>  $reviewed
      * @param  array<string, mixed>  $values
      */
-    public static function verifyReviewedRichText(EntryType $type, array $reviewed, array $values): void
+    public static function reviewedRichTextMismatch(EntryType $type, array $reviewed, array $values): ?string
     {
         if ($reviewed === []) {
-            return;
+            return null;
         }
 
         $fields = EntryFieldContract::forType($type)->definitions();
@@ -82,9 +81,11 @@ final class DraftFieldValues
             if ($field === null || $field->storage->type !== RichTextType::handle()
                 || $field->storage->strategy() !== StorageStrategy::Inline || $field->isMultiValue()
                 || ! is_string($value) || $richText->sanitize($value) !== $value) {
-                throw new DomainException('Reviewed rich text no longer matches the destination field. Review a new import preview.');
+                return $handle;
             }
         }
+
+        return null;
     }
 
     /** @param array<string, mixed> $promoted */
