@@ -403,7 +403,14 @@ with **Comp** in all three browsers and **Set** in WebKit. Of 90 timed Escape pr
 field focus and seven of those lost focus. The other 11 arrived after field focus. These trials deliberately
 targeted the transition and cannot estimate how often a user will encounter the problem.
 
-**For now, wait for the first field to receive focus before pressing Escape.** The
-[earlier investigation](https://github.com/adamgreenwell/kitsune/issues/41) traced the late focus
-change to Alpine Focus in Livewire. The timer cancellation was tested locally. The human keyboard and
-screen-reader checks above remain open.
+**Early Escape in Comp and Set.** The [investigation](https://github.com/adamgreenwell/kitsune/issues/41)
+traced the late focus change to Alpine Focus in Livewire. On these two dialogs, Kitsune now lets the
+pending focus trap activate before Filament closes the dialog. If autofocus never arrives, a short
+timeout still lets Escape dismiss it. Other dialogs retain their existing behavior.
+
+The [browser regression](../e2e/accessibility.spec.js) sends Escape between scheduling the trap and
+moving focus. It holds the close request so a fast server cannot hide the problem. It checks that focus
+stays out of the closing dialog, returns to the opening button and moves to the same next control on Tab
+as before opening. Repeat the human keyboard and screen-reader checks above, including what is announced
+during a quick dismissal. If another dialog loses focus, try waiting for the first field before Escape
+and record both outcomes.

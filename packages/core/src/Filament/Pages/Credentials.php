@@ -374,6 +374,7 @@ final class Credentials extends Page
         $line = self::labelOf($slot, $mode);
 
         return Action::make('set')
+            ->extraModalWindowAttributes(['x-kitsune-modal-dismissal' => ''])
             ->label(__($replacing ? 'kitsune::credentials.set.replace' : 'kitsune::credentials.set.set'))
             ->extraAttributes(['aria-label' => __($replacing ? 'kitsune::credentials.aria.replace' : 'kitsune::credentials.aria.set', ['line' => $line])])
             ->color($replacing ? 'gray' : 'primary')
