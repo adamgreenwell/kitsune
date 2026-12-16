@@ -49,7 +49,13 @@ If a service failed, read its recent messages on the host.
 
 ```sh
 sudo journalctl --no-pager --lines=50 --unit=nginx.service --unit="$php_fpm"
+systemctl show --property=Id,Result,StartLimitIntervalUSec,StartLimitBurst nginx.service "$php_fpm"
 ```
+
+If `Result=start-limit-hit`, check the journal for the original failure before starting the service
+again. Correct the cause and let the unit's start interval elapse. During an upgrade, check the
+[recorded phase](../../../docs/upgrades.md) before retrying. Keep fenced services stopped until
+the upgrade procedure starts them.
 
 If the installer reports existing state or a release mismatch, preserve the data directory and
 check the installed release and backup before retrying. For a support request, share the unit state,
@@ -71,3 +77,7 @@ returns success for the already installed release. Use the signed upgrade workfl
 different release. The installer accepts its commands with an `upgrade` prefix. See
 [upgrade and compatibility](../../../docs/upgrades.md) for preparation, migration, staging,
 traffic handoff and recovery.
+
+If the installer asks you to resolve the upgrade journal, preserve the directory and its contents.
+An empty journal directory can also trigger this refusal. Verify whether an upgrade was prepared
+or interrupted before proceeding. Deleting the journal can remove the information needed for recovery.
