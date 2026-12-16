@@ -15,12 +15,19 @@ the target release notes and migration requirements, and rehearse the exact chan
 Record the actual PHP, database and dependency versions. Check separately whether the host skeleton needs edits:
 it is copied at installation, not rewritten by a core Composer update.
 
-Kitsune requires Filament 5.12.3 through 5.12.5 while replacement assets are reviewed for each
-upstream build. If your application constrains Filament outside this range, adjust the constraint
-before upgrading. A lockfile already containing 5.12.5 can resolve against the updated Core;
-run `composer update kitsune/core 'filament/*' --with-all-dependencies --minimal-changes` in the
-application, then publish the resolved assets with `php artisan filament:assets`. Verify the
-installed Filament version and the published asset hashes before serving traffic.
+Check the [Filament and Livewire requirements](versioning-and-upgrades.md#platforms-declared-requirements-versus-qualified-combinations)
+before upgrading. Core limits the Filament versions it accepts because each upstream build needs
+[reviewed replacement assets](decision-log.md#adr-008--build-on-full-filament-v5-panels).
+If your application pins a version outside that range, adjust the constraint first.
+
+Run these commands in the application to update Core and publish the assets for the resolved version.
+
+```sh
+composer update kitsune/core 'filament/*' --with-all-dependencies --minimal-changes
+php artisan filament:assets
+```
+
+Verify the installed Filament version and the published asset hashes before serving traffic.
 
 ## Inspect a self-host installation
 
