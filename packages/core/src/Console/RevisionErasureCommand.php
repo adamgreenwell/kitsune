@@ -12,6 +12,7 @@ namespace Kitsune\Core\Console;
 
 use Illuminate\Console\Command;
 use JsonException;
+use Kitsune\Core\Console\Concerns\ReadsFromWriter;
 use Kitsune\Core\Entitlements\EntitlementAuthority;
 use Kitsune\Core\Entitlements\EntitlementRefused;
 use Kitsune\Core\Models\Org;
@@ -28,6 +29,8 @@ use Throwable;
 /** @phpstan-import-type Coverage from ContentSubjectErasure */
 final class RevisionErasureCommand extends Command
 {
+    use ReadsFromWriter;
+
     protected $signature = 'kitsune:revision-erasure
         {action : redact, redact-subject, export-journal or replay}
         {--org= : The organisation slug}
@@ -43,6 +46,12 @@ final class RevisionErasureCommand extends Command
     protected $description = 'Erase witnessed content, save an authenticated journal, or replay it against a restore';
 
     public function handle(Context $context, EntitlementAuthority $authority, RevisionErasure $erasure, RevisionErasureJournal $journal, ContentSubjectErasure $subjects): int
+    {
+        // Resolve the Site list and discover matches on the same writer as the per-record erasures.
+        return self::usingWritePdo((new Org)->getConnection(), fn (): int => $this->runErasure($context, $authority, $erasure, $journal, $subjects));
+    }
+
+    private function runErasure(Context $context, EntitlementAuthority $authority, RevisionErasure $erasure, RevisionErasureJournal $journal, ContentSubjectErasure $subjects): int
     {
         $action = $this->argument('action');
         $slug = $this->option('org');
