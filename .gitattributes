@@ -11,8 +11,8 @@ packages/core/resources/filament/file-upload-5.12.6.js whitespace=-blank-at-eol
 # Patch context keeps upstream blank lines with their required prefix.
 packages/core/resources/filament/filament-markdown-strikethrough-5.12.5.patch whitespace=-blank-at-eol
 
-# The retained Blade consumer digests include exact newlines.
-tools/extension-compatibility/probes/consumers/blade-contract-one/** text eol=lf
-tools/extension-compatibility/probes/consumers/blade-unversioned/** text eol=lf
+# Retained probe and consumer digests include exact newlines.
+tools/extension-compatibility/probes/** text eol=lf
+tools/extension-compatibility/exemplar/** text eol=lf
 # The retained Composer fixture also pins exact file bytes.
 tools/extension-compatibility/fixtures/lesson-outline/** text eol=lf

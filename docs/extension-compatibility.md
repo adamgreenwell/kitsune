@@ -110,8 +110,11 @@ and scoped draft authoring. These rehearsals prepare the proposal for
 promise begins when a stable release publishes the selected inventory.
 
 Run against a trusted production Composer install with the retained lesson
-fixture installed. Keep the `exemplar`, `fixtures`, and `probes` directories
-together so the checker can verify the reviewed inputs.
+fixture installed. Retain a copy of `tools/extension-compatibility/` from the
+reviewed source alongside the inventory. Keep its `exemplar`, `fixtures` and
+`probes` directories together. The model scope probe verifies the digest of
+`exemplar/model-scope-runtime.php` before running that copy. The retained
+consumers can run outside the development checkout.
 
 ```sh
 php bin/rehearse-extension-compatibility.php /path/to/candidate/vendor/autoload.php

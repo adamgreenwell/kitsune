@@ -168,6 +168,30 @@ afterEach(function (): void {
     (new Filesystem)->deleteDirectory($this->dir);
 });
 
+it('runs the retained model scope consumer without the development checkout and checks its helper', function (): void {
+    $root = dirname(__DIR__, 3);
+    $bundle = $this->dir.'/retained';
+    (new Filesystem)->copyDirectory($root.'/tools/extension-compatibility', $bundle);
+    $inventory = json_decode(file_get_contents($bundle.'/candidate-v1.2.json'), true, flags: JSON_THROW_ON_ERROR);
+    $probe = $bundle.'/probes/model-scope.php';
+    $exports = array_filter($inventory['exports'], static fn (array $export): bool => $export['probe'] === 'model-scope');
+    expect($exports)->not->toBeEmpty();
+    foreach ($exports as $export) {
+        expect(hash_file('sha256', $probe))->toBe($export['probe_sha256']);
+    }
+
+    $check = new Process([PHP_BINARY, $probe, $root.'/vendor/autoload.php'], $bundle);
+    $check->mustRun();
+    expect($check->getOutput())->toBe("compatible\n")
+        ->and($check->getErrorOutput())->toBe('');
+
+    file_put_contents($bundle.'/exemplar/model-scope-runtime.php', "\n", FILE_APPEND);
+    $check->run();
+    expect($check->isSuccessful())->toBeFalse()
+        ->and($check->getOutput())->toBe('')
+        ->and($check->getErrorOutput())->toContain('Missing or changed retained exemplar input model-scope-runtime.php');
+});
+
 it('runs the unchanged plugin and theme plus the replacement consumer on the candidate', function (): void {
     $report = runExtensionCompatibilityFixture($this->dir, $this->published, $this->candidate);
     expect($report->getExitCode())->toBe(0)
