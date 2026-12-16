@@ -126,8 +126,8 @@ final class ReaderConsents
             && $latest->recorded_at->addDays($policy['retention_days'])->isAfter($now);
     }
 
-    /** The notice version comes from the rendered form so a stale grant cannot authorize a newer notice. */
-    public function record(Request $request, ConsentPurpose $purpose, bool $grant, ?string $notice): bool
+    /** Check the terms the reader saw against the locked policy. Withdrawal does not require the old terms. */
+    public function record(Request $request, ConsentPurpose $purpose, bool $grant, ?string $notice, ?string $retentionDays): ConsentResult
     {
         $site = $this->context->site();
         $reader = $this->sessions->current();
@@ -135,35 +135,36 @@ final class ReaderConsents
         $connection = (new ReaderConsentEvent)->getConnection();
         if ($site === null || $reader === null || $key === null
             || $reader->getConnection() !== $connection || $site->getConnection() !== $connection) {
-            return false;
+            return ConsentResult::Unavailable;
         }
 
-        return ReaderAccounts::mapped(fn (): bool => TransactionRecovery::run($connection, function () use ($request, $site, $key, $purpose, $grant, $notice): bool {
+        return ReaderAccounts::mapped(fn (): ConsentResult => TransactionRecovery::run($connection, function () use ($request, $site, $key, $purpose, $grant, $notice, $retentionDays): ConsentResult {
             // Erasure locks Sites before readers. The consent insert's Site foreign key takes a lock too.
             $currentSite = Site::query()->where('org_id', $site->org_id)->lockForUpdate()->find($site->id);
             if ($currentSite === null) {
-                return false;
+                return ConsentResult::Unavailable;
             }
 
             $account = $this->readers->find($key, lock: true);
             if ($account === null || $account->getConnection() !== $currentSite->getConnection()) {
-                return false;
+                return ConsentResult::Unavailable;
             }
 
             $policy = self::policy($currentSite, $purpose);
-            if ($grant && ($policy === null || $notice !== $policy['notice_version'] || GlobalPrivacyControl::requested($request))) {
-                return false;
+            if ($grant && ($policy === null || $notice !== $policy['notice_version']
+                || $retentionDays !== (string) $policy['retention_days'] || GlobalPrivacyControl::requested($request))) {
+                return ConsentResult::ReviewRequired;
             }
 
             $latest = $this->latest($site, $key, $purpose);
 
             if (! $grant && ($latest === null || ! $latest->granted)) {
-                return true;
+                return ConsentResult::Recorded;
             }
 
             $now = CarbonImmutable::now('UTC')->startOfSecond();
             if ($grant && self::effective($latest, $policy, $now)) {
-                return true;
+                return ConsentResult::Recorded;
             }
 
             $expires = $grant ? $now->addDays($policy['retention_days']) : null;
@@ -188,7 +189,7 @@ final class ReaderConsents
                 throw new RuntimeException('The reader consent choice could not be recorded.');
             }
 
-            return true;
+            return ConsentResult::Recorded;
         }));
     }
 

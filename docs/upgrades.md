@@ -293,6 +293,18 @@ original values in six tables and their original migration records when upgraded
 runtime. The `v0.1.1` migration trees match `v0.1.0` byte for byte. The SQLite, PostgreSQL, MySQL and
 MariaDB replays also checked site and org isolation.
 
+## Review custom reader privacy forms
+
+The bundled privacy form includes the notice version and the number of days shown to the reader.
+If your application overrides `resources/views/vendor/kitsune/readers/privacy.blade.php`, update the
+override with Core. In each grant form, set the hidden field `notice` to the policy's `notice_version`
+and `retention_days` to the number of days shown. Missing or outdated values return HTTP 409 without
+recording a grant. Display the current choices and the error summary so the reader can review them
+and decide again. Keep withdrawal available even after a purpose is disabled.
+
+If you provide reader translations, add `privacy.unsaved` and `privacy.review`. The `privacy.expiry`
+message now uses the `:count` placeholder and separate forms for one day and multiple days.
+
 ## Blueprint changes are bounded
 
 `php artisan kitsune:blueprint status` and the org's recorded blueprint receipt describe what was applied. A
