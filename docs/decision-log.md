@@ -3892,6 +3892,12 @@ The privacy page and the processing check read the Site policy and latest choice
 A Site loaded earlier in the request or from a lagging replica can still carry an old notice or retention
 period. A reader can withdraw a saved grant even when the current policy no longer permits processing.
 
+A grant covers the notice version and retention period shown to the reader. Check both against the
+locked Site policy before saving. An operator can change the period without changing the notice
+version. In a test, the old form showed seven days and the server recorded 90. A conflict now returns
+HTTP 409 with the current choices for review. Only a fresh submission can grant permission. Withdrawal
+requires neither the original notice nor its period.
+
 Hosts with an overridden reader account view can add a link to `/account/privacy` under each Site's prefix.
 The route itself is registered with the other reader pages. Consent writes require the account, Site and event
 ledger to share one database connection so consent and account erasure can serialize.
