@@ -11,14 +11,18 @@ declare(strict_types=1);
 namespace Kitsune\Core\Console;
 
 use Illuminate\Console\Command;
+use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Database\Eloquent\Model;
 use Kitsune\Core\Auth\EmailAddress;
 use Kitsune\Core\Auth\FirstOwnerCredentials;
 use Kitsune\Core\Auth\PasswordRules;
 use Kitsune\Core\Auth\ReaderGuard;
 use Kitsune\Core\Auth\ReaderGuardFault;
+use Kitsune\Core\Console\Concerns\ReadsFromWriter;
 use Kitsune\Core\Models\Org;
 use Kitsune\Core\Models\Site;
 use Kitsune\Core\Readers\ConsentPurpose;
+use Kitsune\Core\Readers\Contracts\ReaderAccount;
 use Kitsune\Core\Readers\ReaderAccounts;
 use Kitsune\Core\Readers\ReaderAddresses;
 use Kitsune\Core\Readers\ReaderConsents;
@@ -57,6 +61,7 @@ use Symfony\Component\Console\Style\SymfonyStyle;
  */
 final class ReadersCommand extends Command
 {
+    use ReadsFromWriter;
     use ReadsWrittenKeys;
 
     private const ACTIONS = ['status', 'mode', 'addresses', 'find', 'export', 'erase', 'consent', 'consent-sweep', 'export-erasure-journal', 'replay-erasure-journal'];
@@ -114,7 +119,7 @@ final class ReadersCommand extends Command
         }
 
         // ⚠️ WITH THE TRASHED: a soft-deleted org keeps its rows for its restore, so its readers' requests stay answerable.
-        $org = Org::withTrashed()->where('slug', $slug)->first();
+        $org = Org::withTrashed()->useWritePdo()->where('slug', $slug)->first();
 
         if ($org === null) {
             // A slug is configuration, not a person, so it is named.
@@ -327,13 +332,26 @@ final class ReadersCommand extends Command
     /** find, export and erase: one reader of the org, named by `--reader` or by an address read from the operator. */
     private function forReader(ReaderAccounts $accounts, Org $org, string $action): int
     {
-        if ($accounts->fault() !== null) {
+        $model = $accounts->model();
+        if ($model === null) {
             return $this->refuse(sprintf(
                 'Refusing: reader accounts are not usable here — %s. `kitsune:entitlements forget` still erases a reader\'s entitlements. Nothing was read or written.',
                 $accounts->faultSentence(),
             ));
         }
 
+        // The host can keep accounts separately. Read both stores from their writers, leaving
+        // transaction ownership to the erasure service even when the connections coincide.
+        $core = $org->getConnection();
+        $host = (new $model)->getConnection();
+        $run = fn (): int => $this->readerRequest($model, $org, $action);
+
+        return self::usingWritePdo($core, $host === $core ? $run : fn (): int => self::usingWritePdo($host, $run));
+    }
+
+    /** @param class-string<Model&Authenticatable&ReaderAccount> $model */
+    private function readerRequest(string $model, Org $org, string $action): int
+    {
         $given = $action === 'find' ? null : $this->option('reader');
 
         if (is_string($given) && $given !== '') {
@@ -349,7 +367,6 @@ final class ReadersCommand extends Command
                 return self::FAILURE;
             }
 
-            $model = $accounts->model() ?? throw new RuntimeException('Reader accounts are not usable here.');
             $found = ReaderAccounts::mapped(static fn () => $model::findByEmail($address));
             // Fenced on the row's own `org_id`, as sign-in fences it, against a host lookup that strips the scope (review).
             $key = $found !== null && self::writtenKey($found->getAttributes()['org_id'] ?? null) === $org->getKey()

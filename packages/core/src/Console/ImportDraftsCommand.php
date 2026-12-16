@@ -10,14 +10,13 @@ declare(strict_types=1);
 
 namespace Kitsune\Core\Console;
 
-use Closure;
 use DomainException;
 use Illuminate\Console\Command;
 use Illuminate\Contracts\Database\ConcurrencyErrorDetector;
-use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use JsonException;
+use Kitsune\Core\Console\Concerns\ReadsFromWriter;
 use Kitsune\Core\Fields\StorageStrategy;
 use Kitsune\Core\Fields\Types\RichTextType;
 use Kitsune\Core\Http\Api\EntryFieldContract;
@@ -47,7 +46,6 @@ use Kitsune\Core\Models\Org;
 use Kitsune\Core\Models\Site;
 use Kitsune\Core\Tenancy\Context;
 use PDOException;
-use ReflectionProperty;
 use Symfony\Component\Console\Output\OutputInterface;
 use Throwable;
 
@@ -60,6 +58,8 @@ use Throwable;
  */
 final class ImportDraftsCommand extends Command
 {
+    use ReadsFromWriter;
+
     protected $signature = 'kitsune:import-drafts
         {action : preview, summarize, digest, stage-media, apply, status, purge-staged-media, abandon, wordpress-addresses, plan-redirects, redirect-digest or apply-redirects}
         {path : Local draft input, WordPress export, reviewed ACF report or exact approval report}
@@ -97,28 +97,7 @@ final class ImportDraftsCommand extends Command
         $run = fn (): int => $this->runImport($context, $input, $wordPress, $sourceInput, $journal);
 
         // Preview and replay must read the destination's current schema, mappings and receipts.
-        if (in_array('usingWritePdo', get_class_methods($connection), true)) {
-            return $connection->usingWritePdo($run);
-        }
-
-        return self::usingWritePdoFallback($connection, $run);
-    }
-
-    /** @param Closure(): int $run */
-    private static function usingWritePdoFallback(Connection $connection, Closure $run): int
-    {
-        // Laravel 13 before usingWritePdo() exposes this flag only as protected state.
-        // Match the framework's later guard: the flag survives a database reconnect,
-        // while clearing the read PDO does not. Preserve an enclosing guard's value.
-        $mode = new ReflectionProperty($connection, 'readOnWriteConnection');
-        $previous = $mode->getValue($connection);
-        $connection->useWriteConnectionWhenReading();
-
-        try {
-            return $run();
-        } finally {
-            $connection->useWriteConnectionWhenReading($previous);
-        }
+        return self::usingWritePdo($connection, $run);
     }
 
     private function runImport(Context $context, StructuredDraftInput $input, WordPressDraftInput $wordPress, WordPressSourceInput $sourceInput, ImportJournal $journal): int
