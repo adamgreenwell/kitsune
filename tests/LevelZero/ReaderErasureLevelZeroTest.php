@@ -153,10 +153,16 @@ it('keeps the entitlements and the links when the account cannot be erased', fun
 /** @param array<string,mixed> $options @return array{int,string} */
 function readerZeroJournal(string $action, array $options = [], string $input = ''): array
 {
+    return readerZeroCommand(['command' => 'kitsune:readers', 'action' => $action] + $options, $input);
+}
+
+/** @param array<string,mixed> $options @return array{int,string} */
+function readerZeroCommand(array $options, string $input): array
+{
     $stream = fopen('php://memory', 'r+');
     fwrite($stream, $input."\n");
     rewind($stream);
-    $args = new ArrayInput(['command' => 'kitsune:readers', 'action' => $action] + $options + ['--org' => 'zero']);
+    $args = new ArrayInput($options + ['--org' => 'zero']);
     $args->setStream($stream);
     $output = new BufferedOutput;
 
@@ -459,6 +465,71 @@ it('replays exact orphaned grants while preserving a reused grant ID and its rep
         }
     }
 });
+
+it('uses current reader and grant data for operator requests during replica lag', function (bool $split): void {
+    $core = DB::connection();
+    $replica = DB::connection('secondary');
+    expect(Artisan::call('migrate', ['--database' => 'secondary', '--path' => TestCase::READERS_MIGRATIONS, '--realpath' => true, '--force' => true]))->toBe(0);
+    $host = $core;
+    $file = null;
+
+    try {
+        if ($split) {
+            $file = (string) tempnam(sys_get_temp_dir(), 'kitsune-reader-host-');
+            $core->statement('VACUUM INTO ?', [$file]);
+            config([
+                'auth.providers.readers.model' => ElsewhereReader::class,
+                'database.connections.'.ElsewhereReader::CONNECTION => ['database' => $file] + config('database.connections.custody'),
+            ]);
+            app('auth')->forgetGuards();
+            $host = DB::connection(ElsewhereReader::CONNECTION);
+        }
+
+        // Simulate a replica that has not received the Org, account or grants yet.
+        $core->setReadPdo($replica->getPdo());
+        $host->setReadPdo($replica->getPdo());
+        $key = (string) $this->reader->getKey();
+        expect($host->table('readers')->count())->toBe(0)
+            ->and($core->table('entitlements')->count())->toBe(0);
+
+        expect(readerZeroJournal('find', [], 'missing@kitsune.test')[0])->toBe(1)
+            ->and($core->getReadPdo())->toBe($replica->getPdo())
+            ->and($host->getReadPdo())->toBe($replica->getPdo());
+        expect(readerZeroJournal('find', [], 'zero@kitsune.test'))->toBe([0, "Reader {$key}."]);
+        [$exit, $output] = readerZeroJournal('export', ['--reader' => $key]);
+        expect($exit)->toBe(0, $output);
+        $export = json_decode($output, true, flags: JSON_THROW_ON_ERROR);
+        expect($export['account']['email'])->toBe('zero@kitsune.test')
+            ->and($export['entitlements'])->toHaveCount(2)
+            ->and($export['pending_links'])->toHaveCount(1)
+            ->and($core->getReadPdo())->toBe($replica->getPdo())
+            ->and($host->getReadPdo())->toBe($replica->getPdo());
+
+        [$exit, $output] = readerZeroCommand(['command' => 'kitsune:subject-export'], json_encode(['reader' => $key], JSON_THROW_ON_ERROR));
+        expect($exit)->toBe(0, $output);
+        $subject = json_decode($output, true, flags: JSON_THROW_ON_ERROR)['reader'];
+        expect($subject['account']['email'])->toBe('zero@kitsune.test')
+            ->and($subject['entitlements'])->toBe($export['entitlements'])
+            ->and($subject['pending_links'])->toBe($export['pending_links'])
+            ->and($core->getReadPdo())->toBe($replica->getPdo())
+            ->and($host->getReadPdo())->toBe($replica->getPdo());
+
+        [$exit, $output] = readerZeroJournal('erase', ['--force' => true, '--record' => true], 'zero@kitsune.test');
+        expect($exit)->toBe(0, $output)
+            ->and($host->table('readers')->useWritePdo()->count())->toBe(0)
+            ->and($core->table('entitlements')->useWritePdo()->count())->toBe(0)
+            ->and($core->table('reader_tokens')->useWritePdo()->count())->toBe(0)
+            ->and($core->getReadPdo())->toBe($replica->getPdo())
+            ->and($host->getReadPdo())->toBe($replica->getPdo());
+    } finally {
+        $core->setReadPdo(null);
+        $host->setReadPdo(null);
+        if ($file !== null) {
+            DB::purge(ElsewhereReader::CONNECTION);
+            unlink($file);
+        }
+    }
+})->with(['shared connection' => false, 'separate host database' => true]);
 
 it('commits and replays an anchored account across two physical databases', function (): void {
     config([

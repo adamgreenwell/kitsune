@@ -13,10 +13,12 @@ namespace Kitsune\Core\Console;
 use Illuminate\Console\Command;
 use InvalidArgumentException;
 use JsonException;
+use Kitsune\Core\Console\Concerns\ReadsFromWriter;
 use Kitsune\Core\Entitlements\EntitlementAuthority;
 use Kitsune\Core\Entitlements\EntitlementRefused;
 use Kitsune\Core\Models\Org;
 use Kitsune\Core\Models\Site;
+use Kitsune\Core\Readers\ReaderAccounts;
 use Kitsune\Core\Readers\ReaderExport;
 use Kitsune\Core\Schema\SubjectDiscovery;
 use Kitsune\Core\Tenancy\Context;
@@ -25,6 +27,8 @@ use Symfony\Component\Console\Output\OutputInterface;
 
 final class SubjectExportCommand extends Command
 {
+    use ReadsFromWriter;
+
     protected $signature = 'kitsune:subject-export
         {--org= : The organisation slug}
         {--site=* : The exact handles of Sites to search for content}
@@ -35,6 +39,11 @@ final class SubjectExportCommand extends Command
     protected $description = 'Export subject data and coverage as JSON. Read the identifier and optional reader key as JSON on standard input';
 
     public function handle(Context $context, EntitlementAuthority $authority, SubjectDiscovery $discovery): int
+    {
+        return self::usingWritePdo((new Org)->getConnection(), fn (): int => $this->exportSubject($context, $authority, $discovery));
+    }
+
+    private function exportSubject(Context $context, EntitlementAuthority $authority, SubjectDiscovery $discovery): int
     {
         $slug = $this->option('org');
         if (! is_string($slug) || $slug === '') {
@@ -97,7 +106,10 @@ final class SubjectExportCommand extends Command
             $context->forget()->setOrg($org);
             $readerData = null;
             if ($reader !== null) {
-                $readerData = app(ReaderExport::class)->for($reader, reportCoverage: true);
+                // A content-only request must not depend on the optional host reader store.
+                $model = app(ReaderAccounts::class)->model();
+                $export = static fn (): array => app(ReaderExport::class)->for($reader, reportCoverage: true);
+                $readerData = $model === null ? $export() : self::usingWritePdo((new $model)->getConnection(), $export);
                 if ($readerData['account'] === []) {
                     $readerData['account'] = (object) [];
                 }
