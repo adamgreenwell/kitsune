@@ -11,15 +11,15 @@ declare(strict_types=1);
 try {
     $runner = __DIR__.'/split-exemplar-runner.php';
     if (realpath($runner) !== $runner || ! is_file($runner)
-        || hash_file('sha256', $runner) !== 'e7c60ba0c2a6bf4f94a0e8262ff70a5f1bc90bb57ad324230d1e30d868e7ffcf') {
+        || hash_file('sha256', $runner) !== '30eab5f0f962ad45142bfd0f23dfcc20c1294102ef1823bde77b2b9b81f2d9c8') {
         throw new RuntimeException('Missing or changed retained exemplar runner.');
     }
     require $runner;
     runSplitExemplar(
         $argv,
         probe: 'model-scope',
-        checker: 'rehearse-model-scope-exemplar.php',
-        checkerDigest: '49224bfb32fda4ee05506a242595367dc081c89ba0f886c7cd48e9dfaed5d61a',
+        checker: 'model-scope-runtime.php',
+        checkerDigest: '02058473381bf34b559ead64c288f6c56c985435895a24380adddc9fa352f3f0',
         manifest: 'model-scope-manifest.json',
         manifestDigest: '5dd3bd64f640efde1d44d446c815107b979e8952d17f8adf717e24285dd98c95',
         fixtureDigest: '98f53af4321b16db92aa6cc2983ea222a391896c1150309b45129bb8af03a59e',
