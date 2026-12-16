@@ -8,6 +8,7 @@
 
 declare(strict_types=1);
 
+use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Http\Request;
@@ -42,7 +43,7 @@ it('records each purpose from an explicit form and withdraws it on the next requ
     $this->readerGet($path)->assertOk()->assertSee('These choices apply only to Publisher.')
         ->assertHeader('Cache-Control', 'no-store, private')->assertSee('name="notice" value="2026-11"', false);
 
-    $grant = ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => '2026-11'];
+    $grant = ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => '2026-11', 'retention_days' => '30'];
     $this->readerPost($path, $grant)->assertStatus(303)->assertRedirect($path);
     $this->readerPost($path, $grant)->assertStatus(303);
     $this->readerGet($path)->assertOk()->assertSee('Withdraw permission')->assertSee('Allowed');
@@ -59,9 +60,12 @@ it('checks the current Site policy even with a previously resolved Site', functi
     $this->freezeTime();
     $site = $this->world['sites']['publisher'];
     $path = '/publisher/account/privacy';
-    $this->readerPost($path, ['purpose' => $purpose, 'decision' => 'grant', 'notice' => '2026-11'])->assertStatus(303);
-    $request = Request::create($path);
     $choice = ConsentPurpose::from($purpose);
+    $this->readerPost($path, [
+        'purpose' => $purpose, 'decision' => 'grant', 'notice' => '2026-11',
+        'retention_days' => (string) $site->settings[$choice->setting()]['retention_days'],
+    ])->assertStatus(303);
+    $request = Request::create($path);
     $consents = app(ReaderConsents::class);
     app(Context::class)->setSite($site);
     Auth::guard(ReaderFixture::GUARD)->setUser($this->reader);
@@ -111,7 +115,7 @@ it('shows current notices and permits withdrawal when a read replica still offer
             $site->save();
             ReaderFixture::signIn(ReaderFixture::reader($world['publisher'], 'choice@kitsune.test'));
             $path = '/publisher/account/privacy';
-            $this->readerPost($path, ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => 'old'])->assertStatus(303);
+            $this->readerPost($path, ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => 'old', 'retention_days' => '30'])->assertStatus(303);
 
             $connection = DB::connection();
             $connection->statement('VACUUM INTO ?', [$directory.'/replica.sqlite']);
@@ -123,7 +127,10 @@ it('shows current notices and permits withdrawal when a read replica still offer
 
             $this->readerGet($path)->assertOk()->assertDontSee('Allowed')->assertSee('Withdraw permission')
                 ->assertSee('name="notice" value="current"', false)->assertDontSee('name="notice" value="old"', false);
-            $this->readerPost($path, ['purpose' => 'support_widget', 'decision' => 'grant', 'notice' => 'old'])->assertStatus(409);
+            $this->readerPost($path, [
+                'purpose' => 'support_widget', 'decision' => 'grant', 'notice' => 'old', 'retention_days' => '30',
+            ])->assertStatus(409)->assertSee('name="notice" value="current"', false)
+                ->assertSee('name="retention_days" value="7"', false)->assertDontSee('name="notice" value="old"', false);
             $this->readerPost($path, ['purpose' => 'profiling', 'decision' => 'withdraw'])->assertStatus(303);
             $this->readerGet($path)->assertOk()->assertDontSee('Withdraw permission');
             expect($connection->getReadPdo())->toBe($replica)
@@ -137,10 +144,53 @@ it('shows current notices and permits withdrawal when a read replica still offer
     }
 });
 
+it('asks again when the retention period changes under the same notice', function (): void {
+    $this->freezeTime();
+    $path = '/publisher/account/privacy';
+    $this->readerGet($path)->assertOk()->assertSee('Permission expires in 7 days');
+    $grant = ['purpose' => 'support_widget', 'decision' => 'grant', 'notice' => '2026-11', 'retention_days' => '7'];
+
+    expect(app(Kernel::class)->call('kitsune:readers', [
+        'action' => 'consent', 'value' => 'support_widget', '--org' => 'publisher', '--site' => 'publisher',
+        '--notice' => '2026-11', '--retention-days' => '90',
+    ]))->toBe(0);
+
+    $this->readerPost($path, $grant)->assertStatus(409)->assertHeader('Cache-Control', 'no-store, private')
+        ->assertSee('<title>Error: Privacy choices — Publisher</title>', false)
+        ->assertSee('role="alert" tabindex="-1" autofocus', false)
+        ->assertSee('Your choice was not saved.')
+        ->assertSee('href="#privacy-support_widget"', false)
+        ->assertSee('id="privacy-support_widget" tabindex="-1"', false)
+        ->assertSee('Permission expires in 90 days')->assertSee('name="retention_days" value="90"', false)
+        ->assertDontSee('Your privacy choice was saved.');
+    expect(DB::table('reader_consent_events')->exists())->toBeFalse();
+
+    $this->readerPost($path, ['retention_days' => '90'] + $grant)->assertStatus(303)->assertRedirect($path);
+    $this->readerGet($path)->assertOk()->assertSee('Your privacy choice was saved.')->assertSee('Allowed');
+    $event = DB::table('reader_consent_events')->sole();
+    expect($event->purpose)->toBe('support_widget')
+        ->and(CarbonImmutable::parse($event->recorded_at)->addDays(90)->equalTo($event->expires_at))->toBeTrue();
+});
+
+it('requires the period in the form body for a grant', function (): void {
+    $path = '/publisher/account/privacy';
+    $grant = ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => '2026-11'];
+    foreach ([[], ['retention_days' => ['30']], ['retention_days' => '30.0']] as $input) {
+        $this->readerPost($path.'?retention_days=30', $grant + $input)->assertStatus(409)
+            ->assertSee('Your choice was not saved.')->assertSee('name="retention_days" value="30"', false);
+    }
+
+    expect(DB::table('reader_consent_events')->exists())->toBeFalse();
+});
+
 it('refuses forged or stale choices and missing CSRF tokens', function (): void {
-    $payload = ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => '2026-11'];
-    $this->readerPost('/publisher-fr/account/privacy', $payload)->assertStatus(409);
-    $this->readerPost('/publisher/account/privacy', ['notice' => 'old'] + $payload)->assertStatus(409);
+    $payload = ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => '2026-11', 'retention_days' => '30'];
+    $this->readerPost('/publisher-fr/account/privacy', $payload)->assertStatus(409)
+        ->assertSee('Your choice was not saved.')->assertDontSee('value="grant"', false);
+    $this->readerPost('/publisher/account/privacy', ['notice' => 'old'] + $payload, headers: ['Accept' => 'application/json'])
+        ->assertStatus(409)->assertHeader('Content-Type', 'application/json')->assertDontSee('<form', false);
+    $this->readerPost('/publisher/account/privacy', ['notice' => 'old'] + $payload)->assertStatus(409)
+        ->assertSee('name="notice" value="2026-11"', false)->assertDontSee('value="old"', false);
     $this->readerPost('/publisher/account/privacy', ['purpose' => 'undefined'] + $payload)->assertStatus(422);
     $this->readerPost('/publisher/account/privacy', $payload, token: false)->assertStatus(419);
 
@@ -149,12 +199,14 @@ it('refuses forged or stale choices and missing CSRF tokens', function (): void 
 
 it('honors GPC alongside an invalid duplicate and keeps the saved state off the shared web', function (): void {
     $path = '/publisher/account/privacy';
-    $payload = ['purpose' => 'support_widget', 'decision' => 'grant', 'notice' => '2026-11'];
+    $payload = ['purpose' => 'support_widget', 'decision' => 'grant', 'notice' => '2026-11', 'retention_days' => '7'];
     $this->readerPost($path, $payload)->assertStatus(303);
     $this->readerGet($path, ['Sec-GPC' => '0, 1'])->assertOk()
         ->assertHeader('Cache-Control', 'no-store, private')
         ->assertSee('Global Privacy Control is on')->assertDontSee('Allowed')->assertSee('Withdraw permission');
-    $this->readerPost($path, $payload, headers: ['Sec-GPC' => '1'])->assertStatus(409);
+    $this->readerPost($path, $payload, headers: ['Sec-GPC' => '1'])->assertStatus(409)
+        ->assertSee('Global Privacy Control is on')->assertSee('Withdraw permission')
+        ->assertDontSee('value="grant"', false)->assertDontSee('Allowed');
     $this->readerGet($path)->assertOk()->assertSee('Allowed');
 
     expect(DB::table('reader_consent_events')->count())->toBe(1);
@@ -163,11 +215,11 @@ it('honors GPC alongside an invalid duplicate and keeps the saved state off the 
 it('prevents pruning a newer short-lived grant from reactivating an earlier grant', function (): void {
     $path = '/publisher/account/privacy';
     $this->freezeTime();
-    $this->readerPost($path, ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => '2026-11'])->assertStatus(303);
+    $this->readerPost($path, ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => '2026-11', 'retention_days' => '30'])->assertStatus(303);
     $site = $this->world['sites']['publisher'];
     $site->settings = ['reader_consent_profiling' => ['notice_version' => '2026-12', 'retention_days' => 1]];
     $site->save();
-    $this->readerPost($path, ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => '2026-12'])->assertStatus(303);
+    $this->readerPost($path, ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => '2026-12', 'retention_days' => '1'])->assertStatus(303);
     $this->travel(2)->days();
     app(Context::class)->forget()->setOrg($this->world['publisher']);
     expect(app(ReaderConsents::class)->sweep($this->world['publisher']->id))->toBe(0);
@@ -183,8 +235,8 @@ it('exports scoped events and erases all of the subjects Sites without touching 
     $site->settings = ['reader_consent_profiling' => ['notice_version' => 'v1', 'retention_days' => 30]];
     $site->save();
     $readerKey = (string) $this->reader->getKey();
-    $this->readerPost('/publisher-fr/account/privacy', ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => 'v1'])->assertStatus(303);
-    $this->readerPost('/publisher/account/privacy', ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => '2026-11'])->assertStatus(303);
+    $this->readerPost('/publisher-fr/account/privacy', ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => 'v1', 'retention_days' => '30'])->assertStatus(303);
+    $this->readerPost('/publisher/account/privacy', ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => '2026-11', 'retention_days' => '30'])->assertStatus(303);
     $this->readerPost('/publisher/account/privacy', ['purpose' => 'profiling', 'decision' => 'withdraw'])->assertStatus(303);
     $row = (array) DB::table('reader_consent_events')->first();
     unset($row['id']);
@@ -208,7 +260,7 @@ it('exports scoped events and erases all of the subjects Sites without touching 
 });
 
 it('rolls erasure back if a host observer recreates consent custody', function (): void {
-    $this->readerPost('/publisher/account/privacy', ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => '2026-11'])->assertStatus(303);
+    $this->readerPost('/publisher/account/privacy', ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => '2026-11', 'retention_days' => '30'])->assertStatus(303);
     $row = (array) DB::table('reader_consent_events')->first();
     $recreated = false;
     $this->reader::deleted(static function () use ($row, &$recreated): void {
@@ -243,7 +295,10 @@ it('lets operators set and disable one Sites policy and explicitly sweep expired
     expect($console->call('kitsune:readers', $arguments + ['--notice' => 'first']))->toBe(1)
         ->and($console->call('kitsune:readers', $arguments + ['--notice' => 'first', '--retention-days' => '1']))->toBe(0);
     $this->freezeTime();
-    $this->readerPost('/publisher-fr/account/privacy', ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => 'first'])->assertStatus(303);
+    $this->readerGet('/publisher-fr/account/privacy')->assertOk()->assertSee('Permission expires in one day.');
+    $this->readerPost('/publisher-fr/account/privacy', [
+        'purpose' => 'profiling', 'decision' => 'grant', 'notice' => 'first', 'retention_days' => '1',
+    ])->assertStatus(303);
     $this->readerGet('/publisher/account/privacy')->assertOk()->assertDontSee('Allowed');
     expect($console->call('kitsune:readers', $arguments + ['--disable' => true]))->toBe(0);
     $this->readerGet('/publisher-fr/account/privacy')->assertOk()->assertDontSee('Allowed')->assertSee('Withdraw permission');

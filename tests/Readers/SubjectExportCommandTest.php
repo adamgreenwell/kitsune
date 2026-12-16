@@ -45,7 +45,7 @@ it('exports attributed records, reader choices and grants with explicit scope an
     $site->save();
     $reader = ReaderFixture::reader($org, 'reader@kitsune.test');
     ReaderFixture::signIn($reader);
-    $this->readerPost('/publisher/account/privacy', ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => 'v1'])->assertStatus(303);
+    $this->readerPost('/publisher/account/privacy', ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => 'v1', 'retention_days' => '30'])->assertStatus(303);
     app('session.store')->flush();
     ReaderFixture::forget();
     EntitlementFixture::plant($site, (string) $reader->getKey(), 'course.privacy');
