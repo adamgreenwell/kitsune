@@ -133,6 +133,9 @@ php artisan kitsune:revision-erasure redact-subject --org=example --site=main --
 php artisan kitsune:revision-erasure export-journal --org=example --site=main > content-erasure.journal
 ```
 
+On installations with read replicas, `kitsune:revision-erasure` reads from the primary database.
+This keeps Site selection, content discovery and journal export current when a replica falls behind.
+
 Use `--all-sites` in place of `--site` to process the Org's Sites together. The result shows coverage
 per Site and clears shared records once. Export one journal for each Site in the result so the backup
 companion covers every receipt.

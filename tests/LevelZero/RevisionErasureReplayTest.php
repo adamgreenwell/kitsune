@@ -408,3 +408,63 @@ it('erases Site-owned and shared content across the Org in one pass', function (
     $context->setSite($other);
     expect($second->fresh()->values)->toBe(['email' => null]);
 });
+
+it('covers current Sites and content during replica lag and restores normal reads', function (bool $allSites): void {
+    config(['app.key' => 'base64:'.base64_encode(str_repeat('j', 32))]);
+    $org = Org::create(['slug' => 'archive', 'name' => 'Archive']);
+    $context = app(Context::class)->setOrg($org);
+    $main = Site::create(['handle' => 'main', 'slug' => 'archive-main', 'name' => 'Main']);
+    $context->setSite($main);
+    $type = EntryType::create(['org_id' => $org->id, 'handle' => 'contact', 'name' => 'Contact', 'plural_name' => 'Contacts']);
+    $email = FieldStorage::create(['org_id' => $org->id, 'handle' => 'email', 'type' => 'text', 'pii_class' => 'personal', 'cardinality' => 1]);
+    $field = Field::create(['entry_type_id' => $type->id, 'field_storage_id' => $email->id, 'label' => 'Email']);
+    $type->update(['subject_field_id' => $field->id]);
+
+    // The replica has the schema and the first Site, but neither entry nor the second Site.
+    $connection = DB::connection();
+    DB::purge('secondary');
+    unlink($this->secondaryFile);
+    $connection->statement('VACUUM INTO ?', [$this->secondaryFile]);
+    $replica = DB::connection('secondary')->getPdo();
+
+    $data = ['entry_type_id' => $type->id, 'title' => 'Contact', 'values' => ['email' => 'same@example.test']];
+    $first = Entry::create($data);
+    $other = Site::create(['handle' => 'other', 'slug' => 'archive-other', 'name' => 'Other']);
+    $context->setSite($other);
+    $second = Entry::create($data);
+    $options = ['--org' => 'archive', '--type' => (string) $type->id, '--storage' => (string) $email->id, '--force' => true];
+    $selection = $allSites ? ['--all-sites' => true] : ['--site' => 'main'];
+
+    try {
+        $connection->setReadPdo($replica);
+        expect($connection->table('sites')->count())->toBe(1)
+            ->and($connection->table('entries')->count())->toBe(0)
+            ->and($connection->table('entries')->useWritePdo()->count())->toBe(2);
+        [$exit, $message] = revisionErasureRun('export-journal', ['--org' => 'archive', '--site' => 'missing']);
+        expect($exit)->toBe(1)->and($message)->toContain('unavailable')
+            ->and($connection->getReadPdo())->toBe($replica);
+
+        [$exit, $message] = revisionErasureRun('redact-subject', $options + $selection, '"same@example.test"');
+        expect($exit)->toBe(0, $message)
+            ->and($connection->getReadPdo())->toBe($replica)
+            ->and($connection->transactionLevel())->toBe(0);
+        $coverage = ['entry_fields_erased' => 1, 'revision_fields_erased' => 1, 'live_identifier_covered' => true,
+            'unavailable_live_entries' => 0, 'indeterminate_revisions' => 0, 'refused_revisions' => 0];
+        expect(json_decode($message, true, flags: JSON_THROW_ON_ERROR))->toBe($allSites
+            ? ['sites' => ['main' => $coverage, 'other' => $coverage]]
+            : $coverage);
+
+        [$exit, $journal] = revisionErasureRun('export-journal', ['--org' => 'archive', '--site' => 'other']);
+        expect($exit)->toBe(0, $journal)->and($connection->getReadPdo())->toBe($replica);
+        $payload = json_decode(app(ErasureJournalCipher::class)->unseal($journal), true, flags: JSON_THROW_ON_ERROR);
+        expect($payload['site'])->toBe($other->id)->and($payload['receipts'])->toHaveCount($allSites ? 2 : 0);
+    } finally {
+        $connection->setReadPdo(null);
+    }
+
+    expect(DB::table('erasure_log')->count())->toBe($allSites ? 4 : 2);
+    $context->setOrg($org)->setSite($main);
+    expect($first->fresh()->values)->toBe(['email' => null]);
+    $context->setSite($other);
+    expect($second->fresh()->values)->toBe($allSites ? ['email' => null] : $data['values']);
+})->with(['one Site' => false, 'all Sites' => true]);
