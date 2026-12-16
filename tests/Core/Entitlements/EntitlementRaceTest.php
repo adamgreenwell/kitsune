@@ -206,6 +206,8 @@ it('revokes and erases a row another connection committed after the caller\'s fi
  * `Extended` and shorten the row — measured on MariaDB with the found row not read again.
  */
 it('decides on the row as it is now, not as the caller\'s snapshot saw it', function (): void {
+    $this->travelTo(CarbonImmutable::parse('2026-10-06 12:00:00', 'UTC'));
+
     // A transaction of the caller's own, begun after the rival's rows exist, whose first read is the snapshot.
     DB::rollBack();
     DB::beginTransaction();
