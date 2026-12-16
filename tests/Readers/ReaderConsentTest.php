@@ -9,6 +9,7 @@
 declare(strict_types=1);
 
 use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Filesystem\Filesystem;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -52,6 +53,88 @@ it('records each purpose from an explicit form and withdraws it on the next requ
 
     expect(DB::table('reader_consent_events')->orderBy('id')->pluck('granted')->map(fn ($value): bool => (bool) $value)->all())
         ->toBe([true, false]);
+});
+
+it('checks the current Site policy even with a previously resolved Site', function (string $purpose, ?array $replacement): void {
+    $this->freezeTime();
+    $site = $this->world['sites']['publisher'];
+    $path = '/publisher/account/privacy';
+    $this->readerPost($path, ['purpose' => $purpose, 'decision' => 'grant', 'notice' => '2026-11'])->assertStatus(303);
+    $request = Request::create($path);
+    $choice = ConsentPurpose::from($purpose);
+    $consents = app(ReaderConsents::class);
+    app(Context::class)->setSite($site);
+    Auth::guard(ReaderFixture::GUARD)->setUser($this->reader);
+    $gpc = Request::create($path, server: ['HTTP_SEC_GPC' => '1']);
+    expect($consents->allows($request, $choice))->toBeTrue()
+        ->and($consents->allows($gpc, $choice))->toBeFalse();
+
+    $updated = $site->fresh();
+    $settings = $updated->settings;
+    unset($settings[$choice->setting()]);
+    if ($replacement !== null) {
+        $settings[$choice->setting()] = $replacement;
+    }
+    $updated->settings = $settings;
+    $updated->save();
+    $this->travel(2)->days();
+
+    expect(app(Context::class)->site())->toBe($site)
+        ->and($consents->allows($request, $choice))->toBeFalse()
+        ->and(ReaderConsentEvent::query()->count())->toBe(1);
+})->with([
+    'disabled profiling' => ['profiling', null],
+    'revised support notice' => ['support_widget', ['notice_version' => '2026-12', 'retention_days' => 7]],
+    'shortened retention' => ['profiling', ['notice_version' => '2026-11', 'retention_days' => 1]],
+]);
+
+it('shows current notices and permits withdrawal when a read replica still offers the old policy', function (): void {
+    if (! in_array('sqlite', PDO::getAvailableDrivers(), true)) {
+        $this->markTestSkipped('The isolated primary and replica fixture requires PDO SQLite.');
+    }
+
+    $name = 'consent-primary';
+    config(['database.connections.'.$name => [
+        'driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => true,
+    ]]);
+    $directory = sys_get_temp_dir().'/kitsune-consent-'.bin2hex(random_bytes(8));
+    mkdir($directory, 0700);
+
+    try {
+        DB::usingConnection($name, function () use ($directory): void {
+            expect(app(Kernel::class)->call('migrate', ['--force' => true]))->toBe(0);
+            $world = ReaderFixture::world();
+            ReaderFixture::mode($world['publisher'], 'sign-in');
+            $site = $world['sites']['publisher'];
+            $policy = ['notice_version' => 'old', 'retention_days' => 30];
+            $site->settings = ['reader_consent_profiling' => $policy, 'reader_consent_support_widget' => $policy];
+            $site->save();
+            ReaderFixture::signIn(ReaderFixture::reader($world['publisher'], 'choice@kitsune.test'));
+            $path = '/publisher/account/privacy';
+            $this->readerPost($path, ['purpose' => 'profiling', 'decision' => 'grant', 'notice' => 'old'])->assertStatus(303);
+
+            $connection = DB::connection();
+            $connection->statement('VACUUM INTO ?', [$directory.'/replica.sqlite']);
+            $replica = new PDO('sqlite:'.$directory.'/replica.sqlite');
+            $replica->exec('PRAGMA query_only = ON');
+            $site->settings = ['reader_consent_support_widget' => ['notice_version' => 'current', 'retention_days' => 7]];
+            $site->save();
+            $connection->setReadPdo($replica);
+
+            $this->readerGet($path)->assertOk()->assertDontSee('Allowed')->assertSee('Withdraw permission')
+                ->assertSee('name="notice" value="current"', false)->assertDontSee('name="notice" value="old"', false);
+            $this->readerPost($path, ['purpose' => 'support_widget', 'decision' => 'grant', 'notice' => 'old'])->assertStatus(409);
+            $this->readerPost($path, ['purpose' => 'profiling', 'decision' => 'withdraw'])->assertStatus(303);
+            $this->readerGet($path)->assertOk()->assertDontSee('Withdraw permission');
+            expect($connection->getReadPdo())->toBe($replica)
+                ->and(DB::table('reader_consent_events')->count())->toBe(1)
+                ->and(DB::table('reader_consent_events')->useWritePdo()->count())->toBe(2);
+        });
+    } finally {
+        ReaderFixture::forget();
+        DB::purge($name);
+        (new Filesystem)->deleteDirectory($directory);
+    }
 });
 
 it('refuses forged or stale choices and missing CSRF tokens', function (): void {

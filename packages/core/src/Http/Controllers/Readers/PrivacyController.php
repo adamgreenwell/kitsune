@@ -27,20 +27,11 @@ final class PrivacyController
     public function show(Request $request, Context $context, ReaderConsents $consents): Response
     {
         $site = $context->site() ?? abort(404);
-        $choices = [];
-        foreach (ConsentPurpose::cases() as $purpose) {
-            $choices[] = [
-                'purpose' => $purpose->value,
-                'policy' => ReaderConsents::policy($site, $purpose),
-                'effective' => $consents->allows($request, $purpose),
-                'saved' => $consents->hasSavedGrant($purpose),
-            ];
-        }
 
         return ReaderPage::render($site, 'privacy', 'privacy.title', [
             'account' => ReaderLinks::path($site),
             'action' => ReaderLinks::path($site, ReaderLinks::PRIVACY),
-            'choices' => $choices,
+            'choices' => $consents->choices($request),
             'globalPrivacyControl' => GlobalPrivacyControl::requested($request),
             'saved' => $request->session()->get('kitsune.readers.privacy_saved') === true,
         ]);

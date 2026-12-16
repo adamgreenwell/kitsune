@@ -63,34 +63,67 @@ final class ReaderConsents
             return false;
         }
 
-        $site = $this->context->site();
         $key = ReaderGuard::stored($this->sessions->current()?->getKey());
+        if ($key === null) {
+            return false;
+        }
+
+        $site = $this->currentSite();
         $policy = $site === null ? null : self::policy($site, $purpose);
 
-        if ($site === null || $key === null || $policy === null) {
-            return false;
-        }
-
-        $latest = $this->latest($site, $key, $purpose);
-        $now = CarbonImmutable::now('UTC');
-
-        return $latest !== null && $latest->granted && $latest->notice_version === $policy['notice_version']
-            && $latest->expires_at !== null && $latest->expires_at->isAfter($now)
-            && $latest->recorded_at->addDays($policy['retention_days'])->isAfter($now);
+        return $site !== null && $policy !== null
+            && self::effective($this->latest($site, $key, $purpose), $policy, CarbonImmutable::now('UTC'));
     }
 
-    public function hasSavedGrant(ConsentPurpose $purpose): bool
+    /**
+     * Show the policy and decision together. A saved grant can still be withdrawn
+     * after the operator changes the notice or disables a purpose.
+     *
+     * @return list<array{purpose: string, policy: array{notice_version: string, retention_days: int}|null, effective: bool, saved: bool}>
+     */
+    public function choices(Request $request): array
     {
-        $site = $this->context->site();
+        $site = $this->currentSite();
         $key = ReaderGuard::stored($this->sessions->current()?->getKey());
-        if ($site === null || $key === null) {
-            return false;
+        $gpc = GlobalPrivacyControl::requested($request);
+        $choices = [];
+
+        foreach (ConsentPurpose::cases() as $purpose) {
+            $policy = $site === null ? null : self::policy($site, $purpose);
+            $latest = $site === null || $key === null ? null : $this->latest($site, $key, $purpose);
+            $now = CarbonImmutable::now('UTC');
+            $choices[] = [
+                'purpose' => $purpose->value,
+                'policy' => $policy,
+                'effective' => ! $gpc && $policy !== null && self::effective($latest, $policy, $now),
+                'saved' => self::saved($latest, $now),
+            ];
         }
 
-        $latest = $this->latest($site, $key, $purpose);
+        return $choices;
+    }
 
-        return $latest !== null && $latest->granted && $latest->expires_at !== null
-            && $latest->expires_at->isAfter(now());
+    private function currentSite(): ?Site
+    {
+        $site = $this->context->site();
+        if ($site === null) {
+            return null;
+        }
+
+        // Request resolution can predate a policy change or use a lagging replica.
+        return Site::query()->useWritePdo()->where('org_id', $site->org_id)->whereHas('org')->find($site->id);
+    }
+
+    private static function saved(?ReaderConsentEvent $latest, CarbonImmutable $now): bool
+    {
+        return $latest !== null && $latest->granted && $latest->expires_at !== null && $latest->expires_at->isAfter($now);
+    }
+
+    /** @param  array{notice_version: string, retention_days: int}  $policy */
+    private static function effective(?ReaderConsentEvent $latest, array $policy, CarbonImmutable $now): bool
+    {
+        return $latest !== null && self::saved($latest, $now) && $latest->notice_version === $policy['notice_version']
+            && $latest->recorded_at->addDays($policy['retention_days'])->isAfter($now);
     }
 
     /** The notice version comes from the rendered form so a stale grant cannot authorize a newer notice. */
@@ -129,9 +162,7 @@ final class ReaderConsents
             }
 
             $now = CarbonImmutable::now('UTC')->startOfSecond();
-            if ($grant && $latest !== null && $latest->granted && $latest->notice_version === $notice
-                && $latest->expires_at !== null && $latest->expires_at->isAfter($now)
-                && $latest->recorded_at->addDays($policy['retention_days'])->isAfter($now)) {
+            if ($grant && self::effective($latest, $policy, $now)) {
                 return true;
             }
 
