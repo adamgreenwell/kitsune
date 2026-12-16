@@ -124,6 +124,9 @@ final readonly class ImportJournal
         if (! array_is_list($drafts)) {
             throw new InvalidArgumentException('The projected import records must be an ordered list.');
         }
+        if ($sourceDiagnostics !== null && ! self::validDiagnosticGroups($sourceDiagnostics)) {
+            throw new InvalidArgumentException('The import source diagnostics are invalid.');
+        }
 
         $siteId = $this->siteId();
         $orgId = $this->context->orgId() ?? throw new LogicException('The import journal requires a destination Org.');
@@ -242,6 +245,34 @@ final readonly class ImportJournal
             $orgId, $siteId, $sourceKey, $adapter, $snapshot, $schemaDigest, $records, $findings, $media,
             $sourceDiagnostics['notices'] ?? [], $sourceAddress, $mediaIncluded, $sourceReview, $schemaComparison,
         );
+    }
+
+    /**
+     * ImportPlan checks each finding after projection. A misspelled group would never reach it.
+     *
+     * @param  array<array-key, mixed>  $diagnostics
+     */
+    private static function validDiagnosticGroups(array $diagnostics): bool
+    {
+        if (array_diff(array_keys($diagnostics), ['blockers', 'notices', 'row_blockers']) !== []
+            || ! is_array($diagnostics['blockers'] ?? null) || ! array_is_list($diagnostics['blockers'])
+            || ! is_array($diagnostics['notices'] ?? null) || ! array_is_list($diagnostics['notices'])
+            || (array_key_exists('row_blockers', $diagnostics) && ! is_array($diagnostics['row_blockers']))) {
+            return false;
+        }
+
+        foreach ($diagnostics['row_blockers'] ?? [] as $blockers) {
+            if (! is_array($blockers) || ! array_is_list($blockers)) {
+                return false;
+            }
+            foreach ($blockers as $blocker) {
+                if (! is_array($blocker) || array_key_exists('position', $blocker)) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 
     /**

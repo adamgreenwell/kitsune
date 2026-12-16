@@ -573,6 +573,11 @@ The operator can confirm the snapshot's exact source URL with
 `--confirm-source-url`. Unconfirmed URL observations can be reviewed, while redirect planning requires a confirmed
 source URL. The host registers the reader in PHP. Registration and projection types remain internal during qualification.
 
+Supply both `blockers` and `notices` as lists in the projection's diagnostics, using empty lists when
+there are no findings. The optional `row_blockers` map uses one-based record positions as keys. Each
+value is a list of findings with a `code` and an optional `field`. The map supplies the position.
+A misspelled group or a second position inside a row finding stops preview before a report is issued.
+
 ### Canonical source data
 
 | Section | Data supplied by the snapshot | Destination validation in Core |

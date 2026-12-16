@@ -504,7 +504,8 @@ it('holds a registered reader failure or inconsistent adapter identity before cr
     }
 })->with([true, false]);
 
-it('refuses invalid registered reader row positions before writing a report', function (int|string $position, bool $reordered = false): void {
+function previewJournalReader(array $diagnostics, bool $reordered = false): array
+{
     $path = tempnam(sys_get_temp_dir(), 'kitsune-adapter-row-finding-');
     if ($path === false) {
         throw new RuntimeException('Could not create the adapter input fixture.');
@@ -513,11 +514,7 @@ it('refuses invalid registered reader row positions before writing a report', fu
     try {
         $row = ['source_type' => 'item', 'source_id' => '0042', 'entry_type' => 'item', 'title' => 'Fixture device', 'slug' => 'fixture-device'];
         $rows = $reordered ? [1 => $row, 0 => [...$row, 'source_id' => '0043', 'slug' => 'other-device']] : [$row];
-        $projection = new DraftSourceProjection('fixture-reader:v1', hash('sha256', 'fixture'), $rows, [], [
-            'blockers' => [],
-            'notices' => [],
-            'row_blockers' => [$position => [['code' => 'fixture-fatal-row']]],
-        ], false);
+        $projection = new DraftSourceProjection('fixture-reader:v1', hash('sha256', 'fixture'), $rows, [], $diagnostics, false);
         $snapshot = Mockery::mock(MigrationSnapshot::class);
         $snapshot->shouldReceive('read')->once()->ordered()->andReturn($projection);
         $snapshot->shouldReceive('close')->once()->ordered();
@@ -532,18 +529,61 @@ it('refuses invalid registered reader row positions before writing a report', fu
             '--source' => 'fixture-catalogue', '--format' => 'fixture-reader', '--type' => ['item=catalogue'], '--complete' => true,
         ], $output);
 
-        $message = $reordered ? 'The projected import records must be an ordered list.' : 'An import row finding must identify a projected record.';
-        expect($status)->toBe(1)->and($output->fetch())->toContain($message)
-            ->not->toContain('"records"')->and(ImportSource::count())->toBe(0)->and(Entry::count())->toBe(0);
+        return [$status, $output->fetch()];
     } finally {
         unlink($path);
     }
+}
+
+it('refuses invalid registered reader row positions before writing a report', function (int|string $position, bool $reordered = false): void {
+    [$status, $output] = previewJournalReader([
+        'blockers' => [],
+        'notices' => [],
+        'row_blockers' => [$position => [['code' => 'fixture-fatal-row']]],
+    ], $reordered);
+
+    $message = $reordered ? 'The projected import records must be an ordered list.' : 'An import row finding must identify a projected record.';
+    expect($status)->toBe(1)->and($output)->toContain($message)
+        ->not->toContain('"records"')->and(ImportSource::count())->toBe(0)->and(Entry::count())->toBe(0);
 })->with([
     'zero' => [0],
     'past the final row' => [2],
     'non-integer position' => ['1.5'],
     'reordered records' => [1, true],
 ]);
+
+it('refuses malformed adapter diagnostics before a report can be approved', function (array $diagnostics): void {
+    [$status, $output] = previewJournalReader($diagnostics);
+
+    expect($status)->toBe(1)->and($output)->toContain('The import source diagnostics are invalid.')
+        ->not->toContain('"records"', 'fixture-fatal-row')
+        ->and(ImportSource::count())->toBe(0)->and(ImportExecution::count())->toBe(0)->and(Entry::count())->toBe(0);
+})->with([
+    'misspelled row blockers' => [['blockers' => [], 'notices' => [], 'row_blocker' => [1 => [['code' => 'fixture-fatal-row']]]]],
+    'omitted blockers' => [['notices' => []]],
+    'omitted notices' => [['blockers' => []]],
+    'null blockers' => [['blockers' => null, 'notices' => []]],
+    'sparse notices' => [['blockers' => [], 'notices' => [2 => ['position' => 0, 'code' => 'fixture-limit']]]],
+    'null row map' => [['blockers' => [], 'notices' => [], 'row_blockers' => null]],
+    'null row findings' => [['blockers' => [], 'notices' => [], 'row_blockers' => [1 => null]]],
+    'single finding instead of list' => [['blockers' => [], 'notices' => [], 'row_blockers' => [1 => ['code' => 'fixture-fatal-row']]]],
+    'row finding overriding its position' => [['blockers' => [], 'notices' => [], 'row_blockers' => [1 => [['position' => 0, 'code' => 'fixture-fatal-row']]]]],
+]);
+
+it('keeps declared adapter blockers and notices regardless of group order', function (): void {
+    [$status, $output] = previewJournalReader([
+        'notices' => [['position' => 0, 'code' => 'fixture-limit']],
+        'row_blockers' => [1 => [['code' => 'fixture-fatal-row', 'field' => 'title']]],
+        'blockers' => [],
+    ]);
+    $plan = ImportPlan::restore($output);
+
+    expect($status)->toBe(1)->and($plan->complete)->toBeFalse()
+        ->and($plan->findings)->toBe([['position' => 1, 'code' => 'fixture-fatal-row', 'field' => 'title']])
+        ->and($plan->sourceNotices)->toBe([['position' => 0, 'code' => 'fixture-limit']])
+        ->and(fn () => $this->journal->apply($output, $plan->digest()))->toThrow(DomainException::class)
+        ->and(ImportSource::count())->toBe(0)->and(Entry::count())->toBe(0);
+});
 
 it('rejects duplicate members in a reviewed inline image inventory', function (): void {
     $inventory = '[{"source_type":"post","source_id":"17","source_id":"18","body_sha256":"'.str_repeat('a', 64)
