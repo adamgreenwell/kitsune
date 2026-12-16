@@ -20,12 +20,14 @@ $note = $fixture->inSite($fixture->site, fn () => Note::create(['slug' => 'hando
 $fixture->assertSiteIsolation(fn (): bool => Note::whereKey($note->getKey())->exists());
 ```
 
-The callback makes a fresh query or request under the active context. The assertion
-checks the owning Site, a sibling Site, a Site owned by another Org, an Org with no
-Site selected, and missing context. Use `assertOrgIsolation()` for Org-owned
-records. It expects access from sibling Sites and from the owning Org alone. Both
-helpers restore the previous scope after each call, including when a callback
-throws.
+Make a fresh query or request inside the callback on every call. Use
+`assertSiteIsolation()` for records visible only to the owning Site. Use
+`assertOrgIsolation()` for records also visible to sibling Sites and to the owning
+Org when no Site is selected.
+
+Both helpers check that another Org cannot read the record, with or without a
+Site selected. They also check that a caller with no Org or Site cannot read it.
+Each call restores the previous scope, even when the callback throws.
 
 Also test permissions, route binding, write refusal, and module enablement through
 the extension’s own entry points. Include checks for records shared across an Org
