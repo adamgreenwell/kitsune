@@ -2,7 +2,7 @@
 
 **Answers:** [ADR-018](decision-log.md#adr-018--product-internationalization-is-a-requirement-not-a-nice-to-have)'s open spike, issue #12.
 **Created:** 2026-09-08
-**Status:** Measured against Filament **v5.7.8**. Every number below came from a command; the commands are named so they can be re-run.
+**Status:** The original audit used Filament **v5.7.8**. Later checks identify their own versions and scope.
 
 ---
 
@@ -52,7 +52,8 @@ tiles (2026-10-09)*; the only CSS is those pages' own inline styles. The admin i
 not be a Livewire field — Filament's own field and button classes, one inline Alpine attribute that disables its button
 on submit, and no stylesheet. It earns its own conformance: axe with the modal open and in live mode, a keyboard-only
 path, and the page in the accessibility and RTL scans (`credentials.spec.js`, `accessibility.spec.js`, `rtl.spec.js`).
-Inherited and recorded: Filament's action modals do not restore focus when they close.
+The original check found focus missing after dismissal. The [dialog follow-up](#dialog-focus-after-dismissal)
+distinguishes closing during the opening transition from closing after focus enters the form.
 
 *Amended 2026-10-07 (ADR-040, entitlements):* the owner's entitlements page is Filament's own table, filters, badges and
 modals, and adds no view. Two choices of its own: an absent end reads as ordinary text (`SiteTime::columnOr()`),
@@ -344,6 +345,7 @@ Automation answered question 2 of ADR-018 and only part of question 1. What rema
 
 1. **Drive the entry editor with a screen reader** — NVDA on Windows and VoiceOver on macOS at minimum. Create an entry, fill a rich-text field, attach a relation, save, and recover from a validation error. Record what is unusable rather than what is imperfect.
 2. **Drive it with the keyboard only**, including the create-field modal whose Settings section rebuilds on type change.
+   Check where the next Tab lands after changing the type. Include the [dialog dismissal checks](#dialog-focus-after-dismissal).
 3. **Have someone who reads Arabic or Hebrew use the admin.** Mirrored geometry is measurable; whether the interface *reads* is not.
 4. **Press a private media tile with NVDA and VoiceOver** (*added 2026-10-09, ADR-042 decisions 39–42*) — signed in,
    after its grant is revoked, and signed out. Record what is heard: whether the description and the live region are
@@ -368,4 +370,47 @@ Automation answered question 2 of ADR-018 and only part of question 1. What rema
    announcement, modal reading order and focus after the fresh page load. Ask an Arabic or Hebrew reader whether
    mixed blueprint handles, Org names and English fallback declarations are understandable. These checks remain open.
 
-Until those happen, the honest claim is the one at the top of this document: no detectable failures, on a surface that is almost entirely inherited. That is a good starting position and it is not a conformance statement, and ADR-018 is explicit that a boilerplate conformance claim is exactly what this project will not make.
+Record each human pass separately in [#41](https://github.com/adamgreenwell/kitsune/issues/41). Include the build,
+OS, browser and versions, locale, input method and any assistive technology and version. Identify the task, the
+step reached, what the tester saw or heard and whether they could finish without help. Record untried steps
+as untested. Omit real addresses, private filenames, credentials and sign-in links.
+
+A clean axe scan covers only the rules and page states it tested. Keep the manual findings alongside the scan results. ADR-018 requires evidence before making a conformance claim.
+
+### Dialog focus after dismissal
+
+A keyboard user should be able to dismiss a dialog and continue from the control that opened it.
+On a disposable Site, use an owner account and leave both forms empty. Use **Comp** in Entitlements
+and, if a test credential slot is available, **Set** in Credentials. Skip the credential check if there
+is no test slot. Record each action and dismissal separately.
+
+1. Tab to the button and press Enter. Wait until the first field has focus. Press Escape.
+2. Open the same dialog again. Wait for the field, Tab to **Cancel** and press Enter.
+3. Reopen the dialog and press Escape as it appears, before focus reaches **Reader** or **Value**.
+   If the field already has focus or Escape arrives before the dialog opens, record that timing separately.
+4. After each close, check focus once the dialog has disappeared. Record the focused control and where
+   the next Tab lands. If focus vanishes, record how the tester found their place again.
+
+**Scripted check, 16 December 2026.** A disposable SQLite installation at
+[`ffe709f1`](https://github.com/adamgreenwell/kitsune/commit/ffe709f101bbd721c10dd5474b502883e5b82b8b)
+used Filament 5.12.6 and Livewire 4.4.13 with its stock minified script. Playwright sent keyboard input
+on macOS in Chrome 158, Firefox 162 and WebKit 27.2. WebKit used Option-Tab. After the field received
+focus, all 36 dismissals returned focus to the opening button. Each browser ran three Escape and three
+Cancel checks per dialog.
+
+During opening, focus sometimes moved into the closing dialog and fell to the page body. This happened
+with **Comp** in all three browsers and **Set** in WebKit. Of 90 timed Escape presses, 79 arrived before
+field focus and seven of those lost focus. The other 11 arrived after field focus. These trials deliberately
+targeted the transition and cannot estimate how often a user will encounter the problem.
+
+**Early Escape in Comp and Set.** The [investigation](https://github.com/adamgreenwell/kitsune/issues/41)
+traced the late focus change to Alpine Focus in Livewire. On these two dialogs, Kitsune now lets the
+pending focus trap activate before Filament closes the dialog. If autofocus never arrives, a short
+timeout still lets Escape dismiss it. Other dialogs retain their existing behavior.
+
+The [browser regression](../e2e/accessibility.spec.js) sends Escape between scheduling the trap and
+moving focus. It holds the close request so a fast server cannot hide the problem. It checks that focus
+stays out of the closing dialog, returns to the opening button and moves to the same next control on Tab
+as before opening. Repeat the human keyboard and screen-reader checks above, including what is announced
+during a quick dismissal. If another dialog loses focus, try waiting for the first field before Escape
+and record both outcomes.

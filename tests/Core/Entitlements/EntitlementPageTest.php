@@ -1232,10 +1232,13 @@ it('keeps every stored value out of attributes and markup', function (): void {
         expect(str_contains($source, $sink))->toBeFalse("the page reaches {$sink}");
     }
 
-    // Every one of Filament's attribute bags: extraAttributes, extraCellAttributes, extraModalWindowAttributes … — but
-    // the address column's one static direction (ADR-037 decision 2): exactly that literal, once, and nothing else.
+    // Only the address direction and Comp's empty dismissal marker may reach Filament's
+    // unescaped attribute bags. Require each literal once and reject every other call.
     $direction = "->extraAttributes(['dir' => 'auto'])";
+    $dismissal = "->extraModalWindowAttributes(['x-kitsune-modal-dismissal' => ''])";
 
-    expect(substr_count($source, $direction))->toBe(1)
-        ->and(preg_match('/extra\w*Attributes\s*\(/i', str_replace($direction, '', $source)))->toBe(0);
+    expect(Entitlements::compAction()->getExtraModalWindowAttributes())->toBe(['x-kitsune-modal-dismissal' => ''])
+        ->and(substr_count($source, $direction))->toBe(1)
+        ->and(substr_count($source, $dismissal))->toBe(1)
+        ->and(preg_match('/extra\w*Attributes\s*\(/i', str_replace([$direction, $dismissal], '', $source)))->toBe(0);
 });

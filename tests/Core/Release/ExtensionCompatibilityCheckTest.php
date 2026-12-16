@@ -354,6 +354,40 @@ it('does not treat a prose mention of an internal annotation as the annotation',
     ['class Document', '/** Not @internal */ class Document'],
 ]);
 
+it('checks the declaration of a retained enum case even when the consumer can still use it', function (string $declaration, bool $exposed): void {
+    file_put_contents($this->dir.'/contract.php', $this->source."\n".$declaration);
+    $probe = <<<'PHP'
+        <?php
+        require $argv[1];
+        if (Kitsune\CompatibilityFixture\Layout::Compact->name !== 'Compact') {
+            throw new RuntimeException('The layout changed.');
+        }
+        echo "compatible\n";
+        PHP;
+    foreach (['published', 'candidate'] as $release) {
+        file_put_contents($this->dir.'/'.$release.'/layout.php', $probe);
+    }
+
+    $case = 'Kitsune\CompatibilityFixture\Layout::Compact';
+    $inventory = ['release' => '1.2.0', 'exports' => [
+        ['name' => $case, 'kind' => 'enum_case', 'probe' => 'layout', 'probe_sha256' => hash('sha256', $probe), 'status' => 'stable'],
+    ]];
+    $report = runExtensionCompatibilityFixture($this->dir, $inventory, $inventory);
+
+    if ($exposed) {
+        expect($report->getExitCode())->toBe(0)->and($report->getErrorOutput())->toBe('');
+    } else {
+        expect($report->getExitCode())->toBe(1)->and($report->getErrorOutput())->toContain('does not expose '.$case);
+    }
+})->with([
+    ['enum Layout { case Compact; }', true],
+    ['enum Layout { /** Not @internal */ case Compact; }', true],
+    ['enum Layout { /** @internal */ case Compact; }', false],
+    ['enum Layout: int { /** A private layout. @internal */ case Compact = 1; }', false],
+    ['/** @internal */ enum Layout { case Compact; }', false],
+    ['enum Layout { case compact; }', false],
+]);
+
 it('refuses forgetting a deprecated export or changing its retained consumer', function (): void {
     $published = $this->candidate;
     $next = $published;

@@ -54,6 +54,7 @@ final readonly class ScopeFixture
         Assert::assertFalse($this->inSite($this->sibling, $visible), 'A sibling Site must be refused.');
         Assert::assertFalse($this->inSite($this->foreign, $visible), 'Another Org must be refused.');
         Assert::assertFalse(self::withContext(null, $this->site->org, $visible), 'An Org context alone must be refused.');
+        Assert::assertFalse(self::withContext(null, $this->foreign->org, $visible), 'Another Org without a Site must be refused.');
         Assert::assertFalse(self::withContext(null, null, $visible), 'Missing scope must be refused.');
     }
 
@@ -64,6 +65,7 @@ final readonly class ScopeFixture
         Assert::assertTrue($this->inSite($this->sibling, $visible), 'Sites in the owning Org must see the record.');
         Assert::assertTrue(self::withContext(null, $this->site->org, $visible), 'The owning Org may read without a Site.');
         Assert::assertFalse($this->inSite($this->foreign, $visible), 'Another Org must be refused.');
+        Assert::assertFalse(self::withContext(null, $this->foreign->org, $visible), 'Another Org without a Site must be refused.');
         Assert::assertFalse(self::withContext(null, null, $visible), 'Missing scope must be refused.');
     }
 
