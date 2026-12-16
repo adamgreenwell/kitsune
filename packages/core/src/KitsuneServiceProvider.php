@@ -403,6 +403,7 @@ final class KitsuneServiceProvider extends ServiceProvider
                 ->loadedOnRequest(),
             Js::make('kitsune-select-value-direction', __DIR__.'/../resources/js/select-value-direction.js'),
             Js::make('kitsune-bulk-selection-recovery', __DIR__.'/../resources/js/bulk-selection-recovery.js'),
+            Js::make('kitsune-modal-dismissal', __DIR__.'/../resources/js/modal-dismissal.js'),
         ], BlockDirectionPlugin::PACKAGE);
 
         $filamentVersion = InstalledVersions::getVersion('filament/support');

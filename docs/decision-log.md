@@ -4254,6 +4254,8 @@ unnumbered, so these are not #181's "answer 1".
 - An address is shown in its one stored spelling, `EmailAddress::normalise()`, or not at all.
 - `dir="auto"` on the column, the page's one extra attribute: in an RTL paragraph `12345@gmail.com` is drawn
   `gmail.com@12345` (*M8*).
+  *Amended 2026-12-16 (#41). The Comp dialog also carries an empty, static dismissal marker
+  (ADR-040). The address column still has only its direction attribute.*
 - The site's `reader_accounts` mode does not matter: identity is per org, and the mode governs the public front door.
 - **No header of core's.** The page's GET is `no-store` already: Livewire's back-button middleware sends
   `no-cache, must-revalidate, no-store, max-age=0, private` on every page that renders a component — the dashboard's
@@ -6441,6 +6443,10 @@ through the panel's own membership-scoped user model, building no class a row na
   shown, is in its own column alone, as text; that column carries the page's one extra attribute, a static
   `dir="auto"`, and `copyable()` and `url()` join the swept sinks (ADR-037, as built, 2026-10-10).* A stored `e2e"onfocus=…` renders
   as text in the browser, with nothing injected, in the table and in both of its modals.
+  *Amended 2026-12-16 (#41). The Comp dialog also accepts the literal `x-kitsune-modal-dismissal=""`
+  so an early Escape returns focus to the opening button. The marker takes no expression or stored
+  value. The Entitlements page test allows exactly these two static attribute calls and verifies
+  the attributes Filament receives for Comp.*
 - ⚠️ **Every read that binds a filter's value carries its SQLSTATE alone**, as the writer's doors do: the count and the
   page a render makes, the row an action resolves, and four selection and count reads that nothing on the page calls
   and a browser can call by name (review) — a `QueryException` or a `DeadlockException` interpolates its bindings into

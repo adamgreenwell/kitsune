@@ -506,6 +506,7 @@ final class Entitlements extends Page implements HasTable
     public static function compAction(): Action
     {
         return Action::make('comp')
+            ->extraModalWindowAttributes(['x-kitsune-modal-dismissal' => ''])
             ->label(__('kitsune::entitlements.comp.action'))
             ->authorize(static fn (): bool => self::canAccess())
             // The writer owns its transaction, and a host's `databaseTransactions()` would hold the site's lock till commit.
