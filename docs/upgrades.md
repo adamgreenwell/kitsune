@@ -63,6 +63,19 @@ nor the contents of the persisted configuration. It grants no permission to migr
 installation. Follow the [versioning policy](versioning-and-upgrades.md#which-installations-may-upgrade)
 for the exact path, backup and rehearsal evidence.
 
+### Check a page that was open before the upgrade
+
+Native and Docker bundles keep compiled Blade templates in a build-specific subdirectory of
+`storage/framework/views`. If you set `VIEW_COMPILED_PATH`, give the runtime user permission to
+create a subdirectory there. The source commit and the bundled Composer lock determine its name.
+Source checkouts and applications that install Core through Composer keep their own configuration.
+
+Before switching, open a form in the current release. After switching, load that page again and
+check the new fields and messages. Test a submission from the old page with disposable data in
+the rehearsal. Verify the result against the saved data. A correct HTTP status can accompany a
+stale form. Keep the earlier build's compiled views while it remains a rollback target. Account
+for these directories when sizing backups of persistent storage.
+
 ## Docker on a local engine
 
 Use the reviewed [Docker profile](../deploy/self-host/docker/README.md) on a local Unix-socket

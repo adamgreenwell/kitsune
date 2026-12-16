@@ -1961,6 +1961,19 @@ installation ships the audited operator commands for first-owner setup and Site 
 An operator who needs an interactive maintenance shell can declare Tinker in the host application's
 own Composer manifest.
 
+### Amendment — Isolate compiled Blade views in self-host bundles, 2026-12-16 (#218)
+
+The native and Docker archives normalize file timestamps for reproducible builds. Their persistent
+storage outlives the code. On an Ubuntu upgrade rehearsal, the new privacy form had timestamp zero
+and Laravel reused the previous compiled template at the same path. A grant from the old form
+correctly returned HTTP 409, but even a fresh page lacked the field required to submit a new choice.
+
+Apply ADR-034's separation of compiled views to both self-host formats. The builder generates
+`config/view.php` with a directory keyed by source commit and runtime lock digest. A dependency
+update alone can change a template. Keep the configured parent directory and leave previous caches
+intact for recovery. The builder refuses a collision with application configuration. This adds
+storage per build and avoids clearing shared files or changing archive timestamps.
+
 ---
 
 ## ADR-027 — The resource floor is a designed constraint, with a number
