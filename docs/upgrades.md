@@ -271,8 +271,19 @@ migration has begun, it verifies and restores the backup and retains the failed 
 for diagnosis. Recovery refuses an attempt that has reached traffic publication.
 
 After the private check, run `publish-native` with the same inputs as `confirm-native-private`.
-It records `opening_traffic` before unmasking either service, starts PHP-FPM and Nginx, and confirms
-both health routes on the installed loopback listener. If publication stops partway through, repeat
+The command checks `/etc/nginx/conf.d/kitsune.conf` against the current and original installer
+templates for the installed PHP-FPM version. It also checks that Nginx includes that file
+and serves only the managed loopback server. Edits, extra server blocks and invalid includes
+stop publication before `opening_traffic`. Preserve any host-specific settings and review the
+effective configuration with `sudo nginx -T` locally. Keep the output private. You can still
+recover while the journal reads `activated`.
+
+After recording `opening_traffic`, the command replaces an unchanged original template with the
+[current upload limits](../deploy/self-host/native/README.md#upload-limits) while both services
+are still masked. It checks the full Nginx configuration before unmasking the services, starts
+PHP-FPM and Nginx, then confirms both health routes on the installed loopback listener.
+
+If publication stops partway through, repeat
 the same signed command to finish forward. If it keeps failing, close ingress and inspect the
 installed service configuration and journal before retrying. The recovery command refuses once `opening_traffic` is
 recorded, since the new release may already have accepted writes. Target installation qualification

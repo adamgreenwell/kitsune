@@ -28,6 +28,8 @@ final class SelfHostNativeHost
 
     private const LOCK = '/run/lock/kitsune-native-install.lock';
 
+    private const NGINX = '/etc/nginx/conf.d/kitsune.conf';
+
     private const SYSTEMD_UNITS = '/etc/systemd/system';
 
     public static function migrate(
@@ -124,8 +126,17 @@ final class SelfHostNativeHost
                 if ($journal->state()['phase'] === SelfHostUpgradeJournal::ACTIVATED) {
                     self::requireFence($php, $host['uid']);
                 }
+                // Check the active includes while recovery is still possible.
+                $installed = Files::control(self::NGINX, 16384);
+                self::nginxUploadUpdate($php, $installed);
+                self::requireManagedNginx($installed);
             },
-            static function () use ($php): void {
+            static function () use ($php, $host): void {
+                // From opening_traffic onward retries only finish forward. Leave
+                // the origin configuration intact throughout the recovery window.
+                self::applyNginxUploadUpdate($php, $host['uid']);
+                SelfHostNativeUpgrade::sync(dirname(self::NGINX));
+                self::requireManagedNginx(self::nginxConfiguration($php));
                 self::runSystemctl('unmask', "php$php-fpm.service", 'nginx.service');
                 self::runSystemctl('start', "php$php-fpm.service");
                 self::runSystemctl('start', 'nginx.service');
@@ -133,21 +144,93 @@ final class SelfHostNativeHost
             static fn () => self::verifyInstalledService($php));
     }
 
+    private static function nginxConfiguration(string $php): string
+    {
+        $template = Files::control(dirname(__DIR__, 2).'/deploy/self-host/native/nginx.conf', 16384);
+
+        return str_replace('@PHP_VERSION@', $php, $template);
+    }
+
+    /** @internal Only the original installer template, rendered for the same FPM socket, may be replaced. */
+    public static function nginxUploadUpdate(string $php, string $installed): ?string
+    {
+        $original = match ($php) {
+            '8.4' => 'ee6eba1a6af2e2bd63762df818c6dccd763ce9f1c709f033cc324eae35012e9e',
+            '8.5' => '9a845fee8aaaec3e4b23ae19e7f9ec32ffbc72dfd81c3e4420b0cac2851ceb28',
+            default => throw new RuntimeException('Unsupported native PHP-FPM version.'),
+        };
+        $configuration = self::nginxConfiguration($php);
+        if ($installed === $configuration) {
+            return null;
+        }
+        if (hash('sha256', $installed) !== $original) {
+            throw new RuntimeException('Review the modified native Nginx configuration before publishing.');
+        }
+
+        return $configuration;
+    }
+
+    private static function applyNginxUploadUpdate(string $php, int $uid): void
+    {
+        $installed = Files::control(self::NGINX, 16384);
+        $updated = self::nginxUploadUpdate($php, $installed);
+        if ($updated === null) {
+            return;
+        }
+
+        self::requireFence($php, $uid);
+        $directory = dirname(self::NGINX);
+        $mode = fileperms(self::NGINX);
+        if ($mode === false) {
+            throw new RuntimeException('Could not inspect the native Nginx configuration permissions.');
+        }
+        $pending = tempnam($directory, '.kitsune-upload-');
+        if ($pending === false) {
+            throw new RuntimeException('Could not stage the native Nginx configuration.');
+        }
+        try {
+            if (dirname($pending) !== $directory || file_put_contents($pending, $updated) !== strlen($updated)
+                || ! chmod($pending, $mode & 0644)) {
+                throw new RuntimeException('Could not stage the native Nginx configuration.');
+            }
+            SelfHostNativeUpgrade::sync($pending);
+            self::requireOwnedPath(self::NGINX, 0100000, 0022);
+            if (Files::control(self::NGINX, 16384) !== $installed || ! rename($pending, self::NGINX)) {
+                throw new RuntimeException('Could not replace the original native Nginx configuration.');
+            }
+        } finally {
+            if (is_file($pending)) {
+                unlink($pending);
+            }
+        }
+    }
+
+    private static function requireManagedNginx(string $configuration): void
+    {
+        $expanded = self::readHostCommand(['/usr/sbin/nginx', '-T'], 524288);
+        if (Files::control(self::NGINX, 16384) !== $configuration) {
+            throw new RuntimeException('The managed Nginx configuration changed during inspection.');
+        }
+        self::requireExclusiveServer($configuration, $expanded);
+    }
+
+    /** @internal Verify the installed file is included and no other server is enabled. */
+    public static function requireExclusiveServer(string $configuration, string $expanded): void
+    {
+        $managed = self::NGINX;
+        $directives = preg_replace('/#[^\n]*/', '', $expanded) ?? '';
+        if (! str_contains($expanded, "# configuration file $managed:\n".$configuration)
+            || preg_match_all('/(?:^|[\s;{}])server\s*\{/', $directives) !== 1) {
+            throw new RuntimeException('The installed Nginx configuration does not exclusively serve the managed native application.');
+        }
+    }
+
     private static function verifyInstalledService(string $php): void
     {
         foreach (["php$php-fpm.service", 'nginx.service'] as $unit) {
             self::runSystemctl('is-active', '--quiet', $unit);
         }
-        $managed = '/etc/nginx/conf.d/kitsune.conf';
-        $template = Files::control(dirname(__DIR__, 2).'/deploy/self-host/native/nginx.conf', 16384);
-        $configuration = str_replace('@PHP_VERSION@', $php, $template);
-        $expanded = self::readHostCommand(['/usr/sbin/nginx', '-T'], 524288);
-        $directives = preg_replace('/#[^\n]*/', '', $expanded) ?? '';
-        if (Files::control($managed, 16384) !== $configuration
-            || ! str_contains($expanded, "# configuration file $managed:\n".$configuration)
-            || preg_match_all('/(?:^|[\s;{}])server\s*\{/', $directives) !== 1) {
-            throw new RuntimeException('The installed Nginx configuration does not exclusively serve the managed native application.');
-        }
+        self::requireManagedNginx(self::nginxConfiguration($php));
 
         $pid = trim(self::readHostCommand(['/usr/bin/systemctl', '--system', 'show', '--value', '--property=MainPID', 'nginx.service'], 64));
         $listeners = self::readHostCommand(['/usr/bin/ss', '-H', '-ltnp', '( sport = :8080 )'], 16384);
@@ -257,7 +340,7 @@ final class SelfHostNativeHost
         foreach ([self::JOURNAL, self::BACKUPS] as $directory) {
             self::requireOwnedPath($directory, 0040000, 0077);
         }
-        $nginx = '/etc/nginx/conf.d/kitsune.conf';
+        $nginx = self::NGINX;
         self::requireOwnedPath($nginx, 0100000, 0022);
         $configuration = Files::control($nginx, 16384);
         if (preg_match_all('~^\s*fastcgi_pass unix:/run/php/php(8\.[45])-fpm\.sock;\s*$~m', $configuration, $versions) !== 1

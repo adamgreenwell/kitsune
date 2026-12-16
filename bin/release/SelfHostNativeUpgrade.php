@@ -562,7 +562,8 @@ final class SelfHostNativeUpgrade
         return @lstat($path) !== false;
     }
 
-    private static function sync(string $path): void
+    /** @internal Flush a native cutover file or directory before starting services. */
+    public static function sync(string $path): void
     {
         $handle = @fopen($path, 'rb');
         if ($handle === false) {
