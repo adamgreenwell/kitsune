@@ -14,6 +14,7 @@ use InvalidArgumentException;
 use PropertyHookType;
 use ReflectionClass;
 use ReflectionEnum;
+use ReflectionEnumUnitCase;
 use ReflectionException;
 use ReflectionMethod;
 use ReflectionProperty;
@@ -194,7 +195,7 @@ final readonly class ExtensionContract
                 'interface' => $type->isInterface(),
                 'trait' => $type->isTrait(),
                 'enum' => $type->isEnum(),
-                'enum_case' => $type->isEnum() && (new ReflectionEnum($owner))->hasCase($member),
+                'enum_case' => $type->isEnum() && ! self::isInternal((new ReflectionEnum($owner))->getCase($member)),
                 'method', 'protected_method' => $type->hasMethod($member)
                     && self::visibleMethod($type->getMethod($member), $kind),
                 'property' => $type->hasProperty($member) && self::visibleProperty($type->getProperty($member)),
@@ -217,8 +218,8 @@ final readonly class ExtensionContract
             && ! self::isInternal($property) && ! self::isInternal($property->getDeclaringClass());
     }
 
-    /** @param ReflectionClass<object>|ReflectionMethod|ReflectionProperty $symbol */
-    private static function isInternal(ReflectionClass|ReflectionMethod|ReflectionProperty $symbol): bool
+    /** @param ReflectionClass<object>|ReflectionEnumUnitCase|ReflectionMethod|ReflectionProperty $symbol */
+    private static function isInternal(ReflectionClass|ReflectionEnumUnitCase|ReflectionMethod|ReflectionProperty $symbol): bool
     {
         return preg_match('~(?:^/\*\*|^\h*\*)\h*@internal(?=\s|\*/|$)|^(?:/\*\*|\h*\*)[^\r\n]*[.!?]\h+@internal\h*(?:\*/)?$~m', (string) $symbol->getDocComment()) === 1;
     }
