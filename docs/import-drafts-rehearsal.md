@@ -48,6 +48,11 @@ The source review summary shows each reported section's state and observation co
 findings about incomplete coverage. Version 1 reports show `coverage` as `null`. Approve the
 original report with `digest` after reviewing its full details.
 
+If a reader marks a value as reviewed rich text, preview checks that the destination stores a single
+inline rich-text value and that sanitizing it leaves the reviewed HTML unchanged. A
+`reviewed-rich-text-mismatch` finding identifies the row and field. Check the field mapping and the
+reviewed markup, then preview again. Apply repeats this check for saved reports.
+
 WordPress findings can include a source field name.
 `invalid-field-values` can identify a declared destination field. Keep the exact report and
 approved digest for status checks and restarts. The status output reports committed draft and relation actions.

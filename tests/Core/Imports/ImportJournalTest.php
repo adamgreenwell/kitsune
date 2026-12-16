@@ -2153,6 +2153,52 @@ it('preserves explicitly empty optional ACF numbers and image references', funct
     expect(array_column($preview($meta)->findings, 'code'))->toBe(['required-relation-missing']);
 });
 
+it('holds reviewed rich text during adapter preview when apply would refuse the field', function (string $type, string $value): void {
+    $storage = FieldStorage::create([
+        'handle' => 'summary', 'type' => $type, 'settings' => [], 'pii_class' => 'none', 'cardinality' => 1,
+    ]);
+    Field::create(['entry_type_id' => $this->type->id, 'field_storage_id' => $storage->id, 'label' => 'Summary']);
+    $first = ['entry_type' => 'item', 'source_type' => 'item', 'source_id' => '1', 'title' => 'First', 'slug' => 'first'];
+    $second = [
+        'entry_type' => 'item', 'source_type' => 'item', 'source_id' => '2', 'title' => 'Second', 'slug' => 'second',
+        'values' => (object) ['summary' => $value], 'reviewed_rich_text' => ['summary'],
+    ];
+    $projection = new DraftSourceProjection('fixture-reader:v1', hash('sha256', $value), [$first, $second], [],
+        ['blockers' => [], 'notices' => []], false);
+    $plan = $this->journal->previewProjection('catalogue', $projection, ['item' => $this->type->id], true, null);
+
+    expect($plan->findings)->toBe([['position' => 2, 'code' => 'reviewed-rich-text-mismatch', 'field' => 'summary']])
+        ->and($plan->complete)->toBeFalse()
+        ->and($plan->records)->toHaveCount(1)
+        ->and($plan->report())->not->toContain($value)
+        ->and(fn () => $this->journal->apply($plan->report(), $plan->digest()))->toThrow(DomainException::class, 'incomplete report')
+        ->and(Entry::count())->toBe(0)
+        ->and(ImportSource::count())->toBe(0);
+})->with([
+    'plain text destination' => ['text', 'Reviewed paragraph'],
+    'markup would change' => ['rich_text', '<p class="intro">Reviewed paragraph</p>'],
+]);
+
+it('still checks reviewed rich text on apply for a report saved before preview validated the field', function (): void {
+    $storage = FieldStorage::create([
+        'handle' => 'summary', 'type' => 'text', 'settings' => [], 'pii_class' => 'none', 'cardinality' => 1,
+    ]);
+    Field::create(['entry_type_id' => $this->type->id, 'field_storage_id' => $storage->id, 'label' => 'Summary']);
+    $row = journalFixtureDraft($this->type) + ['values' => (object) ['summary' => 'Reviewed paragraph']];
+    $plain = $this->journal->preview('catalogue', 'fixture-reader:v1', hash('sha256', 'fixture'), [$row], true);
+    $report = json_decode($plain->report(), flags: JSON_THROW_ON_ERROR);
+    $report->records[0]->reviewed_rich_text = ['summary'];
+    $saved = ImportPlan::restore(json_encode($report, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+
+    expect(fn () => $this->journal->apply($saved->report(), $saved->digest()))
+        ->toThrow(DomainException::class, 'Reviewed rich text no longer matches')
+        ->and(Entry::count())->toBe(0)
+        ->and(ImportSource::count())->toBe(0);
+
+    $this->journal->apply($plain->report(), $plain->digest());
+    expect(Entry::sole()->values['summary'])->toBe('Reviewed paragraph');
+});
+
 it('validates custom fields through the same contract as the Site API in both formats', function (): void {
     foreach ([
         ['summary', 'text', [], true],
