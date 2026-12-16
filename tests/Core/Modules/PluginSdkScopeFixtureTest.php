@@ -49,6 +49,30 @@ it('fails when the same probe observes a sibling Site or another Org', function 
         ->and($context->orgId())->toBe($fixture->site->org_id);
 })->with(['sibling', 'foreign']);
 
+it('rejects a Site probe that also grants access to a foreign Org without a Site', function (): void {
+    $fixture = ScopeFixture::create();
+    $context = app(Context::class)->setSite($fixture->sibling);
+
+    expect(fn () => $fixture->assertSiteIsolation(
+        fn (): bool => $context->siteId() === $fixture->site->id
+            || (! $context->hasSite() && $context->orgId() === $fixture->foreign->org_id),
+    ))->toThrow(AssertionFailedError::class, 'Another Org without a Site')
+        ->and($context->site())->toBe($fixture->sibling)
+        ->and($context->orgId())->toBe($fixture->sibling->org_id);
+});
+
+it('rejects an Org probe that trusts any selected Org when no Site is active', function (): void {
+    $fixture = ScopeFixture::create();
+    $context = app(Context::class)->setOrg($fixture->site->org);
+
+    expect(fn () => $fixture->assertOrgIsolation(
+        fn (): bool => $context->orgId() === $fixture->site->org_id
+            || (! $context->hasSite() && $context->hasOrg()),
+    ))->toThrow(AssertionFailedError::class, 'Another Org without a Site')
+        ->and($context->site())->toBeNull()
+        ->and($context->orgId())->toBe($fixture->site->org_id);
+});
+
 it('preserves nested scope and propagates probe errors', function (): void {
     $fixture = ScopeFixture::create();
     $context = app(Context::class);
