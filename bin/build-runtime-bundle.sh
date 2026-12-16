@@ -159,6 +159,12 @@ while IFS= read -r name; do
   diff -qr "../packages/$name" "vendor/kitsune/$name" >/dev/null || refuse "Kitsune package differs from the source commit: $name"
 done < "$work/packages"
 
+# Both installers reuse storage, and the archive normalizes every template timestamp to zero.
+php -r '
+    require $argv[1]."/release/RuntimeViewConfig.php";
+    Kitsune\Release\RuntimeViewConfig::install(getcwd(), $argv[2], $argv[3]);
+' "$builder_root" "$commit" "$lock_digest"
+
 APP_ENV=production LOG_CHANNEL=stderr php artisan package:discover --no-interaction
 APP_ENV=production LOG_CHANNEL=stderr php artisan filament:assets --no-interaction
 [[ ! -e .env && ! -e database/database.sqlite ]] || refuse 'the build created runtime state'
