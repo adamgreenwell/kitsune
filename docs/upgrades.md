@@ -47,6 +47,12 @@ Earlier Docker receipts record only the source commit. A versioned Docker
 receipt also identifies the exact release archive and manifest. The local image still needs to be matched
 to the volume and verified release evidence.
 
+Two application archives built from the same Git commit can contain different runtime dependencies.
+Keep each archive with its signed manifest and signature, even when both builds use the same filename.
+Check the installed release against the origin before selecting the target. If a rebuild changes the
+archive digest, use the signed upgrade workflow. A matching commit alone cannot establish that a
+dependency fix is installed.
+
 To check the proposed release, supply its exact application archive and both the origin and target
 manifests signed by the pinned release key. The key and its fingerprint come from an independent
 trusted source. Pass the target machine's platform explicitly.

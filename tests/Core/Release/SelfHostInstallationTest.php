@@ -372,6 +372,41 @@ it('matches native receipts by version, source, platform and archive digest', fu
     }
 });
 
+it('distinguishes runtime rebuilds from one commit even when the archive name and size match', function (): void {
+    require_once dirname(__DIR__, 3).'/bin/release/SelfHostUpgradePlan.php';
+    $source = str_repeat('a', 40);
+    $name = 'application-arm64.tar.gz';
+    $archive = $this->fixtureRoot.'/'.$name;
+    $original = 'runtime-1';
+    $rebuilt = 'runtime-2';
+    $origin = Manifest::parse(selfHostManifest('v1.0.0-test.1', $source, $name, $original));
+    $target = Manifest::parse(selfHostManifest('v1.0.0-test.2', $source, $name, $rebuilt));
+    $native = [
+        'mode' => 'native', 'state' => 'installed', 'version' => $origin->version,
+        'source' => $source, 'archive_sha256' => hash('sha256', $original),
+    ];
+    $docker = array_replace($native, ['mode' => 'docker', 'manifest_sha256' => hash('sha256', $origin->bytes())]);
+    $plan = static fn (array $receipt): array => SelfHostUpgradePlan::build($receipt, $origin, $target, $archive, 'linux-arm64');
+
+    $this->fixtureStorage->write($name, $original, new Config);
+    expect(fn () => $plan($native))->toThrow(InvalidArgumentException::class, 'checksum refused');
+
+    $this->fixtureStorage->write($name, $rebuilt, new Config);
+    $transition = $plan($native);
+    expect($transition['decision'])->toBe('transition_requires_admission')
+        ->and($transition['upgrade_admitted'])->toBeFalse()
+        ->and($transition['target']['archive']['sha256'])->toBe(hash('sha256', $rebuilt))
+        ->and($plan($docker)['decision'])->toBe('docker_image_identity_required');
+
+    // A target digest in the origin receipt mixes two otherwise valid builds.
+    foreach ([$native, $docker] as $receipt) {
+        $receipt['archive_sha256'] = hash('sha256', $rebuilt);
+        expect($plan($receipt)['decision'])->toBe('origin_receipt_mismatch');
+    }
+    $docker['manifest_sha256'] = hash('sha256', $target->bytes());
+    expect($plan($docker)['decision'])->toBe('origin_receipt_mismatch');
+});
+
 it('reports an interrupted or completed versioned Docker receipt with its exact artifact identity', function (): void {
     $state = $this->fixtureRoot.'/state';
     $version = 'v1.0.1+'.str_repeat('a', 121);
