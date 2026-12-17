@@ -165,24 +165,48 @@ function extensionInternal(Node $node): bool
     return preg_match('~(?:^/\*\*|^\h*\*)\h*@internal(?=\s|\*/|$)|^(?:/\*\*|\h*\*)[^\r\n]*[.!?]\h+@internal\h*(?:\*/)?$~m', $node->getDocComment()?->getText() ?? '') === 1;
 }
 
-/** @return array{kind:string, name:string, line:int, visibility:string, classification:string} */
+function extensionType(?Node $type): ?string
+{
+    return match (true) {
+        $type === null => null,
+        $type instanceof Node\Name => $type->toCodeString(),
+        $type instanceof Node\Identifier => $type->toString(),
+        $type instanceof Node\NullableType => '?'.extensionType($type->type),
+        $type instanceof Node\IntersectionType => implode('&', array_map(extensionType(...), $type->types)),
+        $type instanceof Node\UnionType => implode('|', array_map(
+            static fn (Node $part): ?string => $part instanceof Node\IntersectionType
+                ? '('.extensionType($part).')'
+                : extensionType($part),
+            $type->types,
+        )),
+        default => throw new RuntimeException('Unexpected signature type '.$type->getType().'.'),
+    };
+}
+
+/** @return array{kind:string, name:string, line:int, visibility:string, classification:string, type?:?string} */
 function extensionMember(string $kind, string $name, Node $node, bool $protected, bool $internal): array
 {
-    return ['kind' => $kind, 'name' => $name, 'line' => $node->getStartLine(),
+    $member = ['kind' => $kind, 'name' => $name, 'line' => $node->getStartLine(),
         'visibility' => $protected ? 'protected' : 'public',
         'classification' => $internal || extensionInternal($node) ? 'internal' : 'unclassified'];
+    if ($node instanceof Node\Stmt\Property || $node instanceof Node\Stmt\ClassConst || $node instanceof Node\Param) {
+        $member['type'] = extensionType($node->type);
+    }
+
+    return $member;
 }
 
 /**
- * @return list<array{kind:string, name:string, line:int, visibility:string, classification:string, parameters?:list<string>}>
+ * @return list<array{kind:string, name:string, line:int, visibility:string, classification:string,
+ *     type?:?string, parameters?:list<string>, parameter_types?:array<string, ?string>, return_type?:?string}>
  */
 function extensionMethodMembers(Node\Stmt\ClassMethod $method, bool $internal): array
 {
-    $parameters = [];
+    $parameterTypes = [];
     $members = [];
     foreach ($method->params as $param) {
         if ($param->var instanceof Node\Expr\Variable && is_string($param->var->name)) {
-            $parameters[] = $param->var->name;
+            $parameterTypes[$param->var->name] = extensionType($param->type);
             if ($param->isPromoted() && ! $param->isPrivate()) {
                 $members[] = extensionMember('property', $param->var->name, $param, $param->isProtected(), $internal);
             }
@@ -191,7 +215,8 @@ function extensionMethodMembers(Node\Stmt\ClassMethod $method, bool $internal): 
 
     if (! $method->isPrivate()) {
         array_unshift($members, extensionMember('method', $method->name->toString(), $method, $method->isProtected(), $internal)
-            + ['parameters' => $parameters]);
+            + ['parameters' => array_keys($parameterTypes), 'parameter_types' => $parameterTypes,
+                'return_type' => extensionType($method->returnType)]);
     }
 
     return $members;

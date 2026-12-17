@@ -25,6 +25,8 @@ it('surveys declared symbols, command signatures, configuration and host imports
         ->and($rules['classification'])->toBe('unclassified')
         ->and($scopedUnique['visibility'])->toBe('public')
         ->and($scopedUnique['parameters'])->toContain('model', 'column')
+        ->and($scopedUnique['return_type'])->toBe('\Kitsune\Core\Validation\ScopedUnique')
+        ->and($scopedUnique['parameter_types']['using'])->toBe('?\Closure')
         ->and($report['configuration'])->toContain('kitsune.readers.guard')
         ->and(array_column($report['commands'], 'owner'))->toContain('Kitsune\Core\Console\SiteThemeCommand');
 
@@ -63,7 +65,9 @@ it('surveys declared symbols, command signatures, configuration and host imports
     ]);
 });
 
-it('distinguishes an inline internal tag from a prose mention', function (): void {
+/** @return array<string, mixed> */
+function surveyExtensionFixture(string $fixture): array
+{
     $sourceRoot = dirname(__DIR__, 3);
     $root = sys_get_temp_dir().'/kitsune-extension-surface-'.bin2hex(random_bytes(8));
     $package = $root.'/packages/sample/src';
@@ -74,7 +78,27 @@ it('distinguishes an inline internal tag from a prose mention', function (): voi
     try {
         copy($sourceRoot.'/bin/inventory-extension-surface.php', $root.'/bin/inventory-extension-surface.php');
         file_put_contents($root.'/vendor/autoload.php', '<?php require '.var_export($sourceRoot.'/vendor/autoload.php', true).';');
-        file_put_contents($package.'/Surface.php', <<<'PHP'
+        file_put_contents($package.'/Surface.php', $fixture);
+
+        $process = new Process([PHP_BINARY, $root.'/bin/inventory-extension-surface.php']);
+        $process->mustRun();
+
+        return json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+    } finally {
+        unlink($package.'/Surface.php');
+        unlink($root.'/vendor/autoload.php');
+        unlink($root.'/bin/inventory-extension-surface.php');
+        rmdir($package);
+        rmdir($root.'/packages/sample');
+        rmdir($root.'/packages');
+        rmdir($root.'/vendor');
+        rmdir($root.'/bin');
+        rmdir($root);
+    }
+}
+
+it('distinguishes an inline internal tag from a prose mention', function (): void {
+    $report = surveyExtensionFixture(<<<'PHP'
 <?php
 
 /*
@@ -115,27 +139,54 @@ class ShortMention
 }
 PHP);
 
-        $process = new Process([PHP_BINARY, $root.'/bin/inventory-extension-surface.php']);
-        $process->mustRun();
-        $report = json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+    expect($report['symbols']['Example\\InlineTag']['classification'])->toBe('internal')
+        ->and($report['symbols']['Example\\InlineTag']['members'][0]['classification'])->toBe('internal')
+        ->and($report['symbols']['Example\\MultilineTag']['classification'])->toBe('internal')
+        ->and($report['symbols']['Example\\MultilineTag']['members'][0]['classification'])->toBe('internal')
+        ->and($report['symbols']['Example\\ProseMention']['classification'])->toBe('unclassified')
+        ->and($report['symbols']['Example\\ProseMention']['members'][0]['classification'])->toBe('unclassified')
+        ->and($report['symbols']['Example\\ProseMention']['members'][1]['classification'])->toBe('unclassified')
+        ->and($report['symbols']['Example\\ShortMention']['classification'])->toBe('unclassified');
+});
 
-        expect($report['symbols']['Example\\InlineTag']['classification'])->toBe('internal')
-            ->and($report['symbols']['Example\\InlineTag']['members'][0]['classification'])->toBe('internal')
-            ->and($report['symbols']['Example\\MultilineTag']['classification'])->toBe('internal')
-            ->and($report['symbols']['Example\\MultilineTag']['members'][0]['classification'])->toBe('internal')
-            ->and($report['symbols']['Example\\ProseMention']['classification'])->toBe('unclassified')
-            ->and($report['symbols']['Example\\ProseMention']['members'][0]['classification'])->toBe('unclassified')
-            ->and($report['symbols']['Example\\ProseMention']['members'][1]['classification'])->toBe('unclassified')
-            ->and($report['symbols']['Example\\ShortMention']['classification'])->toBe('unclassified');
-    } finally {
-        unlink($package.'/Surface.php');
-        unlink($root.'/vendor/autoload.php');
-        unlink($root.'/bin/inventory-extension-surface.php');
-        rmdir($package);
-        rmdir($root.'/packages/sample');
-        rmdir($root.'/packages');
-        rmdir($root.'/vendor');
-        rmdir($root.'/bin');
-        rmdir($root);
-    }
+it('resolves signature dependencies without loading the surveyed classes', function (): void {
+    $report = surveyExtensionFixture(<<<'PHP'
+<?php
+
+/*
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
+namespace Example;
+
+use Other\{Reader as Input, Writer};
+
+abstract class Projection
+{
+    public const string FORMAT = 'plain';
+
+    protected Input|Writer $source;
+
+    private function __construct(public ?Input $reader, private Writer $writer) {}
+
+    abstract public function select((Input&Writer)|null $from, $fallback): self;
+
+    abstract protected function both(): Input&Writer;
+
+    public function legacy() {}
+}
+PHP);
+
+    $members = array_column($report['symbols']['Example\Projection']['members'], null, 'name');
+    expect($members)->not->toHaveKey('__construct')->not->toHaveKey('writer')
+        ->and($members['FORMAT']['type'])->toBe('string')
+        ->and($members['source']['type'])->toBe('\Other\Reader|\Other\Writer')
+        ->and($members['reader']['type'])->toBe('?\Other\Reader')
+        ->and($members['select']['parameters'])->toBe(['from', 'fallback'])
+        ->and($members['select']['parameter_types'])->toBe(['from' => '(\Other\Reader&\Other\Writer)|null', 'fallback' => null])
+        ->and($members['select']['return_type'])->toBe('self')
+        ->and($members['both']['return_type'])->toBe('\Other\Reader&\Other\Writer')
+        ->and($members['legacy'])->toMatchArray(['parameter_types' => [], 'return_type' => null]);
 });

@@ -109,9 +109,21 @@ php bin/inventory-extension-surface.php > extension-source-survey.json
 The survey records PHP declarations, visible members and parameter names, literal
 Artisan signatures, literal package configuration paths, and direct Core imports
 from first-party packages and the skeleton, including its migrations and seeders.
-It lists promoted properties under
-their owning class using each property's read visibility, including properties
-declared by private constructors. It preserves
+Methods retain argument order in `parameters`. Look up each name in
+`parameter_types` and check `return_type` for dependencies outside the proposed
+inventory. Properties and class constants record their declared `type`. A missing
+type declaration appears as JSON `null`. The survey resolves imported type names
+and keeps `self`, `parent` and `static` relative to the declaration.
+
+For example, the proposed `Context::setOrg()` and `setSite()` methods accept
+host-supplied Org and Site objects. The two scoped rule factories return
+`ScopedUnique` and `ScopedExists`. Pass their results to Laravel validation.
+Review changes to those signatures even though the proposal leaves the models
+and rule implementations outside the export list.
+
+The survey lists promoted properties under their owning class using each
+property's read visibility, including properties declared by private constructors.
+It preserves
 `@internal` and labels the remaining declarations unclassified. Review inherited
 and dynamic behavior, named routes, service bindings, setting and environment
 keys, and operator commands against the actual host and package workflows.
