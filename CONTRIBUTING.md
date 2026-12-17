@@ -338,6 +338,13 @@ verify its generated autoloader and dependencies separately.
 
 ### Rehearse a submitted package in CI
 
+Regular CI runs the inspection step against a locally packaged SDK example.
+It checks both archive digests, the file receipt and strict scanner outcomes.
+Run `python3 -I .github/scripts/test-plugin-review.py` from the repository root
+with development dependencies installed, Python 3.11 or later, Bash and jq.
+This rehearsal uses synthetic artifact metadata and a test version. It skips
+the GitHub download and does not qualify a submitted release.
+
 The manual **Plugin source review** workflow on the trusted default branch
 accepts a same-repository Actions artifact, its archive SHA-256, and the commit
 SHA of the uploading workflow run. Upload the original Composer archive as a
