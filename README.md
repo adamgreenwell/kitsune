@@ -65,14 +65,21 @@ Not a plan. This is what CI runs on every pull request and every push to `main`:
 
 ## Running it locally
 
-Measured on a clean clone, not written from memory — four commands, under a minute on a warm cache:
+Run these commands from the repository root in a fresh development checkout.
 
 ```bash
 composer install                       # the monorepo: core, the skeleton's dev tooling, the test suite
-composer skeleton:install              # the skeleton's own dependencies, the browser suite's test module (switched off), .env, app key and SQLite file
+composer skeleton:install              # local packages, browser fixtures, .env, app key and SQLite file
 php skeleton/artisan migrate --seed    # schema and a small demo organisation
 php skeleton/artisan serve             # http://127.0.0.1:8000/admin
 ```
+
+**Use `composer skeleton:install` for this checkout.** A bare `composer install -d skeleton` can fail
+with `kitsune/person` missing. [Packagist lists Core](https://packagist.org/packages/kitsune/core),
+but the development app needs Core and Person from the same checkout. The root script temporarily
+adds Composer path repositories for `packages/*` and `e2e/fixtures/*`, installs the local packages
+and browser fixtures, then restores `skeleton/composer.json`. The [versioning policy](docs/versioning-and-upgrades.md)
+explains what the published 0.x packages cover.
 
 Sign in as `alpha@kitsune.test` with the password `password`. The seeded organisation is **Publisher Media**, with a
 second organisation and a user of its own — `rival@kitsune.test` — because most of what is interesting about
@@ -231,13 +238,6 @@ goes only with a successful ordinary schema reverse.
 site's own path, such as `/publisher`, render one page that says so and links to the admin — nothing public renders
 an entry yet; a reader's account pages are the only other public pages. Kitsune's first release is the admin; a
 public site that renders entries is theming, which ADR-011 in the [decision log](docs/decision-log.md) moved to v1.1.
-
-⚠️ **`composer install -d skeleton` on its own does not work, and the reason is temporary.** `kitsune/core`
-is not on Packagist yet ([#8](https://github.com/adamgreenwell/kitsune/issues/8)), so the skeleton resolves
-it through a path repository that `composer skeleton:install` writes and then reverts — which keeps the
-committed `skeleton/composer.json` honest about what a real installation will look like. Run the script, not
-the bare install, and the error you would otherwise get is *"kitsune/core could not be found in any
-version"*.
 
 ### Running the tests
 
