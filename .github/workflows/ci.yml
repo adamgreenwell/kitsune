@@ -68,6 +68,8 @@ jobs:
       # and reformatting them would diverge from upstream for no benefit.
       - run: vendor/bin/pint --test skeleton --config skeleton/pint.json
       - run: composer stan -- --no-progress
+      - name: Rehearse plugin source review with the SDK example
+        run: python3 -I .github/scripts/test-plugin-review.py
 
   # ADR-024's pillar-three mitigation, enforced rather than asserted.
   #
