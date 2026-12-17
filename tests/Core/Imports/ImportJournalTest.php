@@ -35,6 +35,7 @@ use Kitsune\Core\Imports\MigrationAdapter;
 use Kitsune\Core\Imports\MigrationAdapterRegistry;
 use Kitsune\Core\Imports\MigrationSnapshot;
 use Kitsune\Core\Imports\SourceConfiguration;
+use Kitsune\Core\Imports\SourceMediaAsset;
 use Kitsune\Core\Imports\SourceReview;
 use Kitsune\Core\Imports\StructuredDraftInput;
 use Kitsune\Core\Imports\WordPressDatabaseExport;
@@ -197,6 +198,25 @@ it('restores the destination when a snapshot changes the active scope', function
         ->and(Entry::count())->toBe(0);
 });
 
+it('keeps source media separate from destination IDs without changing the manifest descriptor', function (): void {
+    $descriptor = ['image', '0042', 'photo.png', 'photo.png', 1, hash('sha256', 'x')];
+    $asset = new SourceMediaAsset(...$descriptor);
+    expect(property_exists($asset, 'entryTypeId'))->toBeFalse();
+    $project = static fn ($media) => new DraftSourceProjection('fixture:v1', hash('sha256', 'fixture'), [], [$media],
+        ['blockers' => [], 'notices' => []], true);
+
+    expect(fn () => new DraftSourceProjection('fixture:v1', hash('sha256', 'fixture'), [], [1 => $asset],
+        ['blockers' => [], 'notices' => []], true))->toThrow(InvalidArgumentException::class, 'inventory must be a list');
+
+    $old = $project(new ImportMediaAsset(...$descriptor));
+    $current = $project($asset);
+    expect($current->media[0]->descriptor())->toBe($old->media[0]->descriptor())
+        ->and($current->media[0]->entryTypeId)->toBeNull()
+        ->and(fn () => $project((object) ['sourceType' => 'image']))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => $project(new SourceMediaAsset('image', '1', '../photo.png', 'photo.png', 1, hash('sha256', 'x'))))
+        ->toThrow(InvalidArgumentException::class);
+});
+
 it('previews and replays a host-registered migration adapter with private media', function (): void {
     $root = sys_get_temp_dir().'/kitsune-migration-adapter-'.bin2hex(random_bytes(8));
     mkdir($root, 0700);
@@ -212,7 +232,7 @@ it('previews and replays a host-registered migration adapter with private media'
         $storage = FieldStorage::create(['handle' => 'illustration', 'type' => 'relation', 'settings' => ['targetTypes' => [$assetType->handle]],
             'pii_class' => 'none', 'cardinality' => 1]);
         Field::create(['entry_type_id' => $this->type->id, 'field_storage_id' => $storage->id, 'label' => 'Illustration']);
-        $asset = new ImportMediaAsset('image', '17', 'photo.png', 'photo.png', strlen($image), hash('sha256', $image));
+        $asset = new SourceMediaAsset('image', '17', 'photo.png', 'photo.png', strlen($image), hash('sha256', $image));
 
         $adapter = Mockery::mock(MigrationAdapter::class);
         $adapter->shouldReceive('open')->once()->andReturnUsing(function (SourceConfiguration $source) use ($asset, $path): MigrationSnapshot {
@@ -282,7 +302,7 @@ it('previews and replays a host-registered migration adapter with private media'
     }
 });
 
-it('refuses adapter media descriptors without declared media coverage', function (): void {
+it('refuses invalid registered reader media inventories', function (bool $mapped, string $error): void {
     $root = sys_get_temp_dir().'/kitsune-adapter-coverage-'.bin2hex(random_bytes(8));
     mkdir($root, 0700);
     $disk = Storage::fake(MediaDisks::PRIVATE);
@@ -292,12 +312,14 @@ it('refuses adapter media descriptors without declared media coverage', function
         file_put_contents($path, 'Partial media inventory');
         $image = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXWQAAAAASUVORK5CYII=', true);
         file_put_contents($root.'/photo.png', $image);
-        EntryType::create(['handle' => 'catalogue_asset', 'name' => 'Asset', 'plural_name' => 'Assets', 'is_media' => true]);
-        $asset = new ImportMediaAsset('image', '17', 'photo.png', 'photo.png', strlen($image), hash('sha256', $image));
+        $type = EntryType::create(['handle' => 'catalogue_asset', 'name' => 'Asset', 'plural_name' => 'Assets', 'is_media' => true]);
+        $asset = $mapped
+            ? new ImportMediaAsset('image', '17', 'photo.png', 'photo.png', strlen($image), hash('sha256', $image), $type->id)
+            : new SourceMediaAsset('image', '17', 'photo.png', 'photo.png', strlen($image), hash('sha256', $image));
         $projection = new DraftSourceProjection('fixture-reader:v1', hash_file('sha256', $path), [], [$asset], [
             'blockers' => [],
             'notices' => [['position' => 0, 'code' => 'fixture-media-incomplete']],
-        ], mediaIncluded: false);
+        ], mediaIncluded: $mapped);
         $snapshot = Mockery::mock(MigrationSnapshot::class);
         $snapshot->shouldReceive('read')->once()->ordered()->andReturn($projection);
         $snapshot->shouldReceive('close')->once()->ordered();
@@ -313,13 +335,16 @@ it('refuses adapter media descriptors without declared media coverage', function
             '--media-root' => $root, '--complete' => true,
         ], $output);
 
-        expect($status)->toBe(1)->and($output->fetch())->toContain('Adapter media descriptors require reviewed media coverage.')
+        expect($status)->toBe(1)->and($output->fetch())->toContain($error)
             ->not->toContain('"coverage"')->and(ImportSource::count())->toBe(0)
             ->and(Entry::count())->toBe(0)->and($disk->allFiles())->toBe([]);
     } finally {
         (new Filesystem)->deleteDirectory($root);
     }
-});
+})->with([
+    'omitted coverage' => [false, 'Adapter media descriptors require reviewed media coverage.'],
+    'reader supplied a destination ID' => [true, 'Map each adapter media type to an available destination media type.'],
+]);
 
 it('binds a registered adapter source URL only when it matches operator confirmation', function (string $confirmation, bool $matched): void {
     $path = tempnam(sys_get_temp_dir(), 'kitsune-adapter-address-');

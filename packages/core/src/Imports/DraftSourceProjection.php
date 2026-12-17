@@ -10,6 +10,8 @@ declare(strict_types=1);
 
 namespace Kitsune\Core\Imports;
 
+use InvalidArgumentException;
+
 /**
  * Materialized reader output. Source files and transactions have already closed.
  * Row blockers use one-based positions in records. Report an omitted row in blockers.
@@ -22,21 +24,53 @@ namespace Kitsune\Core\Imports;
  */
 final readonly class DraftSourceProjection implements MigrationSnapshot
 {
+    /** @var list<ImportMediaAsset> */
+    public array $media;
+
     /**
      * @param  list<array<string, mixed>>  $records
-     * @param  list<ImportMediaAsset>  $media
+     * @param  list<SourceMediaAsset|ImportMediaAsset>  $media
      * @param  Diagnostics  $diagnostics
      */
     public function __construct(
         public string $adapter,
         public string $fingerprint,
         public array $records,
-        public array $media,
+        array $media,
         public array $diagnostics,
         public bool $mediaIncluded,
         public ?string $sourceAddress = null,
         public ?SourceReview $sourceReview = null,
-    ) {}
+    ) {
+        $this->media = self::mediaAssets($media);
+    }
+
+    /**
+     * Check the runtime values supplied by installed PHP readers.
+     *
+     * @param  array<array-key, mixed>  $media
+     * @return list<ImportMediaAsset>
+     */
+    private static function mediaAssets(array $media): array
+    {
+        if (! array_is_list($media)) {
+            throw new InvalidArgumentException('The import media inventory must be a list.');
+        }
+
+        $assets = [];
+        foreach ($media as $asset) {
+            if ($asset instanceof SourceMediaAsset) {
+                $asset = new ImportMediaAsset($asset->sourceType, $asset->sourceId, $asset->path,
+                    $asset->originalName, $asset->size, $asset->sha256);
+            } elseif (! $asset instanceof ImportMediaAsset) {
+                throw new InvalidArgumentException('The import media descriptor is invalid.');
+            }
+
+            $assets[] = $asset;
+        }
+
+        return $assets;
+    }
 
     public function read(): self
     {

@@ -565,7 +565,11 @@ Direct SQL adapters use SELECT-only credentials for the selected source tables.
 The internal draft command can exercise a local-file reader supplied by an installed host provider. Register its
 factory with `MigrationAdapterRegistry` and select its handle with `--format`. Core resolves the factory and
 passes a `LocalSourceFile` after admitting the destination Site. The snapshot identifies the selected handle
-and its version, such as `catalogue-export:v1`. Content and media rows supply source types. The command maps those
+and its version, such as `catalogue-export:v1`. Content and media rows supply source types.
+For each local file, pass a `SourceMediaAsset` to `DraftSourceProjection` with its source type, string
+source ID, relative path, original filename, byte count and lowercase SHA-256 digest. Core validates
+the descriptor when building the projection. A registered reader cannot choose a destination entry type ID.
+The command maps source
 types through the operator's `--type` choices before reporting destination actions, and verifies media against the
 operator's `--media-root`. Set `mediaIncluded` for a reviewed inventory, including a reviewed empty inventory.
 If media review is incomplete, omit the descriptors and report the limitation as a blocker when the import requires them.
