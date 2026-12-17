@@ -156,6 +156,10 @@ final readonly class ExtensionContract
             if ($candidate === null || $candidate['kind'] !== $published['kind']) {
                 throw new InvalidArgumentException('Same-major removal or kind change of '.$name.'.');
             }
+            // PHP folds case after loading a type, but its first PSR-4 lookup can depend on the exact path.
+            if (explode('::', $candidate['name'], 2)[0] !== explode('::', $name, 2)[0]) {
+                throw new InvalidArgumentException('Same-major change of type spelling for '.$name.'.');
+            }
             if ($candidate['probe'] !== $published['probe'] || $candidate['sha256'] !== $published['sha256']) {
                 throw new InvalidArgumentException('Same-major replacement of the retained probe for '.$name.'.');
             }

@@ -196,7 +196,12 @@ It uses that path to verify the supplied fixture, and installs the fixture in a
 private temporary directory alongside the extracted archive.
 
 A same-major candidate retains every published export and includes the same
-probe bytes in its own probe directory. The checker verifies both copies.
+probe bytes in its own probe directory. Keep the exact spelling and capitalization
+of each published PHP type, including the namespace and the type that owns an
+exported member. A case-only rename can break the first autoload on a
+case-sensitive filesystem even when a probe using an already loaded type passes.
+
+The checker verifies both copies of each retained probe.
 It checks the candidate’s PHP declarations, runs retained consumers from the
 published probe directory, and runs probes for new exports from the candidate
 directory. At the freeze, qualify the first inventory against its own probes. For a

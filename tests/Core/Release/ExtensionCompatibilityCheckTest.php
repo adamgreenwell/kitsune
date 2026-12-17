@@ -388,6 +388,28 @@ it('checks the declaration of a retained enum case even when the consumer can st
     ['enum Layout { case compact; }', false],
 ]);
 
+it('retains the published type spelling even when PHP already loaded the class', function (int $index, string $changed): void {
+    // The fixture requires Document before the probes run. PHP then accepts either spelling,
+    // even though a case-sensitive autoloader may only find one on the first request.
+    $published = $this->candidate;
+    array_pop($published['exports']); // Only retain the original consumers.
+    $published['exports'][] = array_replace($published['exports'][1], [
+        'name' => 'Kitsune\CompatibilityFixture\Document', 'kind' => 'class',
+    ]);
+    $next = $published;
+    $next['release'] = '1.4.0';
+    $next['exports'][$index]['name'] = $changed;
+
+    $report = runExtensionCompatibilityFixture($this->dir, $published, $next);
+    expect($report->getExitCode())->toBe(1)
+        ->and($report->getErrorOutput())->toContain('Same-major change of type spelling for '.$published['exports'][$index]['name']);
+})->with([
+    'class' => [4, 'Kitsune\CompatibilityFixture\DOCUMENT'],
+    'deprecated method' => [0, 'Kitsune\CompatibilityFixture\DocUment::title'],
+    'protected method' => [1, 'Kitsune\Compatibilityfixture\Document::line'],
+    'property' => [3, 'Kitsune\CompatibilityFixture\document::$heading'],
+]);
+
 it('refuses forgetting a deprecated export or changing its retained consumer', function (): void {
     $published = $this->candidate;
     $next = $published;
