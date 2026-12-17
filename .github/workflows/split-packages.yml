@@ -4,7 +4,7 @@ name: Split packages
 # laravel/framework publishes illuminate/*: a `git subtree split`, so the mirror carries the package's real
 # history. Contributions go through this monorepo; the mirrors take no pull requests.
 #
-# SETUP REQUIRED before this can run:
+# Initial setup for the Core mirror (completed in #8):
 #   1. Create the `kitsune-cms` GitHub organisation, then an EMPTY public repository `kitsune-cms/core`
 #      inside it — no README, licence or .gitignore. The split is pushed without force, so a mirror with a
 #      commit of its own is refused rather than silently replaced; creating it empty is what lets the first
@@ -17,7 +17,7 @@ name: Split packages
 #   3. Register `kitsune/core` on Packagist pointed at the MIRROR, not at this
 #      monorepo, and add Packagist's webhook so it updates on push.
 #
-# Until then this workflow is inert: it fires only on a `v*` tag, and none exist.
+# Only a `v*` tag triggers this workflow. The matrix below selects the packages to publish.
 #
 # ⚠️ IT WAS A MARKETPLACE ACTION, AND RUNNING IT FOUND SEVEN DEFECTS (issue #8). Following step 1 as it was then
 # written made the first release fail and publish nothing; a manual dispatch from a branch pushed unreleased
@@ -38,9 +38,7 @@ name: Split packages
 # to sharing repository and Packagist access at the second maintainer, which is a
 # permissions change in an org and a repo transfer without one.
 #
-# The Composer name stays `kitsune/core`: the vendor is unclaimed on Packagist,
-# it is already what the skeleton depends on and what the roadmap names, and a
-# Composer vendor need not match a GitHub org.
+# The read-only GitHub mirror is Kitsune-CMS/core. Its Composer name is kitsune/core.
 on:
   push:
     tags:

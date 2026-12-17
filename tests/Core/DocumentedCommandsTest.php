@@ -12,11 +12,8 @@ use Kitsune\Core\Blueprints\BlueprintRegistry;
 /*
  * The commands the README tells a newcomer to run have to exist.
  *
- * ⚠️ THIS FILE EXISTS BECAUSE THERE WAS NO WAY IN AT ALL. Until this commit the repository documented its
- * architecture, its decisions, its licence, its governance and its roadmap — and nowhere said how to run it.
- * A clone gets you a skeleton whose `artisan` dies on a missing autoloader, because `kitsune/core` is not on
- * Packagist yet (#8) and the skeleton resolves it through a path repository that `composer skeleton:install`
- * writes and then reverts. Somebody who does not already know that cannot start.
+ * The root install script supplies local packages and browser fixtures. The skeleton does
+ * not declare the checkout's path repositories, so a plain install can miss a dependency.
  *
  * ⚠️ AND A DOCUMENTED COMMAND IS A PROMISE, which is the same rule `PromisedDocumentsTest` enforces about
  * files. `skeleton:install` is a composer script, so renaming it would leave the README telling people to run
@@ -106,13 +103,7 @@ it('keeps the skeleton resolvable the way the README says it is', function (): v
     /** @var array<string, mixed> $skeleton */
     $skeleton = json_decode((string) file_get_contents($root.'/skeleton/composer.json'), true, 512, JSON_THROW_ON_ERROR);
 
-    /*
-     * ⚠️ THE COMMITTED FILE MUST NOT CARRY THE PATH REPOSITORY, which is the whole reason the install is a
-     * script rather than a plain `composer install -d skeleton`. `skeleton/composer.json` is what a real
-     * installation will look like once #8 lands: it requires `kitsune/core` from Packagist and nothing else.
-     * If a `repositories` block ever gets committed here, the README's explanation becomes false and the
-     * skeleton stops being an honest example of what a host application installs.
-     */
+    // A host copying the skeleton cannot rely on the monorepo's relative paths.
     expect($skeleton)->not->toHaveKey('repositories');
-    expect($skeleton['require'] ?? [])->toHaveKey('kitsune/core');
+    expect($skeleton['require'] ?? [])->toHaveKeys(['kitsune/core', 'kitsune/person']);
 });

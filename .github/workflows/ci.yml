@@ -292,13 +292,10 @@ jobs:
           extensions: pdo_sqlite, sqlite3, mbstring
           coverage: none
 
-      # kitsune/core is not on Packagist yet (#8), so the skeleton resolves it
-      # from a path repository injected into this ephemeral checkout. The
-      # committed skeleton/composer.json stays clean - a path repository whose
-      # url does not exist is a hard error, not a warning, so it must never
-      # ship in the published package.
+      # Test Core and Person from this checkout. The install script adds local
+      # package and browser fixture paths temporarily, then restores the manifest.
       - name: Install the skeleton
-        # Optional commerce is installed for its browser coverage; the published skeleton remains core-only.
+        # Only this disposable browser app needs the optional commerce package.
         run: composer skeleton:commerce --no-interaction
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
