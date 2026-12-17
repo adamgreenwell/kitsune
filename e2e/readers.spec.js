@@ -4,7 +4,7 @@ const { execFileSync } = require('node:child_process');
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const { READERS } = require('./accounts');
-const { waitForAdminPassword, staffThrottleToast } = require('./admin-sign-in');
+const { adminPasswordReady, waitForAdminPassword, staffThrottleToast } = require('./admin-sign-in');
 const { callsMethod } = require('./select-control');
 
 /*
@@ -218,15 +218,29 @@ for (const delayed of [false, true]) {
             await signIn(page, '/publisher', PUBLISHER);
             await expect(page).toHaveURL(/\/publisher\/account$/);
 
-            if (delayed) await page.route('**/js/filament/forms/components/text-input/password-reveal.js*', async (route) => {
-                // Controlled network latency exposes a visible input whose binding has not initialized (#278).
-                await new Promise((resolve) => setTimeout(resolve, 250));
-                await route.continue();
-            });
-            for (const panelPath of ['/admin', '/admin/publisher', '/admin/publisher/entitlements']) {
-                await page.goto(panelPath, { waitUntil: 'domcontentloaded' });
-                await expect(page).toHaveURL(/\/admin\/login$/);
-                diagnostic.panel_redirects.push(true);
+            const panels = ['/admin', '/admin/publisher', '/admin/publisher/entitlements'];
+            for (const panelPath of panels) {
+                // Hold the script on the login page where we actually submit credentials (#278).
+                const hold = delayed && panelPath === panels.at(-1);
+                /** @type {(() => void) | undefined} */
+                let release;
+                if (hold) await page.route('**/js/filament/forms/components/text-input/password-reveal.js*', async (route) => {
+                    await new Promise((resolve) => { release = () => resolve(undefined); });
+                    await route.continue();
+                }, { times: 1 });
+
+                try {
+                    await page.goto(panelPath, { waitUntil: 'domcontentloaded' });
+                    await expect(page).toHaveURL(/\/admin\/login$/);
+                    diagnostic.panel_redirects.push(true);
+                    if (hold) {
+                        await expect.poll(() => release, { message: 'Password component request intercepted' }).toBeDefined();
+                        await expect(page.locator('input[type="password"]')).toBeVisible();
+                        expect(await page.evaluate(adminPasswordReady)).toBe(false);
+                    }
+                } finally {
+                    release?.();
+                }
             }
 
             // A reader's address and password are not staff credentials. Visibility precedes Livewire binding.

@@ -7,13 +7,16 @@
  * @param {import('@playwright/test').Page} page
  */
 async function waitForAdminPassword(page) {
-    await page.waitForFunction(() => {
-        const input = document.querySelector('input[type="password"]');
-        const wrapper = input?.closest('[x-data]');
-        const alpine = /** @type {any} */ (window).Alpine;
+    await page.waitForFunction(adminPasswordReady);
+}
 
-        return wrapper && alpine && typeof alpine.$data(wrapper).isPasswordRevealed === 'boolean';
-    });
+// This predicate runs in the browser, both before and after the controlled script delay.
+function adminPasswordReady() {
+    const input = document.querySelector('input[type="password"]');
+    const wrapper = input?.closest('[x-data]');
+    const alpine = /** @type {any} */ (window).Alpine;
+
+    return Boolean(wrapper && alpine && typeof alpine.$data(wrapper).isPasswordRevealed === 'boolean');
 }
 
 /** @param {import('@playwright/test').Page} page */
@@ -60,4 +63,4 @@ async function submitStaffSetupSignIn(page, testInfo) {
     }
 }
 
-module.exports = { waitForAdminPassword, staffThrottleToast, submitStaffSetupSignIn };
+module.exports = { adminPasswordReady, waitForAdminPassword, staffThrottleToast, submitStaffSetupSignIn };
