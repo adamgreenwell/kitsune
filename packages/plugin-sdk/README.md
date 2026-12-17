@@ -36,7 +36,15 @@ when the extension supports that behavior.
 ## Run the example
 
 The example models a Site-scoped learning note with its own table and module
-manifest. From a trusted Kitsune checkout with development dependencies installed,
+manifest. [NoteRules](examples/scope-notes/src/NoteRules.php) uses the scoped
+validation factories. A duplicate slug fails on the owning Site. A sibling Site
+and a Site in another Org can each reuse it. Only the owning Site can validate
+the original note ID. The [example tests](examples/scope-notes/tests/NoteScopeTest.php)
+also check that an Org alone or a missing context cannot select the note.
+Validate after establishing the active Site and check permission before acting
+on a selection.
+
+From a trusted Kitsune checkout with development dependencies installed,
 
 ```sh
 php bin/check-plugin.php --strict packages/plugin-sdk/examples/scope-notes

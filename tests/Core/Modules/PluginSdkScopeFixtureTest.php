@@ -8,12 +8,14 @@
 
 declare(strict_types=1);
 
+use Illuminate\Filesystem\Filesystem;
 use Kitsune\Core\Models\Entry;
 use Kitsune\Core\Models\EntryType;
 use Kitsune\Core\Models\Site;
 use Kitsune\Core\Tenancy\Context;
 use Kitsune\PluginSdk\Testing\ScopeFixture;
 use PHPUnit\Framework\AssertionFailedError;
+use Symfony\Component\Process\Process;
 
 it('runs independent Site and Org isolation probes and restores the outer scope', function (): void {
     $context = app(Context::class);
@@ -89,4 +91,33 @@ it('preserves nested scope and propagates probe errors', function (): void {
             ->and($context->site())->toBe($fixture->site);
     });
     expect($context->site())->toBeNull()->and($context->org())->toBeNull();
+});
+
+it('validates and runs the SDK example with the checkout dependencies offline', function (): void {
+    $root = dirname(__DIR__, 3);
+    $source = $root.'/packages/plugin-sdk/examples/scope-notes';
+    $example = sys_get_temp_dir().'/kitsune-scope-notes-'.bin2hex(random_bytes(8));
+    $files = new Filesystem;
+
+    try {
+        $files->ensureDirectoryExists($example);
+        $files->copy($source.'/composer.json', $example.'/composer.json');
+        foreach (['database', 'src', 'tests'] as $directory) {
+            $files->copyDirectory($source.'/'.$directory, $example.'/'.$directory);
+        }
+
+        $scan = new Process([PHP_BINARY, $root.'/bin/check-plugin.php', '--strict', $example]);
+        $scan->mustRun();
+        expect(json_decode($scan->getOutput(), true, flags: JSON_THROW_ON_ERROR))
+            ->toMatchArray(['issues' => [], 'review' => []]);
+
+        // PHPUnit loads the checkout's dependencies. Only the example needs a separate loader.
+        (new Process(['composer', 'dump-autoload', '--no-plugins', '--no-scripts', '--no-interaction'],
+            $example, ['COMPOSER_DISABLE_NETWORK' => '1', 'COMPOSER_HOME' => $example.'/composer-home']))->mustRun();
+        (new Process([PHP_BINARY, $root.'/vendor/bin/phpunit', '--no-configuration',
+            '--do-not-record-test-run-history', '--fail-on-empty-test-suite', '--bootstrap', 'vendor/autoload.php', 'tests'],
+            $example))->mustRun();
+    } finally {
+        $files->deleteDirectory($example);
+    }
 });

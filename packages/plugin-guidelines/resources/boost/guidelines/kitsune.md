@@ -25,10 +25,14 @@ implementation details.
 
 ### Validate within the current scope
 
-Import `Kitsune\Core\Validation\Rule`. Use model-backed rules such as
-`Rule::scopedUnique(TrainingNote::class, 'slug')` and
-`Rule::scopedExists(TrainingNote::class, 'id')`. Use the declared Site-scoped model in
-this example. Bare Laravel `unique` and `exists` rules use table queries that miss
+Import `Kitsune\Core\Validation\Rule`. The SDK’s `examples/scope-notes` package uses
+a Site-scoped `Note` model. Its `NoteRules` class checks a new slug with
+`Rule::scopedUnique(Note::class, 'slug')` and a selected note ID with
+`Rule::scopedExists(Note::class, 'id')`. Use `bail` and check the input type before
+the database rule. Test that another Site can reuse the slug but cannot select
+the original note. Authorize the operation separately.
+
+Bare Laravel `unique` and `exists` rules use table queries that miss
 Eloquent scope. This applies to validation strings, Laravel’s rule builders, and
 Filament’s bare validation helpers.
 
