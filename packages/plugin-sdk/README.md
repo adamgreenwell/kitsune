@@ -58,8 +58,23 @@ composer install
 vendor/bin/phpunit --bootstrap vendor/autoload.php tests
 ```
 
-The example and the first-party module implementations illustrate the current
-development workflow. The v1.2 freeze will record the supported extension
-contracts. Use that contract when choosing base classes, interfaces, and hooks.
+## Upgrade an extension
 
-See the [extension compatibility guide](https://github.com/adamgreenwell/kitsune/blob/main/docs/extension-compatibility.md) for the release inventory and consumer checks.
+The SDK and example are candidates. Kitsune’s compatibility promise starts
+when the stable v1.2.0 release publishes its extension inventory. It covers
+only the declarations and behaviors in that inventory. A call in a first-party
+module or test fixture does not establish a supported API.
+
+Before updating a plugin, compare the inventories for your installed and target
+releases. Check the release notes and the migration guide for each deprecated
+export your plugin uses. Kitsune keeps the old declaration, argument names
+and behavior available for the rest of that major. Run the unchanged plugin
+tests against the target release, then migrate to the replacement and rerun
+the same isolation and authorization checks. Before upgrading across majors,
+check the upgrade guide for removals.
+
+For example, if an export is first deprecated in 1.3.0, Kitsune must
+retain it in 1.3.1 and 1.4.0. The earliest release that can remove it is 2.0.0.
+
+See the [extension compatibility guide](https://github.com/adamgreenwell/kitsune/blob/main/docs/extension-compatibility.md)
+for the inventory format and retained consumer checks.

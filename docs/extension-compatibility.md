@@ -20,6 +20,15 @@ The inventory establishes the supported contract. Maintainers may change
 4. Consider removal in the next major and describe the migration in that major’s
    upgrade guide.
 
+For example, suppose an export is stable in 1.2.0 and deprecated in 1.3.0.
+Set `status` to `deprecated` and `since` to `1.3.0` in the 1.3.0 inventory.
+Keep both values in 1.3.1, 1.4.0 and every subsequent 1.x release. Retain
+the original probe and its digest alongside the replacement’s probe.
+When comparing releases within one major, a newly listed export that is
+already deprecated must also name the current release in `since`.
+The [SDK upgrade workflow](../packages/plugin-sdk/README.md#upgrade-an-extension)
+shows how plugin authors can check both paths during an upgrade.
+
 ## Rehearse installed Blade behavior
 
 From a trusted Kitsune checkout, run these provisional consumer probes against
