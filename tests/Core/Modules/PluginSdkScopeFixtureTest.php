@@ -102,6 +102,7 @@ it('validates and runs the SDK example with the checkout dependencies offline', 
     try {
         $files->ensureDirectoryExists($example);
         $files->copy($source.'/composer.json', $example.'/composer.json');
+        $files->copy($source.'/phpunit.xml.dist', $example.'/phpunit.xml.dist');
         foreach (['database', 'src', 'tests'] as $directory) {
             $files->copyDirectory($source.'/'.$directory, $example.'/'.$directory);
         }
@@ -114,9 +115,33 @@ it('validates and runs the SDK example with the checkout dependencies offline', 
         // PHPUnit loads the checkout's dependencies. Only the example needs a separate loader.
         (new Process(['composer', 'dump-autoload', '--no-plugins', '--no-scripts', '--no-interaction'],
             $example, ['COMPOSER_DISABLE_NETWORK' => '1', 'COMPOSER_HOME' => $example.'/composer-home']))->mustRun();
-        (new Process([PHP_BINARY, $root.'/vendor/bin/phpunit', '--no-configuration',
-            '--do-not-record-test-run-history', '--fail-on-empty-test-suite', '--bootstrap', 'vendor/autoload.php', 'tests'],
-            $example))->mustRun();
+        $suite = new Process([PHP_BINARY, $root.'/vendor/bin/phpunit', '--configuration', 'phpunit.xml.dist',
+            '--do-not-record-test-run-history'], $example);
+        $suite->mustRun();
+
+        $files->cleanDirectory($example.'/tests');
+        expect($suite->run())->toBe(1)
+            ->and($suite->getOutput())->toContain('No tests executed');
+
+        $probe = <<<'PHP'
+            <?php
+            final class IsolationTest extends PHPUnit\Framework\TestCase
+            {
+                public function test_visibility(): void
+                {
+                    // PROBE
+                }
+            }
+            PHP;
+        foreach ([
+            'Skipped' => 'self::markTestSkipped();',
+            'Incomplete' => 'self::markTestIncomplete();',
+            'Risky' => '// No assertions.',
+        ] as $result => $body) {
+            $files->put($example.'/tests/IsolationTest.php', str_replace('// PROBE', $body, $probe));
+            expect($suite->run())->toBe(1)
+                ->and($suite->getOutput())->toContain($result.': 1');
+        }
     } finally {
         $files->deleteDirectory($example);
     }

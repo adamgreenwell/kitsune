@@ -51,11 +51,13 @@ php bin/check-plugin.php --strict packages/plugin-sdk/examples/scope-notes
 ```
 
 Run its test suite with Composer path packages from the same checkout.
+The example requires a nonempty suite and fails if PHPUnit reports a skipped,
+incomplete or risky test.
 
 ```sh
 cd packages/plugin-sdk/examples/scope-notes
 composer install
-vendor/bin/phpunit --bootstrap vendor/autoload.php tests
+vendor/bin/phpunit --configuration phpunit.xml.dist
 ```
 
 ## Upgrade an extension

@@ -184,12 +184,15 @@ backend and queue configuration the host will use.
   by the extension's CI dependency lock. After installing the trusted checkout's
   development dependencies, scan the extension before installing its dependencies
   and running its SDK tests. The Scope Notes example uses this sequence.
+  Its PHPUnit configuration fails on an empty suite, skipped tests, incomplete
+  tests and risky tests. Use the configuration shipped with the example so a
+  local PHPUnit override cannot silently skip the isolation checks in CI.
 
   ```sh
   set -eu
   php "$kitsune_checkout/bin/check-plugin.php" --strict "$extension_checkout"
   composer --working-dir="$extension_checkout" install --no-plugins --no-scripts --no-interaction
-  (cd "$extension_checkout" && vendor/bin/phpunit --bootstrap vendor/autoload.php tests)
+  (cd "$extension_checkout" && vendor/bin/phpunit --configuration phpunit.xml.dist)
   ```
 
   Maintainers reviewing a submitted Composer archive use the separately documented
