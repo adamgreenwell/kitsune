@@ -586,7 +586,7 @@ it('holds a registered reader failure or inconsistent adapter identity before cr
     }
 })->with([true, false]);
 
-function previewJournalReader(array $diagnostics, bool $reordered = false): array
+function previewJournalReader(array $diagnostics, bool $reordered = false, ?array $rows = null): array
 {
     $path = tempnam(sys_get_temp_dir(), 'kitsune-adapter-row-finding-');
     if ($path === false) {
@@ -595,7 +595,7 @@ function previewJournalReader(array $diagnostics, bool $reordered = false): arra
 
     try {
         $row = ['source_type' => 'item', 'source_id' => '0042', 'entry_type' => 'item', 'title' => 'Fixture device', 'slug' => 'fixture-device'];
-        $rows = $reordered ? [1 => $row, 0 => [...$row, 'source_id' => '0043', 'slug' => 'other-device']] : [$row];
+        $rows ??= $reordered ? [1 => $row, 0 => [...$row, 'source_id' => '0043', 'slug' => 'other-device']] : [$row];
         $projection = new DraftSourceProjection('fixture-reader:v1', hash('sha256', 'fixture'), $rows, [], $diagnostics, false);
         $snapshot = Mockery::mock(MigrationSnapshot::class);
         $snapshot->shouldReceive('read')->once()->ordered()->andReturn($projection);
@@ -616,6 +616,27 @@ function previewJournalReader(array $diagnostics, bool $reordered = false): arra
         unlink($path);
     }
 }
+
+it('holds destination fields supplied by a registered reader', function (array $extra): void {
+    $row = ['source_type' => 'item', 'entry_type' => 'item', 'title' => 'Fixture device'];
+    [$status, $output] = previewJournalReader(['blockers' => [], 'notices' => []], rows: [
+        $row + ['source_id' => '0041', 'slug' => 'first'],
+        $row + ['source_id' => '0042', 'slug' => 'second'] + $extra,
+        $row + ['source_id' => '0043', 'slug' => 'third'],
+    ]);
+    $plan = ImportPlan::restore($output);
+
+    expect($status)->toBe(1)->and($plan->complete)->toBeFalse()
+        ->and(array_column($plan->records, 'source_id'))->toBe(['0041', '0043'])
+        ->and($plan->findings)->toBe([['position' => 2, 'code' => 'invalid-record']]);
+    expect(fn () => $this->journal->apply($output, $plan->digest()))
+        ->toThrow(DomainException::class, 'The incomplete report requires operator review.')
+        ->and(ImportSource::count())->toBe(0)->and(ImportExecution::count())->toBe(0)->and(Entry::count())->toBe(0);
+})->with([
+    'destination type' => [['entry_type_id' => 1]],
+    'destination revision' => [['expected_revision_id' => 42]],
+    'explicit new draft' => [['expected_revision_id' => null]],
+]);
 
 it('refuses invalid registered reader row positions before writing a report', function (int|string $position, bool $reordered = false): void {
     [$status, $output] = previewJournalReader([
