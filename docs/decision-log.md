@@ -3798,6 +3798,41 @@ subject. The local and cross-service behavior above remains to be implemented an
 [Visitor verifier](https://github.com/adamgreenwell/wayfindr/blob/91d020ec85091bf3269a70feea65f0bd0b625897/apps/server/app/Support/Visitors/VisitorIdentityVerification.php) ·
 [Integration routes](https://github.com/adamgreenwell/wayfindr/blob/91d020ec85091bf3269a70feea65f0bd0b625897/apps/server/routes/api.php)
 
+### Amendment — Webhook retries on Wayfindr v1.7.6 (2026-12-27, [#234](https://github.com/adamgreenwell/kitsune/issues/234))
+
+Give each Site link its own receiving endpoint. Use the immutable local link ID and the signed
+delivery UUID (`id`) together as the unique receipt key.
+The [publisher](https://github.com/adamgreenwell/wayfindr/blob/v1.7.6/apps/server/app/Support/Webhooks/OutboundWebhookPublisher.php#L84-L96)
+assigns a UUID to each delivery. The [sequence belongs to the endpoint](https://github.com/adamgreenwell/wayfindr/blob/v1.7.6/docs/decisions/0020-outbound-webhook-contract.md#an-endpoint-has-its-own-immutable-ordering-stream).
+An earlier notification can arrive after a later one. Process each distinct delivery, but never let a
+late event overwrite newer state for the same resource. For example, receiving `ticket.created`
+after `ticket.closed` must leave that ticket closed.
+
+Resolve the candidate link from the receiving endpoint. Verify the
+[sender's signature](https://github.com/adamgreenwell/wayfindr/blob/v1.7.6/apps/server/app/Jobs/DeliverOutboundWebhook.php#L143-L188)
+over the raw bytes with that link's secret before parsing. Require the signed
+[envelope](https://github.com/adamgreenwell/wayfindr/blob/v1.7.6/apps/server/app/Support/Api/V1/Payload.php#L290-L306)
+to name the linked provider Site. Match `X-Wayfindr-Delivery` and `X-Wayfindr-Event` to the signed
+`id` and `event`. Set the local Site context and recheck the active link before committing any effect.
+
+Insert the receipt and apply the local effects in one transaction. A concurrent duplicate must
+observe a committed receipt before receiving a success response. A rollback leaves the delivery
+eligible for retry. Return a retryable failure if storage is unavailable. Keep the receipt free of
+message content and raw payloads. The [operator retry](https://github.com/adamgreenwell/wayfindr/blob/v1.7.6/apps/server/app/Http/Controllers/AgentAccountOutboundWebhookController.php#L219-L235)
+can requeue a failed delivery after automatic retries end. Keep the receipt while the link can still
+accept that delivery. Expiring it earlier requires a verified replay cutoff.
+
+**Measured.** A disposable v1.7.6 sender delivered the four event types in reverse sequence to a
+mock HTTP transport. Each delivery received two 503 responses followed by a 202 after an operator retry.
+Across 12 requests each group of three kept the same signed bytes and UUID. A separate SQLite simulation
+used the second 503 to model a lost acknowledgement after commit. It rolled back the first attempt,
+committed the second and recognized the third as a repeat, recording four receipts and four effects.
+The Kitsune receiver still needs concurrency, out-of-order state and end-to-end tests.
+
+The [v1.7.6 visitor verifier](https://github.com/adamgreenwell/wayfindr/blob/v1.7.6/apps/server/app/Support/Visitors/VisitorIdentityVerification.php)
+and [integration routes](https://github.com/adamgreenwell/wayfindr/blob/v1.7.6/apps/server/routes/api.php)
+are unchanged from v1.7.2. The identity and privacy requirements above still block identified chat.
+
 ### Enforced by
 
 **Nothing, and saying so is the point.** No module exists; Phase 3's registry, manifest and settings store come first,
