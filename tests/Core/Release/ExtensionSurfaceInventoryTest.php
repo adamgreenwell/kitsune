@@ -10,11 +10,20 @@ declare(strict_types=1);
 
 use Symfony\Component\Process\Process;
 
+function extensionSourceSurvey(): array
+{
+    static $report = null;
+    if ($report === null) {
+        $process = new Process([PHP_BINARY, dirname(__DIR__, 3).'/bin/inventory-extension-surface.php']);
+        $process->mustRun();
+        $report = json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    return $report;
+}
+
 it('surveys declared symbols, command signatures, configuration and host imports', function (): void {
-    $script = dirname(__DIR__, 3).'/bin/inventory-extension-surface.php';
-    $process = new Process([PHP_BINARY, $script]);
-    $process->mustRun();
-    $report = json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+    $report = extensionSourceSurvey();
 
     $fieldContract = $report['symbols']['Kitsune\Core\Http\Api\EntryFieldContract'];
     $rules = $report['symbols']['Kitsune\Core\Validation\Rule'];
@@ -96,6 +105,49 @@ function surveyExtensionFixture(string $fixture): array
         rmdir($root);
     }
 }
+
+it('accounts for Kitsune types outside the proposed extension signatures', function (): void {
+    $root = dirname(__DIR__, 3);
+    $symbols = extensionSourceSurvey()['symbols'];
+    $candidate = json_decode(file_get_contents($root.'/tools/extension-compatibility/candidate-v1.2.json'), true, flags: JSON_THROW_ON_ERROR);
+    $exports = array_column($candidate['exports'], 'kind', 'name');
+
+    // A method may be selected without exporting its owner. Interfaces and traits
+    // also put their declarations on the consuming class without a method export.
+    $outside = [];
+    $remaining = array_filter($exports, static fn (string $kind): bool => in_array($kind, ['method', 'protected_method', 'property'], true));
+    foreach ($symbols as $owner => $symbol) {
+        $composed = in_array($exports[$owner] ?? null, ['interface', 'trait'], true);
+        foreach ($symbol['members'] as $member) {
+            $name = $owner.'::'.($member['kind'] === 'property' ? '$' : '').$member['name'];
+            if (! $composed && ! isset($remaining[$name])) {
+                continue;
+            }
+            unset($remaining[$name]);
+
+            $types = $member['parameter_types'] ?? [];
+            $types[':result'] = $member['return_type'] ?? $member['type'] ?? null;
+            foreach ($types as $position => $type) {
+                foreach (preg_split('/[?()|&]/', (string) $type, flags: PREG_SPLIT_NO_EMPTY) as $part) {
+                    $dependency = ltrim($part, '\\');
+                    if (str_starts_with($dependency, 'Kitsune\\') && ! isset($exports[$dependency])) {
+                        $outside[] = [$name, $position, $dependency];
+                    }
+                }
+            }
+        }
+    }
+
+    expect($remaining)->toBeEmpty();
+    sort($outside);
+    expect($outside)->toBe([
+        ['Kitsune\Core\Tenancy\Concerns\EnforcesScope::newEloquentBuilder', ':result', 'Kitsune\Core\Tenancy\ScopedBuilder'],
+        ['Kitsune\Core\Tenancy\Context::setOrg', 'org', 'Kitsune\Core\Models\Org'],
+        ['Kitsune\Core\Tenancy\Context::setSite', 'site', 'Kitsune\Core\Models\Site'],
+        ['Kitsune\Core\Validation\Rule::scopedExists', ':result', 'Kitsune\Core\Validation\ScopedExists'],
+        ['Kitsune\Core\Validation\Rule::scopedUnique', ':result', 'Kitsune\Core\Validation\ScopedUnique'],
+    ]);
+});
 
 it('distinguishes an inline internal tag from a prose mention', function (): void {
     $report = surveyExtensionFixture(<<<'PHP'

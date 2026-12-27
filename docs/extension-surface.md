@@ -115,11 +115,24 @@ inventory. Properties and class constants record their declared `type`. A missin
 type declaration appears as JSON `null`. The survey resolves imported type names
 and keeps `self`, `parent` and `static` relative to the declaration.
 
-For example, the proposed `Context::setOrg()` and `setSite()` methods accept
-host-supplied Org and Site objects. The two scoped rule factories return
-`ScopedUnique` and `ScopedExists`. Pass their results to Laravel validation.
-Review changes to those signatures even though the proposal leaves the models
-and rule implementations outside the export list.
+The [signature test](../tests/Core/Release/ExtensionSurfaceInventoryTest.php)
+checks selected methods and properties, including methods selected individually
+on a class. It also checks the members declared by candidate interfaces and traits
+because implementing or using them affects the consuming class.
+
+Five references need deliberate review when their signatures change.
+
+- The host passes Core’s `Org` and `Site` models to `Context::setOrg()` and
+  `setSite()`. The proposal selects these two methods and `forget()` individually.
+- Pass the `ScopedUnique` and `ScopedExists` results of the two `Rule` factories
+  to Laravel validation. Their constructors remain implementation details.
+- A model using `EnforcesScope` receives `newEloquentBuilder()` with a
+  `ScopedBuilder` return type. Use normal Eloquent queries on that model.
+  The builder’s own methods remain outside the proposal.
+
+Review new references against a retained consumer before changing the expected
+list. The check covers declared PHP types. Review inherited members, PHPDoc
+array shapes and dynamic calls separately.
 
 The survey lists promoted properties under their owning class using each
 property's read visibility, including properties declared by private constructors.
