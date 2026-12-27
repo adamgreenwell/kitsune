@@ -410,6 +410,39 @@ it('retains the published type spelling even when PHP already loaded the class',
     'property' => [3, 'Kitsune\CompatibilityFixture\document::$heading'],
 ]);
 
+it('keeps the first deprecation release and both consumers through later same-major upgrades', function (string $release): void {
+    $published = $this->candidate;
+    copy($this->dir.'/candidate/replacement.php', $this->dir.'/published/replacement.php');
+    $next = array_replace($published, ['release' => $release]);
+
+    $report = runExtensionCompatibilityFixture($this->dir, $published, $next);
+    expect($report->getExitCode())->toBe(0)
+        ->and(json_decode($report->getOutput(), true, flags: JSON_THROW_ON_ERROR))
+        ->toBe(['published' => '1.3.0', 'candidate' => $release, 'exports' => 5, 'probes' => 3]);
+
+    $next['exports'][0]['since'] = $release;
+    $report = runExtensionCompatibilityFixture($this->dir, $published, $next);
+    expect($report->getExitCode())->toBe(1)->and($report->getErrorOutput())->toContain('Same-major loss of the deprecation history');
+
+    $next['exports'][0] = $this->published['exports'][0];
+    $report = runExtensionCompatibilityFixture($this->dir, $published, $next);
+    expect($report->getExitCode())->toBe(1)->and($report->getErrorOutput())->toContain('Same-major loss of the deprecation history');
+})->with(['patch' => '1.3.1', 'minor' => '1.4.0']);
+
+it('refuses to backdate a new deprecation within a major', function (bool $newExport): void {
+    $published = $this->published;
+    if ($newExport) {
+        array_shift($published['exports']);
+    }
+    $candidate = $this->candidate;
+    $report = runExtensionCompatibilityFixture($this->dir, $published, $candidate);
+    expect($report->getExitCode())->toBe(0);
+
+    $candidate['exports'][0]['since'] = $published['release'];
+    $report = runExtensionCompatibilityFixture($this->dir, $published, $candidate);
+    expect($report->getExitCode())->toBe(1)->and($report->getErrorOutput())->toContain('must name this release');
+})->with(['previously stable' => false, 'first listed' => true]);
+
 it('refuses forgetting a deprecated export or changing its retained consumer', function (): void {
     $published = $this->candidate;
     $next = $published;

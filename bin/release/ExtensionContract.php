@@ -167,8 +167,13 @@ final readonly class ExtensionContract
                 && ($candidate['status'] !== 'deprecated' || $candidate['since'] !== $published['since'])) {
                 throw new InvalidArgumentException('Same-major loss of the deprecation history for '.$name.'.');
             }
-            if ($published['status'] === 'stable' && $candidate['status'] === 'deprecated' && $candidate['since'] !== $this->release) {
-                throw new InvalidArgumentException('Newly deprecated export '.$name.' must name this release.');
+        }
+
+        // An export may first appear already deprecated, so inspect additions too.
+        foreach ($this->exports as $key => $candidate) {
+            if ($candidate['status'] === 'deprecated' && $candidate['since'] !== $this->release
+                && ($baseline->exports[$key]['status'] ?? null) !== 'deprecated') {
+                throw new InvalidArgumentException('Newly deprecated export '.$candidate['name'].' must name this release.');
             }
         }
     }
