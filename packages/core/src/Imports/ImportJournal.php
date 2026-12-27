@@ -160,8 +160,9 @@ final readonly class ImportJournal
             try {
                 if ($destinationTypes !== null) {
                     $sourceType = $draft['entry_type'] ?? null;
-                    if (! is_string($sourceType) || array_key_exists('entry_type_id', $draft)) {
-                        throw new InvalidArgumentException('An import source record must supply its own entry type handle.');
+                    if (! is_string($sourceType) || array_key_exists('entry_type_id', $draft)
+                        || array_key_exists('expected_revision_id', $draft)) {
+                        throw new InvalidArgumentException('An import source record needs a type handle and no destination identifiers.');
                     }
                     unset($draft['entry_type']);
                     $draft['entry_type_id'] = $destinationTypes[$sourceType] ?? null;

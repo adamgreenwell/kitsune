@@ -134,6 +134,11 @@ and existing mappings.
 
 ## Review report coverage
 
+Source records identify the destination type by an `entry_type` handle mapped with `--type`.
+A registered reader that supplies `entry_type_id` or `expected_revision_id`, even as `null`, gets an
+`invalid-record` finding for that row. Remove those keys and preview again. The journal resolves
+the destination type and records the current draft revision when it builds the report.
+
 Version 2 reports list their covered sections. `content` covers draft values and links to mapped
 records on existing entry types. `media` appears when the review includes a media inventory. Use
 `--media-manifest` with an empty JSON array to record an explicitly empty inventory for CSV or JSON.
