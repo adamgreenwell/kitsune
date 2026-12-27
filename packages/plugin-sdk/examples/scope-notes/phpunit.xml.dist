@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit bootstrap="vendor/autoload.php"
+         failOnEmptyTestSuite="true"
+         failOnSkipped="true"
+         failOnIncomplete="true"
+         failOnRisky="true">
+    <testsuites>
+        <testsuite name="Scope Notes">
+            <directory>tests</directory>
+        </testsuite>
+    </testsuites>
+</phpunit>
