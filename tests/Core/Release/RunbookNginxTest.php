@@ -198,10 +198,10 @@ function nginxCompliantSockets(): string
  *
  * @param  array<string, string|false>  $env
  */
-function nginxRun(string $dir, string $common, string $family, array $env = []): Process
+function nginxRun(string $dir, string $common, string $family, array $env = [], string $topology = 'tunnel'): Process
 {
     $process = Process::fromShellCommandline(
-        'cat '.escapeshellarg($common).' '.escapeshellarg($family).' | bash -s -- tunnel',
+        'cat '.escapeshellarg($common).' '.escapeshellarg($family).' | bash -s -- '.escapeshellarg($topology),
         $dir,
         array_replace([
             'HOME' => (string) getenv('HOME'),
@@ -259,6 +259,13 @@ it('reads MIME mappings as values, not as directives nobody reviewed', function 
         ->and($run->getOutput())->not->toContain('video');
 });
 
+it('recognises the reviewed Stage request limit at server scope', function (): void {
+    nginxDump($this->dir, nginxCompliantDump('    client_max_body_size 24m;'));
+
+    expect(nginxVerdict(nginxRun($this->dir, $this->common, $this->family), 'NGX-2'))->toContain('PASS')
+        ->and(nginxVerdict(nginxRun($this->dir, $this->common, $this->family, topology: 'dns-only'), 'NGX-2'))->toContain('FAIL');
+});
+
 it('fails a directive it has never reviewed', function (string $line, string $where): void {
     $dump = $where === 'server'
         ? nginxCompliantDump($line)
@@ -271,6 +278,9 @@ it('fails a directive it has never reviewed', function (string $line, string $wh
     expect(nginxVerdict($run, 'NGX-2'))->toContain('FAIL')
         ->and(nginxVerdict($run, 'NGX-2'))->toContain('never reviewed');
 })->with([
+    'unlimited request bodies' => ['    client_max_body_size 0;', 'server'],
+    'an unreviewed upload ceiling' => ['    client_max_body_size 64m;', 'server'],
+    'a global upload ceiling' => ['    client_max_body_size 24m;', 'http'],
     'a proxy_pass' => ['    proxy_pass http://127.0.0.1:8080;', 'server'],
     'a realip directive' => ['    set_real_ip_from 127.0.0.1;', 'server'],
     'a loaded module' => ['	lua_shared_dict kitsune 1m;', 'http'],

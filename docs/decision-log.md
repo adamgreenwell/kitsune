@@ -3542,6 +3542,16 @@ where it is and preserves the previous releases for diagnosis. Forge places the 
 its activation macro. An authorized host rehearsal still needs to record how Forge reports a failed
 check and which release remains active.
 
+**Amended 2026-12-28 — Private Stage on Coolify (#111).** Stage can also run in an
+[isolated Compose project](../deploy/coolify/stage/README.md) on the designated Coolify host.
+The container starts the pinned commit's Stage wrapper with a local copy of that exact commit
+as the clone source. The release script, shared storage, activation link and verified HTTPS
+checks remain in use. Restarting the same revision reuses the active release. Replacing the
+container can interrupt service, so a successful deployment here establishes no uptime guarantee.
+Record the app container's CPU and memory limits separately from PostgreSQL and the host when
+reporting measurements. Container checks cannot establish host-wide process, network or systemd
+conditions. Keep missing host observations indeterminate and qualify Forge separately.
+
 ### Rejected
 
 | Rejected | Why it lost |

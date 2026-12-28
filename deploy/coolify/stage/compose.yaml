@@ -1,0 +1,97 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+services:
+  certificates:
+    restart: "no"
+    build:
+      context: ..
+      dockerfile: stage/Dockerfile
+    user: root
+    entrypoint: /usr/local/bin/origin-init
+    network_mode: none
+    environment:
+      KITSUNE_REHEARSAL_HOST: stage.kitsunecms.org
+    volumes:
+      - authority:/ca
+      - origin:/origin
+      - trust:/published
+  database:
+    restart: unless-stopped
+    image: postgres@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+    entrypoint: [bash, -ec]
+    command:
+      - |
+        umask 077
+        if [ ! -e /login/password ]; then
+          test ! -e "$$PGDATA/PG_VERSION"
+          openssl rand -hex 32 > /login/password
+          chown postgres:33 /login/password
+          chmod 0440 /login/password
+        else
+          test -s "$$PGDATA/PG_VERSION"
+        fi
+        grep -Eq '^[0-9a-f]{64}$$' /login/password
+        export POSTGRES_PASSWORD="$$(openssl rand -hex 32)"
+        exec docker-entrypoint.sh postgres
+    configs:
+      - source: create_role
+        target: /docker-entrypoint-initdb.d/role.sh
+        mode: 0444
+    networks: [backend]
+    volumes:
+      - data:/var/lib/postgresql/data
+      - login:/login
+    healthcheck:
+      test: [CMD-SHELL, 'PGPASSWORD="$$(cat /login/password)" psql -h 127.0.0.1 -U stage -d stage -Atqc "SELECT 1" | grep -qx 1']
+      interval: 5s
+      timeout: 4s
+      retries: 20
+  app:
+    restart: unless-stopped
+    stop_signal: SIGTERM
+    stop_grace_period: 11m
+    build:
+      context: ..
+      dockerfile: stage/Dockerfile
+    depends_on:
+      certificates:
+        condition: service_completed_successfully
+      database:
+        condition: service_healthy
+    environment:
+      DEPLOY_SHA: 31480d9a196b61c9c699e2a51bac91f92f2376ec
+    extra_hosts:
+      - stage.kitsunecms.org:127.0.0.1
+    networks: [backend, outbound]
+    volumes:
+      - application:/srv/stage
+      - login:/login:ro
+      - trust:/trust:ro
+      - origin:/origin:ro
+    cpus: 1.0
+    mem_limit: 1g
+    healthcheck:
+      test: [CMD, /usr/local/bin/health.sh]
+      interval: 15s
+      timeout: 10s
+      start_period: 10m
+      retries: 4
+networks:
+  backend:
+    internal: true
+  outbound:
+volumes:
+  application:
+  authority:
+  origin:
+  trust:
+  data:
+  login:
+configs:
+  create_role:
+    content: |
+      psql -v ON_ERROR_STOP=1 --username postgres --dbname postgres <<SQL
+      CREATE ROLE stage LOGIN PASSWORD '$$(cat /login/password)';
+      CREATE DATABASE stage OWNER stage;
+      SQL
