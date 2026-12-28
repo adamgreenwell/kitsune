@@ -9,11 +9,13 @@ const ROOT = path.resolve(__dirname, '../..');
 const STATUSES = new Set(['passed', 'failed', 'timedOut', 'skipped', 'interrupted']);
 const STAGES = new Set(['navigation', 'readiness', 'credentials', 'rejection', 'reader-account', 'complete']);
 const PAGES = new Set(['staff-login', 'reader-account', 'other']);
+const REQUEST_PHASES = new Set(['started', 'headers', 'finished', 'failed']);
 const VARIANTS = new Set(['normal', 'delayed-password']);
 const STAFF_SETUP_FILES = new Set(['e2e/auth.setup.js', 'e2e/auth-reader.setup.js', 'e2e/auth-rtl.setup.js']);
 const STAFF_SETUP_OUTCOMES = new Set(['throttled', 'rejected', 'no-completion']);
 const integer = (value, maximum) => Number.isFinite(value) ? Math.max(0, Math.min(maximum, Math.floor(value))) : 0;
-const httpStatuses = (values) => values.slice(0, 16).filter((v) => Number.isInteger(v) && v >= 100 && v <= 599);
+const isHttpStatus = (v) => Number.isInteger(v) && v >= 100 && v <= 599;
+const httpStatuses = (values) => values.slice(0, 16).filter(isHttpStatus);
 
 /** Only the explicit diagnostic schema crosses into an uploaded artifact. Never copy errors, logs or traces. */
 function boundary(attachments = []) {
@@ -32,6 +34,11 @@ function boundary(attachments = []) {
             if (value.throttle_visible === true) safe.throttle_visible = true;
             if (Array.isArray(value.panel_redirects)) safe.panel_redirects = value.panel_redirects.slice(0, 3).filter((v) => typeof v === 'boolean');
             if (Array.isArray(value.update_statuses)) safe.update_statuses = httpStatuses(value.update_statuses);
+            if (Array.isArray(value.authentication_requests)) {
+                safe.authentication_requests = value.authentication_requests.slice(0, 16)
+                    .filter((entry) => REQUEST_PHASES.has(entry?.phase))
+                    .map(({ phase, status }) => isHttpStatus(status) ? { phase, status } : { phase });
+            }
             return safe;
         } catch {
             // A malformed diagnostic must not become an error dump or prevent a retry report from being written.

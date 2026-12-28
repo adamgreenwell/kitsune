@@ -63,4 +63,48 @@ async function submitStaffSetupSignIn(page, testInfo) {
     }
 }
 
-module.exports = { adminPasswordReady, waitForAdminPassword, staffThrottleToast, submitStaffSetupSignIn };
+/**
+ * One last-observed phase per authentication request, in start order. An empty
+ * list means no matching request was observed. A start alone does not prove
+ * the server received it. Never attach the request or its failure details.
+ * @param {import('@playwright/test').Page} page
+ */
+function observeAuthentication(page) {
+    const { requestCallsMethod } = require('./select-control');
+    const requests = new WeakMap();
+    const authentication_requests = [];
+    const update_statuses = [];
+    const started = (request) => {
+        if (authentication_requests.length >= 16 || !requestCallsMethod(request, 'authenticate')) return;
+        const entry = { phase: 'started' };
+        requests.set(request, entry);
+        authentication_requests.push(entry);
+    };
+    const response = (reply) => {
+        const entry = requests.get(reply.request());
+        if (!entry || entry.status !== undefined) return;
+        if (entry.phase === 'started') entry.phase = 'headers';
+        entry.status = reply.status();
+        // Keep the original response-order list for existing reports.
+        update_statuses.push(entry.status);
+    };
+    const end = (phase) => (request) => {
+        const entry = requests.get(request);
+        if (entry) entry.phase = phase;
+    };
+    const finished = end('finished');
+    const failed = end('failed');
+    page.on('request', started);
+    page.on('response', response);
+    page.on('requestfinished', finished);
+    page.on('requestfailed', failed);
+    return () => {
+        page.off('request', started);
+        page.off('response', response);
+        page.off('requestfinished', finished);
+        page.off('requestfailed', failed);
+        return { authentication_requests, update_statuses };
+    };
+}
+
+module.exports = { observeAuthentication, adminPasswordReady, waitForAdminPassword, staffThrottleToast, submitStaffSetupSignIn };

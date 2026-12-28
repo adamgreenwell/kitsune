@@ -1744,6 +1744,17 @@ are not exported by this workflow. Reporter privacy/bounds checks run in the bro
 still requires neither Node nor a service.
 The account-free documentation browser suite keeps its own result directory and artifact upload.
 
+**Amended 2026-12-28 — distinguish missing sign-in responses (#278).** An empty HTTP status list alone
+cannot tell us whether the browser started a staff sign-in request. The reader boundary diagnostic records
+the last observed phase of each of the first 16 matching requests in start order. `started` means the browser
+issued the request, `headers` means it received a response, `finished` means the transfer completed and
+`failed` means Playwright observed a network failure. Each entry includes its own HTTP status when observed.
+A completed HTTP 429 is still a finished transfer. A failure after headers can carry a status too.
+
+An empty list means the observer saw no matching request. An absent list means the evidence is unavailable.
+The observer does not establish what reached the server or explain the historical failure. The reporter
+keeps the original status list in response order and discards failure text and other request fields.
+
 **Amended 2026-12-07 — maintained server baselines (#591).** The original MariaDB 10.6+ and MySQL 8.0+
 wording named versions that have since reached end of community support: [MySQL 8.0 in April
 2026](https://dev.mysql.com/doc/relnotes/mysql/8.0/en/) (Oracle states the month, not a day) and

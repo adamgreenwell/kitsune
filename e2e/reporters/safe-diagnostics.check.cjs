@@ -177,3 +177,77 @@ test('retains only a positively observed reader throttle', () => {
     assert.deepEqual(rows.map((row) => row.boundary.update_statuses), [[200], [200], [200]]);
     assert.equal(text.includes(canary), false);
 });
+
+test('retains only bounded authentication request phases, including an empty observation', () => {
+    const canary = 'do-not-retain-request-error';
+    const values = [[], [
+        { phase: 'started', status: canary }, { phase: 'headers', status: 200, body: canary },
+        { phase: 'finished', status: 429 }, { phase: 'failed', status: 700, error: canary },
+        { phase: canary }, null, canary,
+    ], Array(20).fill({ phase: 'failed' }), canary];
+    const text = run((reporter) => {
+        for (const authentication_requests of values) {
+            reporter.onTestEnd({ location }, {
+                retry: 0, status: 'failed', duration: 5000, attachments: [{
+                    name: 'reader-staff-boundary', contentType: 'application/json',
+                    body: Buffer.from(JSON.stringify({ stage: 'rejection', authentication_requests })),
+                }],
+            });
+        }
+    });
+    assert.deepEqual(JSON.parse(text).attempts.map((row) => row.boundary.authentication_requests), [
+        [], [{ phase: 'started' }, { phase: 'headers', status: 200 }, { phase: 'finished', status: 429 }, { phase: 'failed' }],
+        Array(16).fill({ phase: 'failed' }), undefined,
+    ]);
+    assert.equal(text.includes(canary), false);
+});
+
+test('tracks authentication through completion or failure independently of response order', () => {
+    const { EventEmitter } = require('node:events');
+    const { observeAuthentication } = require('../admin-sign-in');
+    const page = new EventEmitter();
+    const stop = observeAuthentication(page);
+    const request = (method = 'authenticate') => ({
+        url: () => 'https://example.test/livewire/update',
+        method: () => 'POST',
+        postDataJSON: () => ({ components: [{ calls: [{ method }] }] }),
+        failure: () => { throw new Error('must not read failure text'); },
+    });
+    const incoming = (req, status) => page.emit('response', { request: () => req, status: () => status });
+    const unrelated = request('poll');
+    const pending = request();
+    const aborted = request();
+    const incomplete = request();
+    const complete = request();
+    for (const req of [unrelated, pending, aborted, incomplete, complete]) page.emit('request', req);
+    incoming(unrelated, 204);
+    page.emit('requestfinished', complete);
+    incoming(complete, 429);
+    incoming(incomplete, 200);
+    page.emit('requestfailed', aborted);
+    assert.deepEqual(stop(), {
+        authentication_requests: [
+            { phase: 'started' }, { phase: 'failed' }, { phase: 'headers', status: 200 }, { phase: 'finished', status: 429 },
+        ],
+        update_statuses: [429, 200],
+    });
+    assert.deepEqual(page.eventNames(), []);
+});
+
+test('bounds live request observations and retains a failure after response headers', () => {
+    const { EventEmitter } = require('node:events');
+    const { observeAuthentication } = require('../admin-sign-in');
+    const page = new EventEmitter();
+    const stop = observeAuthentication(page);
+    for (let i = 0; i < 20; i++) {
+        const req = {
+            url: () => 'https://example.test/livewire-admin/update',
+            method: () => 'POST',
+            postDataJSON: () => ({ components: [{ calls: [{ method: 'authenticate' }] }] }),
+        };
+        page.emit('request', req);
+        page.emit('response', { request: () => req, status: () => 200 });
+        page.emit('requestfailed', req);
+    }
+    assert.deepEqual(stop(), { authentication_requests: Array(16).fill({ phase: 'failed', status: 200 }), update_statuses: Array(16).fill(200) });
+});
