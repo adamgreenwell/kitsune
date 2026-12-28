@@ -9,6 +9,7 @@
 declare(strict_types=1);
 
 use App\Models\User;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Kitsune\Core\Auth\Permissions;
@@ -62,7 +63,7 @@ it('creates the first owner in the skeleton\'s user model, signing in and owning
 
 it('checks only the requested Site grant before Org resolution and sees revocation immediately', function (): void {
     $org = FirstOrg::createWithOwner('home', null, null, 'en', 'owner@example.test', Hash::make('test-password'));
-    $owner = User::query()->withoutGlobalScopes()->sole();
+    $ownerId = User::query()->withoutGlobalScopes()->sole()->getKey();
     $site = Site::query()->withoutGlobalScopes()->sole();
     $context = app(Context::class);
     $context->setOrg($org);
@@ -72,7 +73,32 @@ it('checks only the requested Site grant before Org resolution and sees revocati
     $foreign = Site::create(['handle' => 'foreign', 'slug' => 'foreign', 'name' => 'Foreign']);
     $context->forget();
 
-    expect($owner->canAccessTenant($sibling))->toBeFalse()
+    // Resolve the signed-in owner from session storage without a cached user or an Org.
+    $guard = Auth::guard('web');
+    expect($guard->attempt(['email' => 'owner@example.test', 'password' => 'wrong-password']))->toBeFalse()
+        ->and($guard->guest())->toBeTrue()
+        ->and($guard->attempt(['email' => 'owner@example.test', 'password' => 'test-password']))->toBeTrue();
+
+    $signedIn = $guard->user();
+    $reload = static function (): User {
+        $session = app('session.store');
+        $session->save();
+        $session->flush();
+        Auth::forgetGuards();
+        $session->start();
+
+        $user = Auth::guard('web')->user();
+        expect($user)->toBeInstanceOf(User::class);
+
+        return $user;
+    };
+    $owner = $reload();
+    expect($owner)->not->toBe($signedIn)
+        ->and($owner->getKey())->toBe($ownerId)
+        ->and($context->hasOrg())->toBeFalse()
+        ->and($context->hasSite())->toBeFalse()
+        ->and($owner->canAccessTenant($site))->toBeTrue()
+        ->and($owner->canAccessTenant($sibling))->toBeFalse()
         ->and($owner->canAccessTenant($foreign))->toBeFalse();
 
     $owner->sites()->attach($sibling);
@@ -95,4 +121,11 @@ it('checks only the requested Site grant before Org resolution and sees revocati
     expect($owner->canAccessTenant($site))->toBeFalse()
         ->and($owner->canAccessTenant($sibling))->toBeTrue()
         ->and($owner->canAccessTenant($foreign))->toBeFalse();
+
+    $restored = $reload();
+    expect($restored)->not->toBe($owner)
+        ->and($restored->getKey())->toBe($ownerId)
+        ->and($restored->canAccessTenant($site))->toBeFalse()
+        ->and($restored->canAccessTenant($sibling))->toBeTrue()
+        ->and($restored->canAccessTenant($foreign))->toBeFalse();
 });
