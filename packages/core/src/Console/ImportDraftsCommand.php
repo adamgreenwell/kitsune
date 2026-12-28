@@ -68,11 +68,11 @@ final class ImportDraftsCommand extends Command
         {--source= : Stable source identity for preview or WordPress address inventory}
         {--format= : csv, json, wxr, wordpress-database, wordpress-direct, wordpress-wxr or a host-registered adapter handle}
         {--confirm-source-url= : Confirm the URL reported by a registered migration adapter}
-        {--wordpress-blog= : Confirmed blog address for WordPress preview}
+        {--wordpress-blog= : Confirmed blog address for raw WordPress preview or address inventory}
         {--wordpress-connection= : A separate Laravel source connection for the offline WordPress database}
         {--stored-wordpress-source : Use the authorized stored offline profile for this source}
         {--wordpress-prefix= : Exact WordPress source table prefix}
-        {--acf-schema= : Reviewed ACF field report for WordPress preview}
+        {--acf-schema= : Reviewed ACF field report for raw WXR preview}
         {--source-review : Include reviewed ACF proposals and former address observations from a raw WordPress source}
         {--wordpress-body=* : Map a raw WordPress post type as source-type=rich-text-field}
         {--wordpress-reviewed-bodies= : Reviewed static HTML bound to the original WordPress posts}
@@ -126,6 +126,7 @@ final class ImportDraftsCommand extends Command
                 || $this->option('wordpress-prefix') !== null)) {
                 throw new InvalidArgumentException('Select stored WordPress access only for an offline database preview without source overrides.');
             }
+            $this->checkWordPressSourceOptions($action);
             $taxonomyPath = $this->option('wordpress-taxonomy');
             if ($taxonomyPath !== null && $action !== 'preview') {
                 throw new InvalidArgumentException('Select the WordPress taxonomy map when previewing the source.');
@@ -311,6 +312,22 @@ final class ImportDraftsCommand extends Command
             return self::FAILURE;
         } finally {
             $context->setSite($previousSite)->setOrg($previousOrg);
+        }
+    }
+
+    private function checkWordPressSourceOptions(string $action): void
+    {
+        $format = $action === 'preview' ? $this->option('format') : null;
+        $wxr = $format === 'wxr';
+        $database = $format === 'wordpress-database';
+        if ($this->option('wordpress-blog') !== null && ! $wxr && ! $database && $action !== 'wordpress-addresses') {
+            throw new InvalidArgumentException('Use --wordpress-blog for raw WordPress preview or wordpress-addresses.');
+        }
+        if ($this->option('acf-schema') !== null && ! $wxr) {
+            throw new InvalidArgumentException('Use --acf-schema only for preview with --format=wxr.');
+        }
+        if (! $database && ($this->option('wordpress-connection') !== null || $this->option('wordpress-prefix') !== null)) {
+            throw new InvalidArgumentException('Use --wordpress-connection and --wordpress-prefix only for preview with --format=wordpress-database.');
         }
     }
 

@@ -1371,6 +1371,58 @@ it('admits only one plan for a source until it completes or is abandoned', funct
         ->and(Entry::query()->orderBy('slug')->pluck('slug')->all())->toBe(['first', 'third']);
 });
 
+it('refuses a WordPress blog confirmation before opening a registered reader', function (): void {
+    $adapter = Mockery::mock(MigrationAdapter::class);
+    $adapter->shouldNotReceive('open');
+    app(MigrationAdapterRegistry::class)->register('fixture-reader', static fn (): MigrationAdapter => $adapter);
+    $kernel = app(Kernel::class);
+    $kernel->registerCommand(app(ImportDraftsCommand::class));
+    $output = new BufferedOutput;
+    $exit = $kernel->call('kitsune:import-drafts', [
+        'action' => 'preview', 'path' => __FILE__, '--org' => 'home', '--site' => 'home',
+        '--source' => 'catalogue', '--format' => 'fixture-reader', '--type' => ['stock=catalogue'],
+        '--wordpress-blog' => 'https://unconfirmed.example.test',
+    ], $output);
+
+    expect($exit)->toBe(1)->and($output->fetch())->toContain('--wordpress-blog')->not->toContain('unconfirmed.example.test');
+});
+
+it('rejects WordPress source options the selected action cannot check', function (string $action, string $format, string $option): void {
+    $kernel = app(Kernel::class);
+    $kernel->registerCommand(app(ImportDraftsCommand::class));
+    $path = tempnam(sys_get_temp_dir(), 'kitsune-source-options-');
+    if ($path === false) {
+        throw new RuntimeException('Could not allocate fixture input.');
+    }
+
+    try {
+        file_put_contents($path, '[{"entry_type":"stock","source_type":"article","source_id":"code","title":"Draft","slug":"draft"}]');
+        $output = new BufferedOutput;
+        $exit = $kernel->call('kitsune:import-drafts', [
+            'action' => $action, 'path' => $path, '--org' => 'home', '--site' => 'home',
+            '--source' => 'catalogue', '--format' => $format, '--type' => ['stock=catalogue'], '--complete' => true,
+            $option => 'unreviewed-source',
+        ], $output);
+
+        expect($exit)->toBe(1)
+            ->and($output->fetch())->toContain($option)->not->toContain('unreviewed-source', '"records"')
+            ->and(ImportSource::count())->toBe(0)->and(ImportExecution::count())->toBe(0)->and(Entry::count())->toBe(0);
+    } finally {
+        unlink($path);
+    }
+})->with([
+    ['preview', 'json', '--wordpress-blog'],
+    ['preview', 'json', '--wordpress-connection'],
+    ['preview', 'json', '--wordpress-prefix'],
+    ['preview', 'json', '--acf-schema'],
+    ['preview', 'csv', '--wordpress-blog'],
+    ['preview', 'wordpress-wxr', '--wordpress-blog'],
+    ['preview', 'wordpress-direct', '--wordpress-connection'],
+    ['preview', 'wxr', '--wordpress-prefix'],
+    ['preview', 'wordpress-database', '--acf-schema'],
+    ['wordpress-addresses', 'wxr', '--acf-schema'],
+]);
+
 it('uses the registered operator command for an exact preview, apply and status', function (): void {
     $kernel = app(Kernel::class);
     $kernel->registerCommand(app(ImportDraftsCommand::class));
@@ -1441,6 +1493,8 @@ it('uses the registered operator command for an exact preview, apply and status'
             ->and($approval['--approval'])->toBe(ImportPlan::restore($bytes)->digest())
             ->and($run('status', $approval)[1])->toContain('"state":"not-started"')
             ->and($run('apply', ['--approval' => 'wrong'])[0])->toBe(1)
+            ->and($run('apply', $approval + ['--format' => 'wxr', '--wordpress-blog' => 'https://unconfirmed.example.test'])[0])->toBe(1)
+            ->and($run('status', $approval)[1])->toContain('"state":"not-started"')
             ->and($run('apply', $approval)[0])->toBe(0)
             ->and($run('status', $approval)[1])->toContain('"state":"completed"', '"outcome":"created"')
             ->and($this->context->siteId())->toBe($this->sibling->id);
@@ -1976,8 +2030,10 @@ it('streams a local WXR export through the operator command for the confirmed bl
         $output = new BufferedOutput;
         $exit = $kernel->call('kitsune:import-drafts', array_replace([
             'action' => $action, 'path' => $xml, '--org' => 'home', '--site' => 'home',
-            '--source' => 'confirmed-blog', '--format' => 'wxr', '--wordpress-blog' => $blog,
-            '--acf-schema' => $schema, '--type' => ['post=catalogue'], '--complete' => true,
+            ...(in_array($action, ['preview', 'wordpress-addresses'], true) ? [
+                '--source' => 'confirmed-blog', '--wordpress-blog' => $blog, '--type' => ['post=catalogue'],
+            ] : []),
+            ...($action === 'preview' ? ['--format' => 'wxr', '--acf-schema' => $schema, '--complete' => true] : []),
         ], $overrides), $output);
 
         return [$exit, $output->fetch()];

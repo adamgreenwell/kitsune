@@ -220,7 +220,14 @@ in the report. When taxonomy is in scope, supply the reviewed map below.
 
 
 For a local WXR 1.2 export, use `--format=wxr --wordpress-blog=ADDRESS --acf-schema=REPORT`.
-The blog address must match the export. Supply the same media manifest and root for
+The blog address must match the export. Only this preview format accepts `--acf-schema`.
+Use `--wordpress-connection` and `--wordpress-prefix` only for an offline database preview
+with explicit connection settings. Use `--wordpress-blog` for those two raw preview formats
+and for `wordpress-addresses`. A registered reader uses `--confirm-source-url` instead.
+The command rejects these options where it cannot check them. When applying a saved
+report, supply the approved digest and omit the source options.
+
+Supply the same media manifest and root for
 attachments, plus the same explicit destination type map. The reader snapshots the
 local file and streams items. It does not retrieve attachment URLs. The approved digest
 binds the export bytes, the reviewed ACF report and the projected records. Only the WXR
