@@ -29,6 +29,39 @@ php artisan filament:assets
 
 Verify the installed Filament version and the published asset hashes before serving traffic.
 
+## Rehearse staff access after a Core update
+
+For a Composer-managed host, compare your `app/Models/User.php` and
+`app/Providers/AppServiceProvider.php` with the
+[target model](../skeleton/app/Models/User.php) and
+[target provider](../skeleton/app/Providers/AppServiceProvider.php) in the checkout
+you plan to install. Merge the relevant changes into a disposable copy of your host restored from backup.
+Keep your local fields, relationships and provider names.
+
+- In `config/auth.php`, follow the staff panel guard’s `provider` setting.
+  `RegistersOrgAwareProvider::on($this->app)` defaults to `users`. For a provider
+  named `admins`, use `RegistersOrgAwareProvider::on($this->app, 'admins')`.
+  Sign-in and session lookup both run before Org selection.
+- If the model still loads every Site ID in `canAccessTenant()`, review the
+  skeleton’s direct membership check. It accepts a Site and looks up the pivot
+  for that account and Site. Preserve any additional restrictions your host applies.
+
+Use the host’s account provisioning tools or fixtures to grant a test account
+access to two Sites. Leave a third Site in the same Org and a Site in a second
+Org unassigned. Keep an independent administrator account available for recovery.
+
+1. Sign in, open both granted dashboards at `/admin/{site}` using each Site’s
+   admin slug, and reload the first dashboard.
+2. Confirm that an ungranted Site in the same Org and one in another Org both
+   refuse access.
+3. Use your host’s membership management process to revoke the first Site grant.
+   Retry both dashboard URLs in the original session. Only the second Site
+   should remain accessible.
+
+The [first-owner tests](../tests/Core/Auth/SkeletonFirstOwnerTest.php) exercise the
+checkout’s model against a fixture database. They cannot verify a deployed host’s
+custom provider or model. Run the access checks on the restored host before rollout.
+
 ## Inspect a self-host installation
 
 Run the inspection from a trusted Kitsune checkout. Use the filesystem paths for the actual installation.
