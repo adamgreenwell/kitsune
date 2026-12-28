@@ -11347,6 +11347,16 @@ arrives as Livewire's own "failed to upload".
 
 ### The measurement this entry still owes
 
+**Stage baseline, 2026-12-28 (#219).** On application commit `31480d9a`, nginx 1.22.1 and
+PHP-FPM 8.5.10 shared one cgroup. Its CPU quota and period were both 100,000 microseconds
+and its memory limit was 1,073,741,824 bytes. These match `Kitsune::FLOOR_VCPU` (1) and
+`Kitsune::FLOOR_MEMORY_MB` (1,024 MiB). PostgreSQL 17.12 ran separately on the same x86-64 host.
+The FPM pool allowed five children, with a 256 MiB PHP memory limit per request, a 30-second
+`max_execution_time` and no FPM termination timer. The configured PHP file limit was 20 MiB.
+PHP and nginx both allowed a 24 MiB request body. An operator verified the active release
+and both HTTPS smoke routes on the origin. The media tests below still need actual uploads,
+authenticated browser measurements and batch timings. Private previews remain on demand.
+
 ADR-041 said the media UI *"should arrive with a measurement"* of what a grid of private tiles costs at the ADR-027
 floor. This entry defers the automatic loading instead, so that the measurement can be taken where it means
 something: on the stage server, with PHP-FPM and nginx limited to ADR-027's floor as `bin/benchmark-floor.sh`
