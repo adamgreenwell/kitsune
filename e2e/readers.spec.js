@@ -4,8 +4,7 @@ const { execFileSync } = require('node:child_process');
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const { READERS } = require('./accounts');
-const { adminPasswordReady, waitForAdminPassword, staffThrottleToast } = require('./admin-sign-in');
-const { callsMethod } = require('./select-control');
+const { observeAuthentication, adminPasswordReady, waitForAdminPassword, staffThrottleToast } = require('./admin-sign-in');
 
 /*
  * A reader signs in — ADR-037, as built: the skeleton's own readers, at core's pages under each site's prefix. The PHP
@@ -209,11 +208,9 @@ test('cannot drive a panel\'s component as a reader, even with a snapshot the pa
 for (const delayed of [false, true]) {
     test(`cannot reach a panel as a reader, from the reader's side${delayed ? ' with delayed password initialization' : ''}`, async ({ page }, testInfo) => {
         // No error text, credential values, URLs with query strings or request bodies enter this attachment.
-        const diagnostic = { stage: 'navigation', variant: delayed ? 'delayed-password' : 'normal', panel_redirects: [], component_ready: false, update_statuses: [], rejection_visible: false, reader_account_accessible: false };
+        const diagnostic = { stage: 'navigation', variant: delayed ? 'delayed-password' : 'normal', panel_redirects: [], component_ready: false, rejection_visible: false, reader_account_accessible: false };
         let throttleObservation;
-        page.on('response', (response) => {
-            if (diagnostic.update_statuses.length < 16 && callsMethod(response, 'authenticate')) diagnostic.update_statuses.push(response.status());
-        });
+        const stopObserving = observeAuthentication(page);
         try {
             await signIn(page, '/publisher', PUBLISHER);
             await expect(page).toHaveURL(/\/publisher\/account$/);
@@ -277,7 +274,7 @@ for (const delayed of [false, true]) {
             const pathname = new URL(page.url()).pathname;
             diagnostic.page = pathname === '/admin/login' ? 'staff-login' : pathname === '/publisher/account' ? 'reader-account' : 'other';
             await testInfo.attach('reader-staff-boundary', {
-                body: JSON.stringify({ ...diagnostic, throttle_visible: throttleVisible }),
+                body: JSON.stringify({ ...diagnostic, ...stopObserving(), throttle_visible: throttleVisible }),
                 contentType: 'application/json',
             });
         }

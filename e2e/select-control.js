@@ -45,11 +45,15 @@ async function openSelect(scope, name = null) {
 
 /** Match the requested Livewire action, excluding background notification/initialization responses. */
 function callsMethod(response, method, componentMethod = null) {
-    if (! response.url().includes('/livewire') || response.request().method() !== 'POST') {
+    return requestCallsMethod(response.request(), method, componentMethod);
+}
+
+function requestCallsMethod(request, method, componentMethod = null) {
+    if (! request.url().includes('/livewire') || request.method() !== 'POST') {
         return false;
     }
     try {
-        const data = response.request().postDataJSON();
+        const data = request.postDataJSON();
         return Array.isArray(data?.components) && data.components.some((component) =>
             Array.isArray(component.calls) && component.calls.some((call) => call.method === method
                 && (componentMethod === null || call.params?.[1] === componentMethod)),
@@ -59,4 +63,4 @@ function callsMethod(response, method, componentMethod = null) {
     }
 }
 
-module.exports = { selectTrigger, selectField, selectValue, openSelect, callsMethod };
+module.exports = { selectTrigger, selectField, selectValue, openSelect, callsMethod, requestCallsMethod };
