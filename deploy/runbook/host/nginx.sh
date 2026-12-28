@@ -169,6 +169,11 @@ else
     # Only the Stage server limit matching the native 24 MiB request envelope.
     # Reject other values, global defaults and location overrides for review.
     topology == "tunnel" && ($2 == "server" || $2 == "http>server") && $3 == "client_max_body_size" && $4 == "24m" { next }
+    # The Stage front controller returns a generated ID for correlation with FPM.
+    # Keep other add_header values and contexts subject to review.
+    topology == "tunnel" && NF == 4 && $1 == "/etc/nginx/nginx.conf" &&
+      $2 == "http>server>location = /index.php" && $3 == "add_header" &&
+      $4 == "X-Kitsune-Stage-Request $request_id always" { next }
     !($3 in ok) { print $3 " (" $1 ", in " $2 ")" }
   ' "$work/tokens" > "$work/unknown" 2>"$work/unknown.err"; then
     verdict NGX-2 VOID "the directive names could not be read: $(head -c 200 "$work/unknown.err")"
@@ -180,7 +185,7 @@ else
   if [[ -n "$unknown" ]]; then
     verdict NGX-2 FAIL "directives this runbook has never reviewed: $(tr '\n' '; ' <<<"$unknown")"
   else
-    verdict NGX-2 PASS "every directive matches a reviewed name or the server upload limit"
+    verdict NGX-2 PASS "every directive matches a reviewed name or an approved Stage setting"
   fi
 
   # --- NGX-3: the values that decide what PHP receives ------------------------------------------
