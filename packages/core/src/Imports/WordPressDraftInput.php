@@ -25,6 +25,8 @@ use stdClass;
  */
 final readonly class WordPressDraftInput
 {
+    private const ADAPTERS = ['direct' => 'wordpress:direct:v1', 'wxr' => 'wordpress:wxr:v1'];
+
     private const WXR_LIMITS = [
         'export-filters-and-omissions-are-not-recoverable-from-wxr',
         'site-options-and-attachment-bytes-are-not-included',
@@ -32,6 +34,21 @@ final readonly class WordPressDraftInput
     ];
 
     public function __construct(private ImportJournal $journal) {}
+
+    public static function matchesPlainPermalink(string $adapter, string $sourceType, string $sourceId, string $query): bool
+    {
+        if (! in_array($adapter, self::ADAPTERS, true) || preg_match('/^[1-9][0-9]{0,63}$/D', $sourceId) !== 1) {
+            return false;
+        }
+
+        return match (true) {
+            $query === 'p='.$sourceId => true,
+            $sourceType === 'page' => $query === 'page_id='.$sourceId,
+            $sourceType === 'post', $sourceType === 'attachment' => false,
+            default => preg_match('/^[a-z0-9_-]{1,20}$/D', $sourceType) === 1
+                && $query === 'post_type='.$sourceType.'&p='.$sourceId,
+        };
+    }
 
     /**
      * @param  array<string, int>  $destinationTypes
@@ -60,7 +77,7 @@ final readonly class WordPressDraftInput
         array $bodyNotices = [], bool $metadataOnly = true, array $bodyFields = [], array $placements = [],
         array $termDrafts = [], array $termLinks = [], array $taxonomyFindings = [], ?SourceReview $sourceReview = null,
     ): DraftSourceProjection {
-        if (! in_array($mode, ['direct', 'wxr'], true)) {
+        if (! isset(self::ADAPTERS[$mode])) {
             throw new InvalidArgumentException('Use a direct or WXR WordPress projection.');
         }
 
@@ -171,7 +188,7 @@ final readonly class WordPressDraftInput
         }
 
         return new DraftSourceProjection(
-            'wordpress:'.$mode.':v1', $snapshot ?? hash('sha256', $projection), $drafts, $media,
+            self::ADAPTERS[$mode], $snapshot ?? hash('sha256', $projection), $drafts, $media,
             ['blockers' => $blockers, 'notices' => [...array_values($notices), ...$bodyNotices, ...$hierarchyNotices]],
             mediaIncluded: true, sourceAddress: $confirmedBlog, sourceReview: $sourceReview,
         );

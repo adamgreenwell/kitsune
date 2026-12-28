@@ -3328,7 +3328,7 @@ it('requires complete review and a confirmed URL to plan observed former address
     expect($empty['rows'])->toBe([])->and(SiteEntryRedirect::count())->toBe(0);
 });
 
-it('offers a hosting proposal for a reviewed flat former permalink without activating it', function (): void {
+it('offers a hosting proposal for a reviewed flat former permalink without activating it', function (string $adapter, ?string $plainQuery): void {
     $theme = sys_get_temp_dir().'/kitsune-import-flat-address-'.bin2hex(random_bytes(8));
     mkdir($theme.'/journal', 0700, true);
     file_put_contents($theme.'/journal/theme.json', '{"entry_types":["catalogue"]}');
@@ -3357,9 +3357,11 @@ it('offers a hosting proposal for a reviewed flat former permalink without activ
             "$origin/repeated-suffix//",
             "$origin/destination/",
             "$origin/admin/",
+            "$origin/?p=17",
+            "$origin/?id=17",
         ]);
         $addresses[4]['source_id'] = '18';
-        $plan = $this->journal->preview('reviewed-fixture', 'wordpress:wxr:v1', hash('sha256', 'source'),
+        $plan = $this->journal->preview('reviewed-fixture', $adapter, hash('sha256', 'source'),
             [journalFixtureDraft($this->type, 'new-story', 'post', '17'), journalFixtureDraft($this->type, 'other-story', 'post', '18')], true,
             sourceAddress: $origin, sourceReview: new SourceReview(formerAddresses: $addresses));
         $ids = $this->journal->apply($plan->report(), $plan->digest());
@@ -3384,20 +3386,42 @@ it('offers a hosting proposal for a reviewed flat former permalink without activ
             ->and($rows[4]['findings'])->toContain('duplicate-old-request')
             ->and($rows[8]['findings'])->toContain('former-address-not-owned')
             ->and($rows[9]['findings'])->toContain('former-address-not-owned')
-            ->and(array_column(array_slice($rows, 1), 'host_route'))->toBe(array_fill(0, 9, null))
+            ->and(array_column(array_slice($rows, 1, 9), 'host_route'))->toBe(array_fill(0, 9, null))
+            ->and($rows[10]['disposition'])->toBe('held')
+            ->and($rows[10]['host_route']['request_uri'] ?? null)->toBe($plainQuery)
+            ->and($rows[11]['host_route'])->toBeNull()
             ->and($planner->apply($this->home, $plan->report(), $plan->digest(), null, 'site.home', $report, ImportRedirectPlan::digest($report)))->toBe([])
             ->and(SiteEntryRedirect::query()->count())->toBe(0);
+
+        if ($plainQuery === null) {
+            $previous = json_decode($report, flags: JSON_THROW_ON_ERROR);
+            $previous->rows[10]->host_route = [
+                'origin' => $origin, 'request_uri' => '/?p=17', 'location' => "$origin/destination/catalogue/new-story",
+            ];
+            $stale = json_encode($previous, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            $digest = ImportRedirectPlan::reviewedDigest($this->home, $stale);
+            expect(fn () => $planner->apply($this->home, $plan->report(), $plan->digest(), null, 'site.home', $stale, $digest))
+                ->toThrow(DomainException::class, 'Review a new redirect report')
+                ->and(SiteEntryRedirect::query()->count())->toBe(0);
+        }
 
         $legacy = json_decode(
             $preview(json_encode(['source_key' => 'reviewed-fixture', 'source_blog' => $origin, 'addresses' => $addresses], JSON_THROW_ON_ERROR)),
             true, flags: JSON_THROW_ON_ERROR,
         )['rows'];
         expect($legacy[0]['identity_basis'])->toBe('inventory-asserted')
-            ->and($legacy[0]['host_route'])->toBeNull();
+            ->and($legacy[0]['host_route'])->toBeNull()
+            ->and($legacy[10]['host_route']['request_uri'] ?? null)->toBe($plainQuery)
+            ->and($legacy[11]['host_route'])->toBeNull();
     } finally {
         (new Filesystem)->deleteDirectory($theme);
     }
-});
+})->with([
+    'WordPress export' => ['wordpress:wxr:v1', '/?p=17'],
+    'WordPress database' => ['wordpress:direct:v1', '/?p=17'],
+    'registered reader' => ['fixture-reader:v1', null],
+    'similarly named reader' => ['wordpress-catalogue:v1', null],
+]);
 
 it('plans former addresses from committed import identities and holds unroutable paths', function (): void {
     $theme = sys_get_temp_dir().'/kitsune-import-redirect-theme-'.bin2hex(random_bytes(8));

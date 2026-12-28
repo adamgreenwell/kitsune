@@ -548,7 +548,11 @@ current routes and destinations again. Changes require a fresh report. It reuses
 already-recorded redirect when it still has the same destination.
 
 A held dated URL or an exact WordPress ID-based permalink can include a `host_route`
-proposal with the old origin, exact request URI, and destination URL. At the source
+proposal with the old origin, exact request URI, and destination URL. Only the built-in
+WordPress readers interpret ID queries. For other readers, a matching query such as
+`?p=17` stays held without a hosting proposal, even if the source URL was confirmed.
+Regenerate any saved redirect report that proposed such a route before applying it.
+The original draft approval remains valid. At the source
 blog path, the supported plain queries are `?p=ID`, `?page_id=ID` for pages, and
 `?post_type=TYPE&p=ID` for custom post types. A known old
 origin or blog prefix change can also produce a proposal. The plan excludes wrong
