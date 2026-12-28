@@ -163,9 +163,12 @@ else
   # awk run is guarded so its failure is a VOID rather than a silent exit.
   flat=$(tr -s ' \t\n' ' ' <<<"$allowed")
 
-  if ! awk -F'\t' -v allowed="$flat" '
+  if ! awk -F'\t' -v topology="$KITSUNE_SENT" -v allowed="$flat" '
     BEGIN { split(allowed, a, / /); for (i in a) if (a[i] != "") ok[a[i]] = 1 }
     $2 ~ /(^|>)types$/ { next }
+    # Only the Stage server limit matching the native 24 MiB request envelope.
+    # Reject other values, global defaults and location overrides for review.
+    topology == "tunnel" && ($2 == "server" || $2 == "http>server") && $3 == "client_max_body_size" && $4 == "24m" { next }
     !($3 in ok) { print $3 " (" $1 ", in " $2 ")" }
   ' "$work/tokens" > "$work/unknown" 2>"$work/unknown.err"; then
     verdict NGX-2 VOID "the directive names could not be read: $(head -c 200 "$work/unknown.err")"
@@ -177,7 +180,7 @@ else
   if [[ -n "$unknown" ]]; then
     verdict NGX-2 FAIL "directives this runbook has never reviewed: $(tr '\n' '; ' <<<"$unknown")"
   else
-    verdict NGX-2 PASS "every directive is one of the $(wc -w <<<"$allowed" | tr -d ' ') reviewed names"
+    verdict NGX-2 PASS "every directive matches a reviewed name or the server upload limit"
   fi
 
   # --- NGX-3: the values that decide what PHP receives ------------------------------------------
