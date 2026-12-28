@@ -77,7 +77,7 @@ export or leave it first-party.
 
 | Existing surface | Disposition for this proposal |
 | --- | --- |
-| `ModuleServiceProvider`, `ModuleEnabled`, and `ModuleDisabled` | The [installed module rehearsal](extension-compatibility.md#rehearse-an-installed-module-lifecycle) exercises the provider lifecycle. Keep the switch events first-party while [#235](https://github.com/adamgreenwell/kitsune/issues/235) reviews nested transactions and queued delivery. |
+| `ModuleServiceProvider`, `ModuleEnabled`, and `ModuleDisabled` | The [installed module rehearsal](extension-compatibility.md#rehearse-an-installed-module-lifecycle) exercises the provider lifecycle. The switch events remain internal because notification can precede a rollback. The proposal covers the provider lifecycle separately. |
 | `ProvisionsMembership` | Retain the first-owner host exception. The signature tests pin `provisionAccount()`, `admitToOrg()`, and `admitToSite()`. The stock skeleton test exercises the sign-in lookup before Org selection, the Org and Site memberships, and the owner audit entry. Qualify the copied host model separately through the [upgrade workflow](upgrades.md). |
 | `kitsune.readers.guard`, `ReaderAccount`, and `ReaderRoutes::register()` | Keep the existing host placement and account contract. Review additions through optional capabilities and leave reader-session internals outside theme and plugin projections. |
 | `CatalogueRoutes::register()`, `CartRoutes::register()`, and `BoundedWebhookRequest::capture()` | Keep their existing first-party host placement. Provider admission, payments, and commerce data internals require separate qualification. |
@@ -88,6 +88,15 @@ a standalone switch, a listener failure is reported after the receipt commits.
 In a caller-owned transaction, the operator checks the final receipt because
 the caller or a listener can end the transaction. A failure can leave later
 listeners uncalled. Repeating the same saved switch skips notification. [Module switch decisions](decision-log.md#adr-038--a-module-is-a-composer-package-core-keeps-a-receipt-for-and-the-kernel-is-a-record-and-a-refusal)
+
+The [switch notification tests](../tests/ModuleLifecycle/ModuleSwitchNotificationTest.php)
+run both commands with a separate database queue. A synchronous listener sees
+the switch immediately. With queue deferral off, a worker can also handle the
+event before the caller commits. Rolling back the switch leaves those
+observations intact. A listener implementing `ShouldQueueAfterCommit` gets
+a job after the outer commit. Rolling back either the switch's savepoint or
+the outer transaction discards that job. A queued handle alone cannot tell
+a worker whether the module is still enabled when the job runs.
 
 The skeleton and first-party modules also call implementation classes directly.
 The copied reader model implements `AnchorsReaderErasure` and uses
