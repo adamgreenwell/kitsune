@@ -2,8 +2,8 @@
 
 The normal Filament asset publisher writes this replacement at
 `js/filament/forms/components/file-upload.js` with a digest suffix on the asset
-URL. Filament 5.12.3 and 5.12.4 share one replacement. Versions 5.12.5 and
-5.12.6 each use their own build. The replacement applies only when the installed Forms package's stock
+URL. Filament 5.12.3 and 5.12.4 share one replacement. Versions 5.12.5 through
+5.12.7 each use their own build. The replacement applies only when the installed Forms package's stock
 digest matches a qualified version. Node and npm rebuild the checked-in assets.
 
 1. Check out [FilePond 4.32.12](https://github.com/pqina/filepond/tree/315f6f67f6efd72ce67ee8ab2bc937deea71a265).
@@ -77,6 +77,20 @@ focused upload or the upload under the pointer. Use the notices from
 | Stock Filament component | `52669e6888fe550c780440cf825961621f19ef1e20d9080d1a6ff2104576586a` |
 | Patched Filament build before notices | `4a51e6c080f14a9f8e0b80f7af7eac32d9da25679b3f857a792c7beb7ad7392f` |
 | Packaged component with notices | `636fe88c52e30ee03d14ff689fcda1c6b86454202f22fff024441316633ae1db` |
+
+## Filament 5.12.7
+
+Repeat the 5.12.5 procedure with [Filament 5.12.7](https://github.com/filamentphp/filament/tree/67aa040376826cb34ff627a16a54352d95050eee).
+Its locked FilePond, Image Crop and Image Preview versions are unchanged.
+Run `npm run build:js` before patching to verify the stock digest below.
+After patching and rebuilding, prepend the notices from `file-upload-5.12.6.js`
+with the Filament version changed to 5.12.7.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Stock Filament component | `e5a0f3b1e6be3db19e7dfc5ee17b8bb8ff90bf5518fef6739baebcc220984860` |
+| Patched Filament build before notices | `7c8e5e39c7173213f2e5fe285ed5bac81f05bc2a4ff501fb1c412236f26862c0` |
+| Packaged component with notices | `506c4fa6fc3d5ecb9bd700fdbd43f51f2dd307e686d77d27b7f0abaa003b4af9` |
 
 [Upload listeners #359](https://github.com/adamgreenwell/kitsune/issues/359) ·
 [Crop metadata #360](https://github.com/adamgreenwell/kitsune/issues/360) ·
