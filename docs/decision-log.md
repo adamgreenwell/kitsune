@@ -11473,8 +11473,45 @@ trash. A scoped read confirmed ten active files on public storage. After making 
 ten private again we verified their checksums and found no copies at the public
 paths. The earlier timeout did not recur and remains unexplained.
 
-**Still owed.** Repeat the private preview measurements with a granted non-owner
-and measure whole-page memory for both large previews. Capture request-specific
+**Stage follow-up, 2026-12-28 (#219).** With 119 private assets and ten per page,
+the owner moved forward and back twice. Each page change showed ten preview
+buttons and made three POSTs and zero GETs. No private preview loaded. On the
+4,728 × 4,728 PNG, elapsed time from press to decode was 16,224 ms after paging,
+then 17,624 and 17,016 ms after separate reloads. Each press fetched the full
+64 MiB with HTTP 200 and `private, no-store`. These times include the transfer.
+The JavaScript heap counters available in this browser cannot account for
+decoded image memory.
+
+**Local browser memory comparison, 2026-12-28 (#219).** The two 64 MiB files
+below differed by 185 MiB in median peak memory increase. File size alone
+cannot predict preview cost. Dimensions, format and image content varied together.
+The local 64 MiB PNG matched the Stage PNG's size and dimensions but had
+different bytes. The table shows the combined footprint of four processes.
+
+| Private original | Pixels | Baseline MiB | Sampled peak MiB | Increase MiB |
+|---|---:|---:|---:|---:|
+| 7,049-byte PNG | 48 × 48 | 105.8 | 108.5 | 2.7 |
+| 4,000,000-byte JPEG | 2,112 × 2,112 | 106.0 | 157.1 | 51.4 |
+| 64 MiB PNG | 4,728 × 4,728 | 106.1 | 446.9 | 341.1 |
+| 64 MiB JPEG | 8,704 × 8,704 | 106.1 | 632.7 | 526.3 |
+
+The admin at `18fbbc9c` ran on loopback with PHP 8.6 and SQLite. After a separate
+owner sign-in, each trial opened a fresh headless Chromium 160 browser on macOS
+27.3 arm64. Four rounds rotated the starting file. Each press made one private
+media GET and decoded the expected dimensions.
+
+We sampled `ri_phys_footprint` for the browser, renderer, GPU and network
+processes with a 5 ms sleep between reads. At each renderer timestamp we summed
+the nearest readings in the common window (maximum offset 3.18 ms). Each trial
+used the median over about a second before the press as its baseline and the
+highest sample from press preparation through decode, two animation frames and
+at least another 1.5 s as its peak. Columns show medians of four trials per file, with
+the increase calculated within each trial first. This estimate includes browser
+overhead and may count shared costs, miss short peaks or omit other system
+allocations. It cannot isolate page memory or establish Stage memory use.
+
+**Still owed.** On Stage, repeat the preview measurements with a granted
+non-owner and measure whole-page memory for both large previews. Capture request-specific
 peak memory through staging and save at the upload ceiling. Keep automatic
 loading off pending review.
 
