@@ -30,11 +30,9 @@ use Kitsune\Core\Imports\ImportPlan;
 use Kitsune\Core\Imports\ImportRedirectPlan;
 use Kitsune\Core\Imports\ImportSchema;
 use Kitsune\Core\Imports\InlineMediaPlacement;
-use Kitsune\Core\Imports\LocalSourceFile;
 use Kitsune\Core\Imports\MigrationAdapter;
 use Kitsune\Core\Imports\MigrationAdapterRegistry;
 use Kitsune\Core\Imports\MigrationSnapshot;
-use Kitsune\Core\Imports\SourceConfiguration;
 use Kitsune\Core\Imports\SourceMediaAsset;
 use Kitsune\Core\Imports\SourceReview;
 use Kitsune\Core\Imports\StructuredDraftInput;
@@ -61,6 +59,7 @@ use Kitsune\Core\Models\Org;
 use Kitsune\Core\Models\Site;
 use Kitsune\Core\Models\SiteEntryRedirect;
 use Kitsune\Core\Tenancy\Context;
+use Kitsune\Core\Tests\Fixtures\CatalogueFixtureReader;
 use Kitsune\Core\Themes\PublicThemePage;
 use Kitsune\Core\Themes\ThemeRegistry;
 use Pdo\Mysql;
@@ -226,37 +225,22 @@ it('previews and replays a host-registered migration adapter with private media'
         $path = $root.'/source.fixture';
         $approvalPath = $root.'/approval.json';
         $image = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXWQAAAAASUVORK5CYII=', true);
-        file_put_contents($path, 'Fixture device');
+        $card = [
+            'id' => '0042', 'title' => 'Fixture device', 'slug' => 'fixture-device', 'image_id' => '17',
+            'size' => strlen($image), 'sha256' => hash('sha256', $image), 'complete' => true,
+        ];
+        $source = json_encode($card, JSON_THROW_ON_ERROR);
         file_put_contents($root.'/photo.png', $image);
         $assetType = EntryType::create(['handle' => 'catalogue_asset', 'name' => 'Asset', 'plural_name' => 'Assets', 'is_media' => true]);
         $storage = FieldStorage::create(['handle' => 'illustration', 'type' => 'relation', 'settings' => ['targetTypes' => [$assetType->handle]],
             'pii_class' => 'none', 'cardinality' => 1]);
         Field::create(['entry_type_id' => $this->type->id, 'field_storage_id' => $storage->id, 'label' => 'Illustration']);
-        $asset = new SourceMediaAsset('image', '17', 'photo.png', 'photo.png', strlen($image), hash('sha256', $image));
 
-        $adapter = Mockery::mock(MigrationAdapter::class);
-        $adapter->shouldReceive('open')->once()->andReturnUsing(function (SourceConfiguration $source) use ($asset, $path): MigrationSnapshot {
-            expect($source)->toBeInstanceOf(LocalSourceFile::class)->and($source->path)->toBe(realpath($path));
-            $bytes = file_get_contents($source->path);
-            $draft = ['source_type' => 'item', 'source_id' => '0042', 'entry_type' => 'item', 'title' => $bytes, 'slug' => 'fixture-device',
-                'links' => (object) ['illustration' => [(object) ['source_type' => 'image', 'source_id' => '17']]]];
-            $review = new SourceReview(
-                schema: [['source_type' => 'item', 'fields' => [['handle' => 'illustration', 'kind' => 'relation', 'cardinality' => 1]]]],
-                formerAddresses: [['source_type' => 'item', 'source_id' => '0042', 'url' => 'https://fixture.example.test/?p=0042']],
-            );
-            $projection = new DraftSourceProjection('fixture-reader:v1', hash('sha256', $bytes), [$draft], [$asset],
-                ['blockers' => [], 'notices' => []], true, sourceAddress: 'https://fixture.example.test/', sourceReview: $review);
-            $snapshot = Mockery::mock(MigrationSnapshot::class);
-            $snapshot->shouldReceive('read')->once()->ordered()->andReturn($projection);
-            $snapshot->shouldReceive('close')->once()->ordered();
-
-            return $snapshot;
-        });
         $opens = 0;
-        app(MigrationAdapterRegistry::class)->register('fixture-reader', function () use ($adapter, &$opens): MigrationAdapter {
+        app(MigrationAdapterRegistry::class)->register('fixture-reader', static function () use (&$opens): MigrationAdapter {
             $opens++;
 
-            return $adapter;
+            return new CatalogueFixtureReader;
         });
         $kernel = app(Kernel::class);
         $kernel->registerCommand(app(ImportDraftsCommand::class));
@@ -270,13 +254,29 @@ it('previews and replays a host-registered migration adapter with private media'
         };
         $input = ['path' => $path, '--source' => 'fixture-catalogue', '--format' => 'fixture-reader', '--complete' => true,
             '--type' => ['item=catalogue', 'image=catalogue_asset'], '--media-root' => $root];
+        file_put_contents($path, json_encode($card + ['unknown' => 'private-value'], JSON_THROW_ON_ERROR));
         expect($run('preview', array_replace($input, ['--org' => 'other']))[0])->toBe(1)
             ->and($run('preview', array_replace($input, ['--format' => 'fixture-unknown']))[0])->toBe(1)
             ->and($opens)->toBe(0);
+        [$invalid, $error] = $run('preview', $input);
+        expect($invalid)->toBe(1)->and($error)->toContain('could not read its source')->not->toContain('private-value', $path, '"records"');
+
+        file_put_contents($path, json_encode(array_replace($card, ['complete' => false]), JSON_THROW_ON_ERROR));
+        [$held, $incomplete] = $run('preview', $input);
+        $blocked = ImportPlan::restore($incomplete);
+        file_put_contents($approvalPath, $incomplete);
+        expect($held)->toBe(1)->and($blocked->complete)->toBeFalse()
+            ->and($blocked->findings)->toBe([['position' => 0, 'code' => 'catalogue-incomplete']])
+            ->and($run('apply', ['--approval' => $blocked->digest()])[0])->toBe(1)
+            ->and(ImportSource::count())->toBe(0)->and(Entry::count())->toBe(0)->and($disk->allFiles())->toBe([]);
+
+        file_put_contents($path, $source);
         [$status, $bytes] = $run('preview', $input);
+        unlink($path);
         $plan = ImportPlan::restore($bytes);
-        expect($status)->toBe(0)->and($opens)->toBe(1)->and($plan->complete)->toBeTrue()
+        expect($status)->toBe(0)->and($opens)->toBe(3)->and($plan->complete)->toBeTrue()
             ->and($plan->sourceAddress)->toBeNull()
+            ->and(json_decode($bytes, true, flags: JSON_THROW_ON_ERROR)['snapshot_sha256'])->toBe(hash('sha256', $source))
             ->and($plan->coverage)->toBe(['content', 'media', 'schema', 'former_addresses'])
             ->and($plan->sourceReview?->formerAddresses[0]['source_id'])->toBe('0042')->and($plan->records[0]['source_id'])->toBe('0042')
             ->and($plan->records[0]['title'])->toBe('Fixture device')->and($plan->media[0]->entryTypeId)->toBe($assetType->id)
@@ -287,7 +287,7 @@ it('previews and replays a host-registered migration adapter with private media'
         expect($run('digest', []))->toBe([0, $plan->digest().PHP_EOL]);
         expect($run('stage-media', $approval + ['--media-root' => $root])[0])->toBe(0);
         $applied = $run('apply', $approval);
-        expect($applied[0])->toBe(0)->and($run('apply', $approval))->toBe($applied)->and($opens)->toBe(1);
+        expect($applied[0])->toBe(0)->and($run('apply', $approval))->toBe($applied)->and($opens)->toBe(3);
         [$status, $redirectOutput] = $run('plan-redirects', $approval);
         expect($status)->toBe(1)->and($redirectOutput)->toContain('confirmed source URL');
         $entry = Entry::where('slug', 'fixture-device')->sole();

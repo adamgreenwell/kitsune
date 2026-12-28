@@ -582,6 +582,41 @@ there are no findings. The optional `row_blockers` map uses one-based record pos
 value is a list of findings with a `code` and an optional `field`. The map supplies the position.
 A misspelled group or a second position inside a row finding stops preview before a report is issued.
 
+#### Run the registered reader example
+
+The [catalogue reader](../tests/Core/Fixtures/CatalogueFixtureReader.php) and its
+[command test](../tests/Core/Imports/ImportJournalTest.php) exercise this internal proposal.
+Run the test from a development checkout with Composer dependencies installed.
+
+```sh
+vendor/bin/pest tests/Core/Imports/ImportJournalTest.php --filter 'previews and replays a host-registered'
+```
+
+The fixture reads one local JSON card of at most 64 KiB. It maps the string ID `0042` to
+an item with one illustration. The card carries the image ID, byte count and SHA-256.
+Core verifies `photo.png` under the operator's media root and maps the two source types
+through `--type=item=catalogue --type=image=catalogue_asset`. A registered reader
+supplies its own inventory. Omit `--media-manifest`.
+
+For a reader in an installed provider, choose a unique handle of up to 64 characters.
+Start with a lowercase ASCII letter, then use lowercase letters, digits, dots or hyphens.
+The [registry](../packages/core/src/Imports/MigrationAdapterRegistry.php) reserves built-in handles.
+Return that exact handle followed by `:v` and a positive decimal version without leading
+zeros. The fixture registers `fixture-reader` and returns `fixture-reader:v1`.
+
+The reader hashes the same bytes it decodes. Core records the supplied fingerprint.
+A materialized projection can serve as its own snapshot once the reader has released
+its resources. For a streaming source, release partial resources if `open()` fails.
+After a successful open, Core calls `read()` once and `close()` even when reading fails.
+The command withholds exception details. Use diagnostics for findings the operator
+should see in a saved report.
+
+The test exercises three outcomes. An unknown property stops the read before a report
+exists. An incomplete card produces a blocking report even with `--complete`. A complete
+card permits [approval and replay](import-drafts-rehearsal.md) after the card is removed.
+The image must still be available for staging. Replaying the approval reuses the draft,
+private file and relation. The schema and former address remain observations.
+
 ### Canonical source data
 
 | Section | Data supplied by the snapshot | Destination validation in Core |
