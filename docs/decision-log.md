@@ -373,6 +373,13 @@ replacements. The separately pinned rehearsal profile retains its own
 qualified source and lock.
 [Filament 5.12.6](https://github.com/filamentphp/filament/releases/tag/v5.12.6)
 
+**Amended 2026-12-28.** Core accepts [Filament 5.12.7](https://github.com/filamentphp/filament/releases/tag/v5.12.7)
+with `filament/filament: >=5.12.3 <5.12.8`. Only File Upload changed among
+the five stock assets Kitsune replaces. Its new [build](../packages/core/resources/filament/file-upload.md#filament-5127)
+retains the upstream checks for a replacement file still uploading and the
+editor focus changes. The publisher continues to select older builds by their
+stock digests. The rehearsal profile keeps its separately pinned source and lock.
+
 ---
 
 ## ADR-009 — Multi-tenancy in core, enforced fail-closed by the kernel
