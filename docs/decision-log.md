@@ -11398,6 +11398,16 @@ The save request reached response headers in 1.223 s and the list updated in
 1.371 s from submit. All six original uploads matched their private files and
 recorded checksums. A 20 MiB plus one byte JPEG received HTTP 422 during staging.
 
+**Three files at the ceiling.** Selecting three 20 MiB JPEGs together started two
+transfers in parallel and queued the third. All three returned 200. Staging took
+75.136 s from the initial Livewire request through the last staging update. The
+slowest transfer took 64.714 s. The separate save took 2.122 s. Browser timings
+include network time and cannot establish how much of the 30 s PHP execution
+budget was used. In a 32 s window starting just before save, the busiest FPM worker
+used 1.94 CPU seconds and its resident size rose from 72,744 to a sampled peak of
+80,404 KiB (10 ms intervals). The sample excludes staging and has no request-to-worker
+correlation. All three private files matched their original sizes and checksums.
+No preview requests appeared in the browser network log.
 
 **Bulk actions.** Each row measures the first request on a fresh selection of
 synthetic files. Here 4 MB is 4,000,000 bytes. The 15 s budget limits when another
@@ -11436,10 +11446,26 @@ After a reload, restoring the remaining seven in groups of three and four took
 private storage. All matched the source checksum and had no copy at their recorded
 public paths.
 
-**Still owed.** Repeat with a granted non-owner, measure whole-page memory for
-both large previews and submit several files at the effective ceiling with peak
-memory recorded. Repeat the timed-out restore with sampling through completion.
-Keep automatic loading off pending review.
+**Repeat restore, same ten 64 MiB PNGs.** After preparing each file through the
+media library and soft deletion, we confirmed ten trashed rows with public
+visibility on private storage. The first restore returned HTTP 200 in 18.990 s
+with a partial result. The browser and database agreed on four restored and six
+still in the trash. With the same 25 ms sampling interval over 95 s, the busiest
+worker used 17.10 CPU seconds and peaked at 76,732 KiB RSS. This window included
+follow-up requests and ended before the first retry. The cgroup's full I/O pressure
+`avg10` read 4.59% just before submission, 3.80%, 2.53% and 2.44% at five-second
+intervals during the request and 1.33% at 20 s.
+
+Retrying the retained selection restored four more in 16.196 s and the last two
+in 8.084 s. The notices counted four and then eight entries already outside the
+trash. A scoped read confirmed ten active files on public storage. After making all
+ten private again we verified their checksums and found no copies at the public
+paths. The earlier timeout did not recur and remains unexplained.
+
+**Still owed.** Repeat the private preview measurements with a granted non-owner
+and measure whole-page memory for both large previews. Capture request-specific
+peak memory through staging and save at the upload ceiling. Keep automatic
+loading off pending review.
 
 ADR-041 said the media UI *"should arrive with a measurement"* of what a grid of private tiles costs at the ADR-027
 floor. This entry defers the automatic loading instead, so that the measurement can be taken where it means
