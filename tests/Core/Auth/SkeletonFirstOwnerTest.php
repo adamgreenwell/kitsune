@@ -59,3 +59,40 @@ it('creates the first owner in the skeleton\'s user model, signing in and owning
         ->and(Permissions::isOwner($user))->toBeTrue()
         ->and(AuditLog::query()->withoutGlobalScopes()->pluck('action')->all())->toBe(['role.owner_assigned']);
 });
+
+it('checks only the requested Site grant before Org resolution and sees revocation immediately', function (): void {
+    $org = FirstOrg::createWithOwner('home', null, null, 'en', 'owner@example.test', Hash::make('test-password'));
+    $owner = User::query()->withoutGlobalScopes()->sole();
+    $site = Site::query()->withoutGlobalScopes()->sole();
+    $context = app(Context::class);
+    $context->setOrg($org);
+    $sibling = Site::create(['handle' => 'sibling', 'slug' => 'sibling', 'name' => 'Sibling']);
+    $other = Org::create(['name' => 'Other', 'slug' => 'other']);
+    $context->setOrg($other);
+    $foreign = Site::create(['handle' => 'foreign', 'slug' => 'foreign', 'name' => 'Foreign']);
+    $context->forget();
+
+    expect($owner->canAccessTenant($sibling))->toBeFalse()
+        ->and($owner->canAccessTenant($foreign))->toBeFalse();
+
+    $owner->sites()->attach($sibling);
+    $unrelated = (new Org)->forceFill(['id' => $sibling->getKey()]);
+    expect($owner->canAccessTenant($unrelated))->toBeFalse();
+
+    DB::enableQueryLog();
+    try {
+        DB::flushQueryLog();
+        expect($owner->canAccessTenant($sibling))->toBeTrue();
+        $queries = DB::getQueryLog();
+    } finally {
+        DB::disableQueryLog();
+    }
+
+    expect($queries)->toHaveCount(1)
+        ->and($queries[0]['bindings'])->toEqual([$owner->getKey(), $sibling->getKey()]);
+
+    $owner->sites()->detach($site);
+    expect($owner->canAccessTenant($site))->toBeFalse()
+        ->and($owner->canAccessTenant($sibling))->toBeTrue()
+        ->and($owner->canAccessTenant($foreign))->toBeFalse();
+});
