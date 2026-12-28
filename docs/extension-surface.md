@@ -120,6 +120,25 @@ checks selected methods and properties, including methods selected individually
 on a class. It also checks the members declared by candidate interfaces and traits
 because implementing or using them affects the consuming class.
 
+Review the visible members of each candidate interface and trait even when
+their signatures use only PHP scalar types. Adding a required method to
+`ThemeViewSelection`, for example, would break every existing implementation.
+The proposal selects `forRender()` and the four required `BlueprintDefinition`
+methods individually.
+
+The proposal selects `EnforcesScope` for use on a model. Laravel calls
+`bootEnforcesScope()` and `newEloquentBuilder()` as part of that integration.
+The skeleton uses `Site::withoutScopeBecause()` during staff Site discovery,
+before it can set the Org context. That call depends on the host checking
+membership through the user’s Site grants. All three methods are visible on
+the model and remain outside the proposed standalone method exports.
+
+When reviewing first-party usage, check the full receiver type. For example,
+Commerce calls `getAuthIdentifier()` and `getConnection()` on a reader that
+also implements Laravel’s `Authenticatable` and extends Eloquent’s `Model`.
+Those methods belong to the Laravel contracts. Keep the frozen `ReaderAccount`
+interface unchanged.
+
 Five references need deliberate review when their signatures change.
 
 - The host passes Core’s `Org` and `Site` models to `Context::setOrg()` and

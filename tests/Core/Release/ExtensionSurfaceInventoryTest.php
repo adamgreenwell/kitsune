@@ -106,11 +106,50 @@ function surveyExtensionFixture(string $fixture): array
     }
 }
 
-it('accounts for Kitsune types outside the proposed extension signatures', function (): void {
+/** @return array<string, string> */
+function proposedExtensionKinds(): array
+{
     $root = dirname(__DIR__, 3);
-    $symbols = extensionSourceSurvey()['symbols'];
     $candidate = json_decode(file_get_contents($root.'/tools/extension-compatibility/candidate-v1.2.json'), true, flags: JSON_THROW_ON_ERROR);
-    $exports = array_column($candidate['exports'], 'kind', 'name');
+
+    return array_column($candidate['exports'], 'kind', 'name');
+}
+
+it('reviews the members a candidate interface or trait puts on consumers', function (): void {
+    $symbols = extensionSourceSurvey()['symbols'];
+    $exports = proposedExtensionKinds();
+
+    // Even a scalar-only interface addition changes every implementation.
+    // Using a trait also exposes methods that have no standalone author contract.
+    $members = [];
+    foreach ($exports as $owner => $kind) {
+        if (! in_array($kind, ['interface', 'trait'], true)) {
+            continue;
+        }
+
+        expect($symbols[$owner]['kind'])->toBe($kind);
+        foreach ($symbols[$owner]['members'] as $member) {
+            $name = $owner.'::'.($member['kind'] === 'property' ? '$' : '').$member['name'];
+            $members[$name] = [$member['kind'], $member['visibility'], $exports[$name] ?? null];
+        }
+    }
+
+    ksort($members);
+    expect($members)->toBe([
+        'Kitsune\Core\Blueprints\BlueprintDefinition::entryTypes' => ['method', 'public', 'method'],
+        'Kitsune\Core\Blueprints\BlueprintDefinition::handle' => ['method', 'public', 'method'],
+        'Kitsune\Core\Blueprints\BlueprintDefinition::roles' => ['method', 'public', 'method'],
+        'Kitsune\Core\Blueprints\BlueprintDefinition::version' => ['method', 'public', 'method'],
+        'Kitsune\Core\Tenancy\Concerns\EnforcesScope::bootEnforcesScope' => ['method', 'public', null],
+        'Kitsune\Core\Tenancy\Concerns\EnforcesScope::newEloquentBuilder' => ['method', 'public', null],
+        'Kitsune\Core\Tenancy\Concerns\EnforcesScope::withoutScopeBecause' => ['method', 'public', null],
+        'Kitsune\Core\Themes\ThemeViewSelection::forRender' => ['method', 'public', 'method'],
+    ]);
+});
+
+it('accounts for Kitsune types outside the proposed extension signatures', function (): void {
+    $symbols = extensionSourceSurvey()['symbols'];
+    $exports = proposedExtensionKinds();
 
     // A method may be selected without exporting its owner. Interfaces and traits
     // also put their declarations on the consuming class without a method export.
