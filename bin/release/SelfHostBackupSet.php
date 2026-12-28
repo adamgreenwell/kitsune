@@ -22,7 +22,9 @@ use Throwable;
  */
 final class SelfHostBackupSet
 {
-    /** @return array{inventory_sha256:string,database_sha256:string} */
+    private const CONFIGURATION_LIMIT = 262144;
+
+    /** @return array{inventory_sha256:string,database_sha256:string,environment_sha256:string} */
     public static function create(string $mode, string $state, string $destination): array
     {
         $database = match ($mode) {
@@ -54,6 +56,7 @@ final class SelfHostBackupSet
                 throw new RuntimeException('The persisted configuration could not be backed up.');
             }
             self::syncPath($savedEnvironment);
+            $configuration = hash('sha256', $environment);
             unset($environment);
             self::copyStorage($state.'/storage', $destination.'/storage');
 
@@ -74,13 +77,30 @@ final class SelfHostBackupSet
             throw $failure;
         }
 
-        return ['inventory_sha256' => $inventory, 'database_sha256' => $databaseWitness['sha256']];
+        return ['inventory_sha256' => $inventory, 'database_sha256' => $databaseWitness['sha256'], 'environment_sha256' => $configuration];
+    }
+
+    /** Compare the exact validated bytes. Keep configuration and its digest out of the journal. */
+    public static function requireConfiguration(string $directory, string $expected): void
+    {
+        $path = $directory.'/.env';
+        clearstatcache(true, $path);
+        try {
+            $matches = realpath($path) === $path
+                && hash_equals($expected, hash('sha256', Files::control($path, self::CONFIGURATION_LIMIT)));
+        } catch (Throwable) {
+            $matches = false;
+        }
+
+        if (! $matches) {
+            throw new RuntimeException('The persisted configuration changed or could not be verified. Keep ingress closed and inspect the upgrade journal.');
+        }
     }
 
     private static function configuration(string $path, string $database): string
     {
         try {
-            $environment = Files::control($path, 262144);
+            $environment = Files::control($path, self::CONFIGURATION_LIMIT);
             $config = Dotenv::parse($environment);
         } catch (Throwable) {
             // A dotenv parse exception can quote the original line and its values.

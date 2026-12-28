@@ -109,6 +109,24 @@ nor the contents of the persisted configuration. It grants no permission to migr
 installation. Follow the [versioning policy](versioning-and-upgrades.md#which-installations-may-upgrade)
 for the exact path, backup and rehearsal evidence.
 
+### Keep configuration fixed during migration
+
+Keep the persisted `.env` unchanged throughout a native or Docker upgrade. Even a comment
+changes the bytes. Schedule [key rotation](credential-operations.md#rotating-app_key)
+separately. Retaining the old key can keep encrypted data readable while staff still
+need to sign in again.
+
+The migration command compares the live file with the bytes captured for backup after
+preparation, again after fencing a Docker volume, and after the migration callback returns.
+These checks cannot detect a change reverted between reads or cover external environment
+overrides. Keep other writers stopped until cutover finishes.
+
+If a check fails, keep traffic closed. Inspect the journal and preserve the changed file
+privately. Before fencing or schema work, the command records an abort. A fenced Docker
+volume needs recovery even if migration never began. After schema work may have started,
+follow the recovery procedure for the installation below. Restoring the backup brings back
+its configuration. The check itself never overwrites an operator's changes.
+
 ### Check a page that was open before the upgrade
 
 Native and Docker bundles keep compiled Blade templates in a build-specific subdirectory of

@@ -45,6 +45,7 @@ it('keeps persisted configuration, database and media together in a restorable p
     expect(fn () => SelfHostBackupSet::verify($other, $backup, $result['inventory_sha256']))
         ->toThrow(RuntimeException::class, 'no longer match');
     expect($result['database_sha256'])->toBe(hash_file('sha256', $backup.'/database.sqlite'))
+        ->and($result['environment_sha256'])->toBe(hash('sha256', $environment))
         ->and(file_get_contents($backup.'/.env'))->toBe($environment)
         ->and(fileperms($backup.'/.env') & 0077)->toBe(0)
         ->and(fileperms($backup) & 0077)->toBe(0)
@@ -150,3 +151,31 @@ it('refuses to seal data without the configured database and encryption keys', f
     'missing key' => ['current_key', 'missing its valid application key'],
     'invalid previous key' => ['previous_keys', 'invalid previous application key'],
 ]);
+
+it('checks the configuration bytes without accepting linked or oversized files or reporting private values', function (): void {
+    $path = $this->testPath.'/.env';
+    $bytes = selfHostBackupEnvironment($this->testPath.'/database.sqlite');
+    $expected = hash('sha256', $bytes);
+    file_put_contents($path, $bytes);
+    SelfHostBackupSet::requireConfiguration($this->testPath, $expected);
+    rename($path, $path.'.original');
+    file_put_contents($path, $bytes);
+    SelfHostBackupSet::requireConfiguration($this->testPath, $expected);
+
+    $refused = function (string $digest): void {
+        try {
+            SelfHostBackupSet::requireConfiguration($this->testPath, $digest);
+            $this->fail('The persisted configuration must be refused.');
+        } catch (RuntimeException $failure) {
+            expect($failure->getMessage())->toBe('The persisted configuration changed or could not be verified. Keep ingress closed and inspect the upgrade journal.')
+                ->and($failure->getPrevious())->toBeNull();
+        }
+    };
+    file_put_contents($path, 'PRIVATE_CANARY', FILE_APPEND);
+    $refused($expected);
+    file_put_contents($path, str_repeat('x', 262145));
+    $refused(hash_file('sha256', $path));
+    unlink($path);
+    symlink($path.'.original', $path);
+    $refused($expected);
+});

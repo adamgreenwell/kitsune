@@ -154,6 +154,53 @@ it('aborts if the writer fence changes after backup verification and before any 
     }
 });
 
+it('stops on persisted configuration drift at the correct migration boundary', function (string $when, string $phase): void {
+    $path = $this->state.'/.env';
+    $original = file_get_contents($path).'APP_PREVIOUS_KEYS=base64:'.base64_encode(str_repeat('p', 32))."\n";
+    file_put_contents($path, $original);
+    $changed = str_replace(base64_encode(str_repeat('a', 32)), base64_encode(str_repeat('z', 32)), $original);
+    $ran = false;
+    $journal = Journal::open($this->journalPath);
+    try {
+        $migrate = function () use (&$ran, $path, $original, $when): void {
+            $ran = true;
+            if ($when === 'migration') {
+                file_put_contents($path, str_replace('APP_PREVIOUS_KEYS', 'REMOVED_KEYS', $original));
+            }
+        };
+        $prepare = function () use ($when, $path, $changed, $migrate): Closure {
+            if ($when === 'prepare') {
+                file_put_contents($path, $changed);
+            }
+
+            return $migrate;
+        };
+        $fence = function () use ($when, $path): void {
+            if ($when === 'fence') {
+                unlink($path);
+            }
+        };
+
+        expect(fn () => SelfHostUpgradeExecution::migrate($journal, $this->admission, $this->state, $this->backup,
+            fn () => $this->fail('The prepared migration must replace the fallback.'), prepareMigration: $prepare, fenceBeforeSchema: $fence))
+            ->toThrow(RuntimeException::class, 'persisted configuration')
+            ->and($ran)->toBe($when === 'migration')
+            ->and($journal->state()['phase'])->toBe($phase)
+            ->and(file_get_contents($this->backup.'/.env'))->toBe($original);
+        if ($when === 'fence') {
+            expect(file_exists($path))->toBeFalse();
+        } else {
+            expect(file_get_contents($path))->not->toBe($original);
+        }
+    } finally {
+        $journal->close();
+    }
+})->with([
+    'current key changed during preparation' => ['prepare', 'aborted'],
+    'environment lost during fencing' => ['fence', 'backup_verified'],
+    'previous key removed during migration' => ['migration', 'migration_started'],
+]);
+
 it('finishes forward after interrupted traffic publication and preserves writes after cutover', function (): void {
     $journal = Journal::open($this->journalPath);
     $nothing = static function (): void {};
@@ -318,7 +365,7 @@ it('rejects reused Docker custody even when the replacement volume has the same 
     }
 });
 
-it('restores a Docker backup into a fresh volume and leaves the original upgrade fenced', function (): void {
+it('restores a Docker backup into a fresh volume and leaves the original upgrade fenced', function (bool $edit): void {
     $origin = $this->admission->origin->source."\n";
     $target = $this->admission->target;
     $receipt = implode("\n", ['kitsune-docker-installed-v2', $target->version, $target->source,
@@ -330,23 +377,34 @@ it('restores a Docker backup into a fresh volume and leaves the original upgrade
     file_put_contents($destination.'/unrelated', 'retain');
     $journal = Journal::open($this->journalPath);
     try {
-        SelfHostDockerUpgrade::migrate($journal, $this->admission, $this->state, $this->backup, $origin, $receipt,
-            function (): void {
+        $original = file_get_contents($this->state.'/.env');
+        $migrate = fn () => SelfHostDockerUpgrade::migrate($journal, $this->admission, $this->state, $this->backup, $origin, $receipt,
+            function () use ($edit): void {
                 $database = new SQLite3($this->databasePath);
                 $database->exec('ALTER TABLE articles ADD COLUMN slug TEXT');
                 $database->close();
+                if ($edit) {
+                    file_put_contents($this->state.'/.env', "# operator edit\n", FILE_APPEND);
+                }
             });
+
+        if ($edit) {
+            expect($migrate)->toThrow(RuntimeException::class, 'persisted configuration');
+        } else {
+            $migrate();
+        }
 
         expect(fn () => SelfHostDockerUpgrade::recover($journal, $this->admission, $this->state, $this->backup, $destination, $origin))
             ->toThrow(InvalidArgumentException::class, 'new empty Docker volume');
         expect(file_get_contents($destination.'/unrelated'))->toBe('retain')
-            ->and($journal->state()['phase'])->toBe(Journal::MIGRATED);
+            ->and($journal->state()['phase'])->toBe($edit ? Journal::MIGRATION_STARTED : Journal::MIGRATED);
 
         unlink($destination.'/unrelated');
         SelfHostDockerUpgrade::recover($journal, $this->admission, $this->state, $this->backup, $destination, $origin);
         expect($journal->state()['phase'])->toBe(Journal::RESTORED)
             ->and(file_get_contents($destination.'/.installed'))->toBe($origin)
-            ->and(file_get_contents($destination.'/.env'))->toBe(file_get_contents($this->state.'/.env'))
+            ->and(file_get_contents($destination.'/.env'))->toBe($original)
+            ->and(file_get_contents($this->state.'/.env'))->toBe($edit ? $original."# operator edit\n" : $original)
             ->and(file_get_contents($this->state.'/.installed'))->toBe("kitsune-docker-upgrade-v1\n{$this->plan}\n");
 
         $restored = new SQLite3($destination.'/database.sqlite', SQLITE3_OPEN_READONLY);
@@ -358,7 +416,7 @@ it('restores a Docker backup into a fresh volume and leaves the original upgrade
     } finally {
         $journal->close();
     }
-});
+})->with(['unchanged' => [false], 'configuration changed during migration' => [true]]);
 
 it('can recover if Docker stops after fencing the verified backup and before journaling schema activity', function (): void {
     $origin = $this->admission->origin->source."\n";
@@ -463,7 +521,7 @@ it('runs the admitted Docker migration under the runtime lock and leaves the fen
     }
 });
 
-it('admits native migration under the installer lock and retains the old tree during staging', function (bool $interrupted, bool $recover): void {
+it('admits native migration under the installer lock and retains the old tree during staging', function (bool $interrupted, bool $recover, bool $edit): void {
     mkdir($this->state.'/database', 0700);
     mkdir($this->state.'/storage/app/public', 0700, true);
     $nativeDatabase = $this->state.'/database/database.sqlite';
@@ -555,6 +613,22 @@ it('admits native migration under the installer lock and retains the old tree du
                 ->and(hash_file('sha256', $nativeDatabase))->toBe($originalDatabase);
         } finally {
             $other->close();
+        }
+        if ($edit) {
+            $original = file_get_contents($this->state.'/.env');
+            expect(fn () => SelfHostNativeUpgrade::migrate($journal, $admission, $lock, $installation, $staged,
+                $this->state, $this->backup, $offline, $unexpected,
+                prepareMigration: function () use ($unexpected): Closure {
+                    file_put_contents($this->state.'/.env', "# operator edit\n", FILE_APPEND);
+
+                    return $unexpected;
+                }))
+                ->toThrow(RuntimeException::class, 'persisted configuration')
+                ->and($journal->state()['phase'])->toBe(Journal::ABORTED)
+                ->and(file_get_contents($this->backup.'/.env'))->toBe($original)
+                ->and(file_get_contents($this->state.'/.env'))->toBe($original."# operator edit\n");
+
+            return;
         }
         SelfHostNativeUpgrade::migrate($journal, $admission, $lock, $installation, $staged, $this->state, $this->backup,
             $offline, function () use ($nativeDatabase, $journal, $lock, $cache): void {
@@ -688,7 +762,8 @@ it('admits native migration under the installer lock and retains the old tree du
         $journal->close();
     }
 })->with([
-    'normal switch' => [false, false],
-    'interrupted after retaining the old tree' => [true, false],
-    'pre-traffic recovery' => [false, true],
+    'operator edit before schema changes' => [false, false, true],
+    'normal switch' => [false, false, false],
+    'interrupted after retaining the old tree' => [true, false, false],
+    'pre-traffic recovery' => [false, true, false],
 ]);
