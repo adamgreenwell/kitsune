@@ -142,8 +142,9 @@ final readonly class ImportRedirectPlan
         $identityBasis = $inventory === null ? 'source-observed' : 'inventory-asserted';
         $inventory ??= self::sourceInventory($plan);
         $sourceKey = $plan->sourceKey;
+        $adapter = $plan->adapter;
         $sourceAddress = $plan->sourceAddress;
-        // Redirect review needs the approved identities and URLs, not the decoded draft actions.
+        // Redirect review needs the approved adapter, identities and URLs, not the decoded draft actions.
         unset($plan);
 
         try {
@@ -192,9 +193,11 @@ final readonly class ImportRedirectPlan
             }
             $flatObservedPath = $identityBasis === 'source-observed' && $blog['path'] === ''
                 && $address !== null && self::isFlatPermalink($address);
+            $plainPermalink = $address !== null && $address['path'] === $blog['path'] && $address['query'] !== null
+                && WordPressDraftInput::matchesPlainPermalink($adapter, $row->source_type, $row->source_id, $address['query']);
             $hostRoute = $request === null ? null : self::hostRoute(
-                $address, $blog['path'], $row->source_type, $row->source_id, $result, $request->getSchemeAndHttpHost(),
-                $flatObservedPath,
+                $address, $blog['path'], $result, $request->getSchemeAndHttpHost(),
+                $flatObservedPath, $plainPermalink,
             );
             if ($hostRoute !== null && $address !== null) {
                 $handoffPaths[count($rows)] = ['path' => $address['path'], 'flat_observed' => $flatObservedPath];
@@ -398,7 +401,7 @@ final readonly class ImportRedirectPlan
      * @return array{origin: string, request_uri: string, location: string}|null
      */
     private static function hostRoute(
-        ?array $address, string $blogPath, string $sourceType, string $sourceId, array $row, string $destinationOrigin, bool $flatObservedPath,
+        ?array $address, string $blogPath, array $row, string $destinationOrigin, bool $flatObservedPath, bool $plainPermalink,
     ): ?array {
         if ($address === null || $address['fragment'] !== null || $row['disposition'] !== 'held' || $row['target_path'] === null
             || array_diff($row['findings'], ['unsupported-former-address', 'old-origin-needs-host-routing', 'old-path-needs-host-routing']) !== []) {
@@ -408,15 +411,7 @@ final readonly class ImportRedirectPlan
         if (in_array('unsupported-former-address', $row['findings'], true)) {
             $relative = ltrim(substr($address['path'], strlen($blogPath)), '/');
             $dated = $address['query'] === null && preg_match('/^[0-9]{4}\/[0-9]{2}(?:\/[0-9]{2})?\/[a-z0-9]+(?:-[a-z0-9]+)*$/D', $relative) === 1;
-            $byId = $address['path'] === $blogPath && preg_match('/^[1-9][0-9]{0,63}$/D', $sourceId) === 1
-                && match (true) {
-                    $address['query'] === 'p='.$sourceId => true,
-                    $sourceType === 'page' => $address['query'] === 'page_id='.$sourceId,
-                    $sourceType === 'post', $sourceType === 'attachment' => false,
-                    default => preg_match('/^[a-z0-9_-]{1,20}$/D', $sourceType) === 1
-                        && $address['query'] === 'post_type='.$sourceType.'&p='.$sourceId,
-                };
-            if (! $dated && ! $flatObservedPath && ! $byId) {
+            if (! $dated && ! $flatObservedPath && ! $plainPermalink) {
                 return null;
             }
         }

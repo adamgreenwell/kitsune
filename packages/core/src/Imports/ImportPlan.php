@@ -40,6 +40,7 @@ final readonly class ImportPlan
         public int $orgId,
         public int $siteId,
         public string $sourceKey,
+        public string $adapter,
         public string $schemaDigest,
         public bool $complete,
         public array $records,
@@ -104,7 +105,7 @@ final readonly class ImportPlan
 
         return new self(
             json_encode($report, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
-            $version, $orgId, $siteId, $sourceKey, $schemaDigest, $findings === [], $records, $findings, $media, $sourceNotices,
+            $version, $orgId, $siteId, $sourceKey, $adapter, $schemaDigest, $findings === [], $records, $findings, $media, $sourceNotices,
             $sourceAddress, $coverage, $sourceReview, $schemaComparison,
         );
     }
@@ -166,7 +167,7 @@ final readonly class ImportPlan
             $media[] = $asset;
         }
 
-        return new self($bytes, $version, $plan['org_id'], $plan['site_id'], $plan['source_key'], $plan['schema_sha256'], $plan['complete'], $records, $findings, $media, $sourceNotices, $plan['source_address'] ?? null, $coverage, $sourceReview, $schemaComparison);
+        return new self($bytes, $version, $plan['org_id'], $plan['site_id'], $plan['source_key'], $plan['adapter'], $plan['schema_sha256'], $plan['complete'], $records, $findings, $media, $sourceNotices, $plan['source_address'] ?? null, $coverage, $sourceReview, $schemaComparison);
     }
 
     /** @param array<string, mixed> $plan */
