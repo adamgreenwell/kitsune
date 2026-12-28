@@ -3,7 +3,7 @@
 Use this profile to rehearse the release scripts on a dedicated Coolify resource.
 It serves `stage.kitsunecms.org` only on the app container's IPv4 and IPv6
 loopback interfaces. No ports are published. No DNS, Access policy, tunnel
-connector or public site is created. Keep the resource private through setup.
+connector or public site is created by default. Keep the resource private through setup.
 
 ## Installation
 
@@ -53,3 +53,35 @@ browser access, media functionality or the native host runbook verdicts.
   The connector, when separately approved, needs only the published CA
   certificate for trust. Require hostname verification and Access protection
   before routing traffic. Verify setup ownership and restrict alternate hosts.
+
+## Optional private tunnel
+
+Leave the `tunnel` profile off during installation. Before connecting, protect
+every hostname attached to this tunnel with a restricted Access policy.
+Check that anonymous requests reach the Access sign-in screen and that no
+bypass policy applies. Review ownership of the installation before allowing
+other users. Keep the public project domain separate.
+
+Configure the primary tunnel route for HTTPS to `127.0.0.1:443`, Origin
+Server Name `stage.kitsunecms.org` and CA Pool `/trust/ca.crt`. Keep TLS
+verification enabled and leave the HTTP Host header unchanged. The origin
+rejects other hostnames. Never share a development connector or its token.
+
+Set `COMPOSE_PROFILES=tunnel` and supply `CLOUDFLARE_TUNNEL_TOKEN` privately
+as a runtime-only secret to Compose. The connector reads a mounted token
+file. It shares app loopback and mounts only the public CA volume. The
+application does not need the token. Keep credentials out of build arguments,
+source files, command lines and logs.
+
+After redeploying, verify that the connector actually started, that the
+tunnel reports healthy, and that an authenticated browser can reach the
+login page. Check anonymous access again. An origin smoke test covers
+only the internal HTTPS hop.
+
+Use Compose to restart the app and its dependent connector together.
+Restarting the app container alone can leave the connector attached to
+an old network namespace. If origin health passes but the tunnel loses
+connectivity, recreate the connector after app readiness and repeat both
+browser checks. To disconnect, stop and remove the connector and clear
+the profile setting. Disabling a profile alone can leave its container
+running. Preserve the application and database volumes.
