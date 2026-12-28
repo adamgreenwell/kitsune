@@ -11361,8 +11361,85 @@ and its memory limit was 1,073,741,824 bytes. These match `Kitsune::FLOOR_VCPU` 
 The FPM pool allowed five children, with a 256 MiB PHP memory limit per request, a 30-second
 `max_execution_time` and no FPM termination timer. The configured PHP file limit was 20 MiB.
 PHP and nginx both allowed a 24 MiB request body. An operator verified the active release
-and both HTTPS smoke routes on the origin. The media tests below still need actual uploads,
-authenticated browser measurements and batch timings. Private previews remain on demand.
+and both HTTPS smoke routes on the origin. Private previews remain on demand.
+
+**Owner measurements, 2026-12-28 (#219).** Browser automation used an owner session through
+the access gateway for the preview, upload and bulk tests. Each of 20 rounds started on
+a fresh list and opened all three private sizes in rotating order. With 20 presses per
+size, p95 is the second slowest observation and may vary considerably across runs.
+Each press made one HTTPS request that returned 200 with `private, no-store`. Times below are nearest-rank milliseconds
+from the press to image decode, then to two further animation frames as a proxy for
+display. These include origin, gateway and network time. The two-frame columns
+do not measure physical paint.
+
+| Original | Decode p50 | Decode p95 | Two frames p50 | Two frames p95 |
+|---|---:|---:|---:|---:|
+| 7,049-byte PNG | 326 | 800 | 341 | 1,118 |
+| 200,000-byte JPEG | 426 | 1,217 | 436 | 1,350 |
+| 4,000,000-byte JPEG | 1,748 | 9,533 | 1,749 | 9,592 |
+
+The media library imported the 64 MiB PNGs programmatically, outside the browser
+upload path. One such PNG (4,728 × 4,728) took 16,829 ms to decode and 16,841 ms through
+two more frames in one trial. A later list refresh stalled and a reload returned
+502 once. The next reload succeeded. The cause is unknown. Browser network events
+showed zero private original requests during title sorting, pagination in either
+direction and upload. The browser received zstd-compressed Livewire responses.
+The capture cannot distinguish compression at the origin from compression at the gateway.
+
+In fresh read-only PostgreSQL transactions in the app container, the scoped asset
+list and deferred tile rendering together issued two queries for each of
+5, 10, 25 and 50 rows. One query loaded the entries and one loaded their files.
+Rendering added none. This excludes boot, row action permissions and the rest of
+the Livewire request.
+
+**Uploads.** All three preview sizes and a 4 MiB JPEG saved. One selection of 12 MiB and 20 MiB
+JPEGs staged in two successful requests in 11.692 s including automation overhead.
+The save request reached response headers in 1.223 s and the list updated in
+1.371 s from submit. All six original uploads matched their private files and
+recorded checksums. A 20 MiB plus one byte JPEG received HTTP 422 during staging.
+
+
+**Bulk actions.** Each row measures the first request on a fresh selection of
+synthetic files. Here 4 MB is 4,000,000 bytes. The 15 s budget limits when another
+file may start. A file in progress can run past it. FPM had `request_terminate_timeout = 0`. The nginx
+configuration and its includes had no override of the
+[60 s FastCGI read timeout](https://nginx.org/en/docs/http/ngx_http_fastcgi_module.html#fastcgi_read_timeout).
+Wall time covers the browser's Livewire request, excluding confirmation. CPU and
+resident memory are estimates for the busiest FPM worker over a 32 s window.
+Sampling process counters every 25 ms can miss peaks and include unrelated work.
+RSS includes shared memory and does not measure PHP allocator peak.
+
+| Action | Selection | Completed | Wall s | CPU s | Sampled peak RSS KiB |
+|---|---|---:|---:|---:|---:|
+| Make public | 50 × 4 MB JPEG | 27 | 16.079 | 13.88 | 84,936 |
+| Make public | 50 × 12 MiB JPEG | 12 | 17.747 | 15.90 | 95,284 |
+| Make public | 10 × 64 MiB PNG | 4 | 17.087 | 15.27 | 82,548 |
+| Delete | 50 × 4 MB JPEG | 44 | 24.525 | 6.27 | 82,272 |
+| Restore | 50 × 4 MB JPEG | 50 | 14.320 | 12.99 | 80,340 |
+| Delete | 10 × 64 MiB PNG | 6 | 16.066 | 13.56 | 80,416 |
+| Restore | 10 × 64 MiB PNG | Unknown at timeout | 60.104 (504) | 9.90 partial | 79,496 partial |
+
+The 4 MB and 64 MiB publication tests each needed two retries to finish. Each
+delete needed one. The 24.525 s delete includes the entire request. The measurements
+do not isolate where the extra time was spent. The 12 MiB test stopped after
+one pass and returned the 12 changed files to private storage. Each delete began with the full selection public.
+
+**A timeout leaves the result uncertain.** During the 64 MiB restore the 32 s
+sample ended with two files back on the public disk, one restored but still on
+private storage and seven in the trash. The browser received HTTP 504 after a delay
+consistent with the FastCGI timeout. The issuing hop was not identified. A later
+read showed three on the public disk. Two workers were observed waiting on I/O
+and the cgroup's ten-second full I/O pressure average reached 95.35%. No cgroup
+out-of-memory kill was recorded. These observations do not establish a cause.
+After a reload, restoring the remaining seven in groups of three and four took
+12.033 s and 17.723 s respectively. A separate make-private step returned all ten to
+private storage. All matched the source checksum and had no copy at their recorded
+public paths.
+
+**Still owed.** Repeat with a granted non-owner, measure whole-page memory for
+both large previews and submit several files at the effective ceiling with peak
+memory recorded. Repeat the timed-out restore with sampling through completion.
+Keep automatic loading off pending review.
 
 ADR-041 said the media UI *"should arrive with a measurement"* of what a grid of private tiles costs at the ADR-027
 floor. This entry defers the automatic loading instead, so that the measurement can be taken where it means
