@@ -95,6 +95,6 @@ trait ProvisionsLikeTheSkeleton
 
     public function canAccessTenant(Model $tenant): bool
     {
-        return $this->sites()->allRelatedIds()->contains($tenant->getKey());
+        return $tenant instanceof Site && $this->sites()->newPivotStatementForId($tenant->getKey())->exists();
     }
 }

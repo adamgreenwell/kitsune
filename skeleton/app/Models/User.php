@@ -54,6 +54,8 @@ use Kitsune\Core\Tenancy\Concerns\EnforcesScope;
  * listing users would have enumerated every account on the installation.
  * Nothing listed users yet, which is why it was a gap rather than an
  * incident (issue #21).
+ *
+ * @property string|null $locale
  */
 /*
  * ⚠️ THE OBSERVER IS WHAT KEEPS A DELETION FROM LOSING AUTHORITY SILENTLY. `role_user` is a pivot on this
@@ -107,7 +109,7 @@ class User extends Authenticatable implements FilamentUser, HasLocalePreference,
         return $this->belongsToMany(Site::class, 'site_user');
     }
 
-    /** @return BelongsToMany<Org, $this> */
+    /** @return GuardedOrgMembership */
     public function orgs(): BelongsToMany
     {
         /*
@@ -208,6 +210,6 @@ class User extends Authenticatable implements FilamentUser, HasLocalePreference,
     public function canAccessTenant(Model $tenant): bool
     {
         // Same reasoning: the pivot is the authority, not org context.
-        return $this->sites()->allRelatedIds()->contains($tenant->getKey());
+        return $tenant instanceof Site && $this->sites()->newPivotStatementForId($tenant->getKey())->exists();
     }
 }
