@@ -24,6 +24,8 @@ namespace Kitsune\Core\Events\Modules;
  * Observation only: no return channel, and nothing reads a listener's value. ADR-038 decided hooks are events
  * rather than filters, because a filter makes listener ordering load-bearing and creates exactly the contract
  * v1.2 must freeze.
+ *
+ * @internal A caller can still roll back the receipt after dispatch.
  */
 final readonly class ModuleDisabled
 {

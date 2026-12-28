@@ -115,6 +115,17 @@ function proposedExtensionKinds(): array
     return array_column($candidate['exports'], 'kind', 'name');
 }
 
+it('keeps switch notifications separate from the proposed module provider contract', function (): void {
+    $symbols = extensionSourceSurvey()['symbols'];
+    $exports = proposedExtensionKinds();
+
+    expect($exports)->toHaveKey('Kitsune\Core\Modules\ModuleServiceProvider');
+    foreach (['Kitsune\Core\Events\Modules\ModuleEnabled', 'Kitsune\Core\Events\Modules\ModuleDisabled'] as $event) {
+        expect($symbols[$event]['classification'])->toBe('internal')
+            ->and($exports)->not->toHaveKey($event);
+    }
+});
+
 it('reviews the members a candidate interface or trait puts on consumers', function (): void {
     $symbols = extensionSourceSurvey()['symbols'];
     $exports = proposedExtensionKinds();
