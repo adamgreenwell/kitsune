@@ -82,10 +82,13 @@ final class SelfHostUpgradeExecution
         try {
             $backup = SelfHostBackupSet::create($admission->mode, $persistentDirectory, $backupDirectory);
             SelfHostBackupSet::verify($admission->mode, $backupDirectory, $backup['inventory_sha256']);
+            $configuration = $backup['environment_sha256'];
+            SelfHostBackupSet::requireConfiguration($backupDirectory, $configuration);
             $admission->requireMatchingBackup($backupDirectory.'/database.sqlite');
             $journal->record($plan, SelfHostUpgradeJournal::BACKUP_VERIFIED, $backup['inventory_sha256']);
             $beforeMigration?->__invoke();
             $migrate = $prepareMigration === null ? $migrate : $prepareMigration();
+            SelfHostBackupSet::requireConfiguration($persistentDirectory, $configuration);
         } catch (Throwable $failure) {
             try {
                 self::abortBeforeMigration($journal, $plan);
@@ -95,10 +98,15 @@ final class SelfHostUpgradeExecution
 
             throw $failure;
         }
-        $fenceBeforeSchema?->__invoke();
+        if ($fenceBeforeSchema !== null) {
+            // A Docker fence may already be durable. Leave backup_verified available for recovery.
+            $fenceBeforeSchema();
+            SelfHostBackupSet::requireConfiguration($persistentDirectory, $configuration);
+        }
         // This write precedes the first schema operation. After this point, failures need inspected recovery.
         $journal->record($plan, SelfHostUpgradeJournal::MIGRATION_STARTED);
         $migrate();
+        SelfHostBackupSet::requireConfiguration($persistentDirectory, $configuration);
         $journal->record($plan, SelfHostUpgradeJournal::MIGRATED);
     }
 
