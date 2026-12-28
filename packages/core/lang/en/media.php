@@ -37,6 +37,11 @@ return [
         'refused_line' => '":title" was not deleted: :reason',
     ],
     'upload' => [
+        'file_limit' => 'Up to :size per file.',
+        'request_limit' => 'Keep each file below :size to leave room for upload headers.',
+        'svg_limit' => 'SVG files can be up to :size.',
+        'host_limit' => 'Your host may set a lower limit.',
+        'bytes' => ':count bytes',
         'action' => 'Upload',
         'heading' => 'Upload files',
         'submit' => 'Upload',

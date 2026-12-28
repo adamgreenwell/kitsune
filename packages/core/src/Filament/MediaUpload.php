@@ -65,6 +65,7 @@ final class MediaUpload
             ->label(__('kitsune::media.upload.action'))
             ->icon(Heroicon::OutlinedArrowUpTray)
             ->modalHeading(__('kitsune::media.upload.heading'))
+            ->modalDescription(static fn (): string => MediaUploadLimits::forFormats(self::formats()))
             ->modalSubmitActionLabel(__('kitsune::media.upload.submit'))
             // Hidden without `create`; Filament treats an unauthorised action as hidden and refuses to call it.
             ->authorize(static fn (): bool => self::may('create'))
