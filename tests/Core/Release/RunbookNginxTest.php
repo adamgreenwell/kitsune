@@ -266,6 +266,32 @@ it('recognises the reviewed Stage request limit at server scope', function (): v
         ->and(nginxVerdict(nginxRun($this->dir, $this->common, $this->family, topology: 'dns-only'), 'NGX-2'))->toContain('FAIL');
 });
 
+it('accepts the private Stage request ID only in the tunnel profile', function (): void {
+    $config = File::get(dirname(__DIR__, 3).'/deploy/coolify/stage/nginx.conf');
+
+    expect($config)->toContain('add_header X-Kitsune-Stage-Request $request_id always;');
+
+    nginxDump($this->dir, "# configuration file /etc/nginx/nginx.conf:\n".$config);
+
+    expect(nginxVerdict(nginxRun($this->dir, $this->common, $this->family), 'NGX-2'))->toContain('PASS')
+        ->and(nginxVerdict(nginxRun($this->dir, $this->common, $this->family, topology: 'dns-only'), 'NGX-2'))->toContain('FAIL');
+});
+
+it('rejects other response header configurations on Stage', function (string $replacement): void {
+    $config = File::get(dirname(__DIR__, 3).'/deploy/coolify/stage/nginx.conf');
+    $changed = str_replace('add_header X-Kitsune-Stage-Request $request_id always;', $replacement, $config);
+
+    nginxDump($this->dir, "# configuration file /etc/nginx/nginx.conf:\n".$changed);
+
+    expect(nginxVerdict(nginxRun($this->dir, $this->common, $this->family), 'NGX-2'))
+        ->toContain('FAIL', 'add_header');
+})->with([
+    'client input' => 'add_header X-Kitsune-Stage-Request $http_x_request_id always;',
+    'different name' => 'add_header X-Other $request_id always;',
+    'missing always' => 'add_header X-Kitsune-Stage-Request $request_id;',
+    'extra header' => 'add_header X-Kitsune-Stage-Request $request_id always; add_header X-Other example;',
+]);
+
 it('fails a directive it has never reviewed', function (string $line, string $where): void {
     $dump = $where === 'server'
         ? nginxCompliantDump($line)
@@ -278,6 +304,7 @@ it('fails a directive it has never reviewed', function (string $line, string $wh
     expect(nginxVerdict($run, 'NGX-2'))->toContain('FAIL')
         ->and(nginxVerdict($run, 'NGX-2'))->toContain('never reviewed');
 })->with([
+    'a server-wide Stage header' => ['add_header X-Kitsune-Stage-Request $request_id always;', 'server'],
     'unlimited request bodies' => ['    client_max_body_size 0;', 'server'],
     'an unreviewed upload ceiling' => ['    client_max_body_size 64m;', 'server'],
     'a global upload ceiling' => ['    client_max_body_size 24m;', 'http'],
