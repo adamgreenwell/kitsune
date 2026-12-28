@@ -29,6 +29,7 @@ use Illuminate\Support\Facades\Storage;
 use Kitsune\Core\Auth\Permissions;
 use Kitsune\Core\Filament\MediaFileUpload;
 use Kitsune\Core\Filament\MediaUpload;
+use Kitsune\Core\Filament\MediaUploadLimits;
 use Kitsune\Core\Filament\Resources\Entries\EntryResource;
 use Kitsune\Core\Filament\Resources\Entries\Pages\CreateEntry;
 use Kitsune\Core\Filament\Resources\Entries\Pages\EditEntry;
@@ -40,6 +41,7 @@ use Kitsune\Core\Media\MediaIntake;
 use Kitsune\Core\Media\MediaLibrary;
 use Kitsune\Core\Media\MediaLocation;
 use Kitsune\Core\Media\MediaRefused;
+use Kitsune\Core\Media\SanitisesSvg;
 use Kitsune\Core\Models\Entry;
 use Kitsune\Core\Models\EntryType;
 use Kitsune\Core\Models\MediaFile;
@@ -506,6 +508,45 @@ describe('the files a type accepts', function (): void {
             app()->instance(EntryType::class, $this->type->fresh());
         };
         $this->field = fn (): MediaFileUpload => uploadComponents(MediaUpload::action()->getSchema(Schema::make(app(ListEntries::class))))['files'];
+    });
+
+    it('shows upload guidance in the dialog without adding a file size rule', function (): void {
+        ($this->narrowTo)(['jpeg', 'png']);
+
+        expect(MediaUpload::action()->getModalDescription())->toBe(MediaUploadLimits::describe(
+            ini_parse_quantity((string) ini_get('upload_max_filesize')),
+            ini_parse_quantity((string) ini_get('post_max_size')),
+            false,
+        ))->and(($this->field)()->getMaxSize())->toBeNull();
+    });
+
+    it('uses the guarded ceiling alone for an SVG-only type when the sanitiser is available', function (): void {
+        ($this->narrowTo)(['svg']);
+        app()->bind(SanitisesSvg::class, static fn () => throw new LogicException('Showing a limit must not load the parser.'));
+        $upload = ini_parse_quantity((string) ini_get('upload_max_filesize'));
+
+        expect(MediaUpload::action()->getModalDescription())->toBe(MediaUploadLimits::describe(
+            $upload > 0 ? min($upload, MediaIntake::GUARDED_MAX_BYTES) : MediaIntake::GUARDED_MAX_BYTES,
+            ini_parse_quantity((string) ini_get('post_max_size')),
+            false,
+        ));
+    });
+
+    it('distinguishes file and request limits and preserves exact units', function (): void {
+        $mib = 1024 * 1024;
+
+        expect(MediaUploadLimits::describe(20 * $mib, 24 * $mib, true))
+            ->toBe('Up to 20 MiB per file. SVG files can be up to 2 MiB. Your host may set a lower limit.')
+            ->and(MediaUploadLimits::describe(0, 0, false))->toContain('Up to 64 MiB per file.')
+            ->and(MediaUploadLimits::describe(128 * $mib, 0, false))->toContain('Up to 64 MiB per file.')
+            ->and(MediaUploadLimits::describe(20 * $mib, 8 * $mib, false))->toContain('Keep each file below 8 MiB')
+            ->and(MediaUploadLimits::describe($mib, $mib, true))->toContain('below 1 MiB')->not->toContain('SVG')
+            ->and(MediaUploadLimits::describe(1536 * 1024, 0, true))->toContain('1536 KiB')->not->toContain('SVG')
+            ->and(MediaUploadLimits::describe(200000, 0, false))->toContain('200000 bytes');
+
+        app()->setLocale('da');
+        expect(MediaUploadLimits::describe(20 * $mib, 24 * $mib, true))
+            ->toContain('Højst 20 MiB pr. fil.', 'SVG', '2 MiB');
     });
 
     it('tells the browser the formats the type names, by name, and names them under the field', function (): void {

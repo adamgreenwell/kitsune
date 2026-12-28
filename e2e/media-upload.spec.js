@@ -271,6 +271,7 @@ test.describe('uploading through the media list', () => {
         await uploadButton(page).click();
 
         const dialog = page.getByRole('dialog');
+        await expect(dialog.getByText(/Your host may set a lower limit\./)).toBeVisible();
         await expect(dialog.getByText('Takes JPEG, PNG, GIF, WebP, AVIF and SVG files.')).toBeVisible();
         await addFiles(dialog, [{ name: 'upload-probe-rules.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF\n') }]);
 
