@@ -134,6 +134,9 @@ and existing mappings.
 
 ## Review report coverage
 
+The [registered reader example](architecture.md#run-the-registered-reader-example) exercises
+preview, refusal, media staging and replay with a synthetic catalogue card.
+
 Source records identify the destination type by an `entry_type` handle mapped with `--type`.
 A registered reader that supplies `entry_type_id` or `expected_revision_id`, even as `null`, gets an
 `invalid-record` finding for that row. Remove those keys and preview again. The journal resolves
