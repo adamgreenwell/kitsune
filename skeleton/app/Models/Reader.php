@@ -81,10 +81,14 @@ class Reader extends Model implements AnchorsReaderErasure, AuthenticatableContr
         return ['password' => 'hashed', 'email_verified_at' => 'immutable_datetime'];
     }
 
-    /** Lower-cased on every write, so a write of the host's own — tinker, an import — cannot store a second spelling. */
+    /**
+     * Lower-case every write, including imports made directly by the host.
+     *
+     * @return Attribute<never, string>
+     */
     protected function email(): Attribute
     {
-        return Attribute::make(set: static fn (string $value): string => strtolower($value));
+        return Attribute::set(static fn (string $value): string => strtolower($value));
     }
 
     public static function findByEmail(#[\SensitiveParameter] string $email): ?static
