@@ -10,7 +10,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && docker-php-ext-install -j2 intl pdo_pgsql zip \
     && rm -rf /var/lib/apt/lists/* /etc/nginx/sites-enabled/default \
     && install -d -o www-data -g www-data /srv/stage /var/lib/nginx /home/stage \
-    && printf '%s\n' '[www]' 'listen = /tmp/stage-fpm.sock' 'clear_env = yes' > /usr/local/etc/php-fpm.d/zz-stage.conf \
+    && printf '%s\n' '[www]' 'listen = /tmp/stage-fpm.sock' 'clear_env = yes' \
+        'access.log = /proc/self/fd/2' \
+        'access.format = "stage-fpm id=%{STAGE_REQUEST_ID}e status=%s duration_us=%{microseconds}d peak_bytes=%{bytes}M"' \
+        > /usr/local/etc/php-fpm.d/zz-stage.conf \
     && printf '%s\n' 'upload_max_filesize=20M' 'post_max_size=24M' 'memory_limit=256M' > /usr/local/etc/php/conf.d/stage.ini
 COPY --from=composer /usr/bin/composer /usr/local/bin/composer
 COPY --chmod=0755 rehearsal/origin-init.sh /usr/local/bin/origin-init

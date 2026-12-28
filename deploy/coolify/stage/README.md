@@ -85,3 +85,32 @@ connectivity, recreate the connector after app readiness and repeat both
 browser checks. To disconnect, stop and remove the connector and clear
 the profile setting. Disabling a profile alone can leave its container
 running. Preserve the application and database volumes.
+
+## Measuring a PHP request
+
+The private Stage profile gives each request routed to the PHP front controller
+an nginx-generated `X-Kitsune-Stage-Request` response header. Match that value to
+the `id` in the app container's `stage-fpm` line. The access record contains only
+that ID, the FastCGI response status, FPM duration in microseconds and peak PHP
+allocation in bytes. It replaces the pool's default access format. The nginx
+access log stays off. Other logs,
+including application exceptions, are separate and may still contain private data.
+Keep captures private and publish only aggregate measurements.
+
+Use the network panel to distinguish file staging requests from the subsequent
+save. Record each request separately. Summing their peaks does not give the
+memory used concurrently. PHP allocation excludes browser memory, nginx and
+other workers. Compare FPM duration with browser wall time separately. A gateway
+timeout can precede FPM completion, and a killed worker may leave no record.
+Static responses and gateway errors generated outside this location need not
+carry the ID.
+
+Run this check locally from the repository root. It uses a disposable container
+with no external network or mounted Stage data. It compares a successful GET
+and a rejected POST with different PHP allocations, verifies their response IDs
+and checks that test markers do not enter the FPM access records.
+
+```sh
+docker build -f deploy/coolify/stage/Dockerfile -t kitsune-stage:metrics deploy/coolify
+deploy/coolify/stage/tests/metrics.sh kitsune-stage:metrics
+```
