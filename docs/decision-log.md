@@ -11510,6 +11510,35 @@ the increase calculated within each trial first. This estimate includes browser
 overhead and may count shared costs, miss short peaks or omit other system
 allocations. It cannot isolate page memory or establish Stage memory use.
 
+**Hosted owner previews, 2026-12-29 (#219).** The 64 MiB PNG took a median
+16.838 seconds to show through the protected Stage route. Its renderer used
+about 167 MiB more physical memory at peak, while PHP-FPM reported a 4 MiB
+peak for every image request. Keep private previews manual.
+
+| Original | Pixels | Press to loading indicator hidden (s) | PHP-FPM time (ms) | Renderer footprint increase (MiB) | Renderer RSS increase (MiB) |
+|---|---:|---:|---:|---:|---:|
+| 4,000,000-byte JPEG | 2,112 × 2,112 | 1.331 | 242 | 16.9 | 23.7 |
+| 64 MiB PNG | 4,728 × 4,728 | 16.838 | 622 | 166.8 | 238.8 |
+
+Each column gives the median of three owner presses per file on Stage
+application `31480d9a`. We alternated files in fresh Chromium tabs on macOS.
+Each press made one HTTPS image request. All six returned 200 and the browser
+reported the expected natural dimensions after loading. The timer includes
+browser automation overhead and ends before we check dimensions. It does
+not measure the first painted frame. One earlier PNG trial exceeded the
+observer’s wait limit and had no usable end time.
+
+We matched each response to its PHP-FPM log by request ID. The renderer
+process ID came from the Chromium network request ID prefix and matched
+a live renderer in the macOS samples. We measured the increase from the
+last sample at or before the press to the peak through the first sample
+at or after the loading indicator disappeared. Sample gaps reached 21 ms.
+The median peak increases in the simultaneous sum of renderer, browser,
+GPU and network footprints were 33.9 MiB for the JPEG and 153.3 MiB for
+the PNG. Shared processes can release memory during a preview, so this
+sum can rise less than the renderer alone. It cannot isolate the page’s
+total cost. Treat these as observed process costs only.
+
 **Still owed.** On Stage, repeat the preview measurements with a granted
 non-owner and measure whole-page memory for both large previews. Capture request-specific
 peak memory through staging and save at the upload ceiling. Keep automatic
