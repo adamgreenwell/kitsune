@@ -139,9 +139,11 @@ preview, refusal, media staging and replay with a synthetic catalogue card.
 
 Source records identify the destination type by an `entry_type` handle mapped with `--type`.
 Registered readers must supply each record as a PHP array and omit `entry_type_id` and
-`expected_revision_id`, even when the value would be `null`. A row that breaks either rule
-gets an `invalid-record` finding at its one-based position. If the reader already reported
-row blockers for that position, the preview keeps those findings and skips the row.
+`expected_revision_id`, even when the value would be `null`. Use valid UTF-8 for identifiers,
+titles, field values and relation targets. Field values must also be representable in JSON.
+A row that breaks these rules gets an `invalid-record` finding at its one-based position.
+If the reader already reported row blockers for that position, the preview keeps those
+findings and skips the row.
 Valid rows remain visible for review. Correct the reader and preview again before applying.
 
 The journal resolves the destination type and records the current draft revision when it

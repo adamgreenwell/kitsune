@@ -18,6 +18,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
+use JsonException;
 use Kitsune\Core\Database\TransactionRecovery;
 use Kitsune\Core\Http\Api\EntryFieldContract;
 use Kitsune\Core\Media\MediaFormats;
@@ -159,7 +160,7 @@ final readonly class ImportJournal
 
             try {
                 $action = self::draftAction($draft, $destinationTypes);
-            } catch (InvalidArgumentException) {
+            } catch (InvalidArgumentException|JsonException) {
                 $findings[] = ['position' => $position, 'code' => 'invalid-record'];
 
                 continue;
@@ -259,7 +260,13 @@ final readonly class ImportJournal
             $draft['entry_type_id'] = $destinationTypes[$sourceType] ?? null;
         }
 
-        return ImportPlan::draft((object) ($draft + ['expected_revision_id' => null]));
+        $action = ImportPlan::draft((object) ($draft + ['expected_revision_id' => null]));
+        // Check the normalized arrays before one bad string can prevent encoding the entire report.
+        if (! mb_check_encoding($action, 'UTF-8')) {
+            throw new InvalidArgumentException('Import records require valid UTF-8.');
+        }
+
+        return $action;
     }
 
     /**

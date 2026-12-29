@@ -645,11 +645,11 @@ it('reports non-array reader rows without losing the surrounding drafts', functi
         ->and(ImportSource::count())->toBe(0)->and(ImportExecution::count())->toBe(0)->and(Entry::count())->toBe(0);
 });
 
-it('holds destination fields supplied by a registered reader', function (array $extra): void {
+it('holds invalid reader rows without losing neighbouring drafts', function (array $extra): void {
     $row = ['source_type' => 'item', 'entry_type' => 'item', 'title' => 'Fixture device'];
     [$status, $output] = previewJournalReader(['blockers' => [], 'notices' => []], rows: [
         $row + ['source_id' => '0041', 'slug' => 'first'],
-        $row + ['source_id' => '0042', 'slug' => 'second'] + $extra,
+        [...$row, 'source_id' => '0042', 'slug' => 'second', ...$extra],
         $row + ['source_id' => '0043', 'slug' => 'third'],
     ]);
     $plan = ImportPlan::restore($output);
@@ -661,6 +661,10 @@ it('holds destination fields supplied by a registered reader', function (array $
         ->toThrow(DomainException::class, 'The incomplete report requires operator review.')
         ->and(ImportSource::count())->toBe(0)->and(ImportExecution::count())->toBe(0)->and(Entry::count())->toBe(0);
 })->with([
+    'source identity' => [['source_id' => "bad\xff"]],
+    'title' => [['title' => "bad\xff"]],
+    'field value' => [['values' => (object) ['description' => "bad\xff"]]],
+    'relation identity' => [['links' => (object) ['related' => [(object) ['source_type' => 'item', 'source_id' => "bad\xff"]]]]],
     'destination type' => [['entry_type_id' => 1]],
     'destination revision' => [['expected_revision_id' => 42]],
     'explicit new draft' => [['expected_revision_id' => null]],
