@@ -272,6 +272,7 @@ final class Blueprints extends Page
     public static function actionFor(string $handle, string $operation): Action
     {
         return Action::make($operation.'_'.hash('sha256', $handle))
+            ->extraModalWindowAttributes(['x-kitsune-modal-dismissal' => ''])
             ->label(__('kitsune::blueprints.action.'.$operation))
             ->color($operation === 'reverse' ? 'danger' : 'primary')
             ->authorize(static fn (): bool => self::canAccess())
