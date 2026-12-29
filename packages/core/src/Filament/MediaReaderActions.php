@@ -82,6 +82,7 @@ final class MediaReaderActions
     public static function offer(): Action
     {
         return self::named(Action::make('offerToReaders'))
+            ->extraModalWindowAttributes(['x-kitsune-modal-dismissal' => ''])
             ->label(__('kitsune::media.readers.offer'))
             ->icon(Heroicon::OutlinedUserGroup)
             ->visible(static fn (Entry $record): bool => self::liveFile($record) !== null && ! self::isOffered($record))
@@ -96,6 +97,7 @@ final class MediaReaderActions
     public static function change(): Action
     {
         return self::named(Action::make('changeReaderOffer'))
+            ->extraModalWindowAttributes(['x-kitsune-modal-dismissal' => ''])
             ->label(__('kitsune::media.readers.change'))
             ->icon(Heroicon::OutlinedPencilSquare)
             ->visible(static fn (Entry $record): bool => self::liveFile($record) !== null && self::isOffered($record))
@@ -112,6 +114,7 @@ final class MediaReaderActions
     public static function stop(): Action
     {
         return Action::make('stopOfferingToReaders')
+            ->extraModalWindowAttributes(['x-kitsune-modal-dismissal' => ''])
             ->label(__('kitsune::media.readers.stop'))
             ->icon(Heroicon::OutlinedNoSymbol)
             ->databaseTransaction(false)

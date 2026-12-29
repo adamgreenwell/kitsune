@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { test, expect } = require('@playwright/test');
+const { expectEarlyEscape } = require('./modal-focus');
 const AxeBuilder = require('@axe-core/playwright').default;
 const { DOWNLOAD, READERS, downloadBytes, seedReaderDownload } = require('./accounts');
 
@@ -165,6 +166,23 @@ test.beforeEach(() => artisan('cache:clear'));
 test.afterAll(() => {
     seedReaderDownload();
 });
+
+for (const action of ['Change offer', 'Stop offering', 'Offer to readers']) {
+    test(`early Escape restores focus to ${action} without changing reader access`, async ({ browser }) => {
+        const context = await browser.newContext({ storageState: OWNER_STATE });
+        const page = await context.newPage();
+        try {
+            if (action === 'Offer to readers') expect(stopOffering(fixture.id)).toBe('switched');
+            const before = gate(fixture.id);
+            await page.goto(`/admin/publisher/c/image/${fixture.id}`);
+            await expectEarlyEscape(page, headerAction(page, action));
+            expect(gate(fixture.id)).toBe(before);
+        } finally {
+            await context.close();
+            if (action === 'Offer to readers') fixture = seedReaderDownload();
+        }
+    });
+}
 
 test('offers the file to readers from its page by the keyboard alone, with no serious WCAG violations, and shows its link', async ({ browser }) => {
     expect(stopOffering(fixture.id)).toBe('switched');

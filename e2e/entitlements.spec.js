@@ -2,6 +2,7 @@
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { test, expect } = require('@playwright/test');
+const { expectEarlyEscape } = require('./modal-focus');
 const AxeBuilder = require('@axe-core/playwright').default;
 const { CROSS_ORG, READERS, plantCrossOrgRows, seedReaderGrant } = require('./accounts');
 
@@ -233,6 +234,15 @@ test.beforeAll(() => {
 });
 
 test.afterAll(() => removeHostile());
+
+for (const action of ['History', 'Revoke']) {
+    test(`early Escape restores focus to ${action} without revoking access`, async ({ page }) => {
+        await page.goto(PAGE);
+        await expectEarlyEscape(page, orderRow(page).getByRole('button', { name: action, exact: true }));
+        await page.reload();
+        await expect(orderRow(page).locator('.fi-badge')).toHaveText('Live');
+    });
+}
 
 test('is linked from an owner\'s sidebar, and shows the producer\'s row it did not make', async ({ page }) => {
     // From the dashboard, not the page itself: a nav item's URL closure runs on every page (AGENTS.md §9).
