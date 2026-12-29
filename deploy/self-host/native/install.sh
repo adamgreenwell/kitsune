@@ -215,6 +215,17 @@ require_install_journal_available() {
         || refuse 'resolve the native upgrade journal before rerunning the installer; see docs/upgrades.md'
 }
 
+run_native_upgrade() {
+    local root=$1 php_version=$2
+    shift 2
+    case "${1:-}" in
+        inspect|plan|request-native-admission|verify-native-admission|migrate-native|stage-native|confirm-native-private|publish-native|recover-native|verify-native-recovery) ;;
+        *) refuse 'choose an explicit native upgrade phase; see docs/upgrades.md' ;;
+    esac
+    # The upgrade commands own the journal and installer locks across each operation.
+    exec env -i PATH=/usr/bin:/bin "/usr/bin/php$php_version" "$root/bin/self-host-upgrade.php" "$@"
+}
+
 main() {
     (( EUID == 0 )) || refuse 'run on a dedicated Ubuntu host as root after reviewing the script'
     [[ -d /run/systemd/system ]] || refuse 'a running systemd host is required'
@@ -245,12 +256,8 @@ main() {
 
     if [[ $1 == upgrade ]]; then
         shift
-        case "${1:-}" in
-            inspect|plan|request-native-admission|verify-native-admission|migrate-native|stage-native|confirm-native-private|publish-native|recover-native) ;;
-            *) refuse 'choose an explicit native upgrade phase; see docs/upgrades.md' ;;
-        esac
-        # The upgrade commands own the journal and installer locks across each operation.
-        exec env -i PATH=/usr/bin:/bin "/usr/bin/php$php_version" "$root/bin/self-host-upgrade.php" "$@"
+        run_native_upgrade "$root" "$php_version" "$@"
+        return
     fi
 
     # Keep the same root-owned lock as the PHP upgrade commands, including after a reboot.

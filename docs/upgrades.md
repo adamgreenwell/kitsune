@@ -441,7 +441,8 @@ code or restored state, keep services fenced and inspect the reported mismatch.
 
 Once the journal records `restored`, run `verify-native-recovery` with the same
 options as `recover-native` from the trusted checkout. Keep services masked and
-writers stopped. The command requires the existing installer lock and checks the
+writers stopped. The command takes the installer lock, recreating it under
+`/run/lock` after a reboot if needed. It checks the
 signed attempt, original release receipts, runtime fingerprint, cleared boot cache
 and restored state against the recorded backup. The database comparison includes
 the stored module receipts. The retained failed trees are for diagnosis and sit

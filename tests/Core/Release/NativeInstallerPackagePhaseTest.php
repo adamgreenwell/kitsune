@@ -11,6 +11,31 @@ declare(strict_types=1);
 use Kitsune\Release\SelfHostUpgradeJournal;
 use Symfony\Component\Process\Process;
 
+it('dispatches recovery and its verification through the native installer', function (string $phase): void {
+    $installer = dirname(__DIR__, 3).'/deploy/self-host/native/install.sh';
+    $script = <<<'BASH'
+        source "$1"
+        exec() { printf '%s\n' "$@"; }
+        run_native_upgrade '/trusted checkout' 8.4 "$2" '--backup=/private backup'
+        BASH;
+
+    $run = new Process(['bash', '-c', $script, 'dispatch', $installer, $phase]);
+    $run->run();
+    if ($phase === 'unknown') {
+        expect($run->getExitCode())->toBe(1)
+            ->and($run->getOutput())->toBe('')
+            ->and($run->getErrorOutput())->toContain('choose an explicit native upgrade phase');
+
+        return;
+    }
+
+    expect($run->getExitCode())->toBe(0)
+        ->and(explode("\n", trim($run->getOutput())))->toBe([
+            'env', '-i', 'PATH=/usr/bin:/bin', '/usr/bin/php8.4', '/trusted checkout/bin/self-host-upgrade.php',
+            $phase, '--backup=/private backup',
+        ]);
+})->with(['recover-native', 'verify-native-recovery', 'unknown']);
+
 it('requires loopback health and staff sign-in to return HTTP 200', function (string $health, string $login, string $diagnostic): void {
     $installer = dirname(__DIR__, 3).'/deploy/self-host/native/install.sh';
     $script = <<<'BASH'

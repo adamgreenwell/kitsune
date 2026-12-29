@@ -314,7 +314,7 @@ final class SelfHostNativeHost
     public static function verifyRecovery(SelfHostUpgradeJournal $journal, SelfHostUpgradeAdmission $admission, string $backup): void
     {
         self::requireBackupPath($backup);
-        $host = self::host($admission, createLock: false);
+        $host = self::host($admission);
         SelfHostNativeUpgrade::verifyRecovery($journal, $admission, self::LOCK, self::INSTALLATION, self::STATE, $backup,
             $host['uid'], $host['gid'], static function () use ($host): void {
                 self::requireFence($host['php'], $host['uid']);
@@ -333,7 +333,7 @@ final class SelfHostNativeHost
     }
 
     /** @return array{php:string, uid:int, gid:int} */
-    private static function host(SelfHostUpgradeAdmission $admission, bool $createLock = true): array
+    private static function host(SelfHostUpgradeAdmission $admission): array
     {
         if (PHP_OS_FAMILY !== 'Linux' || ! function_exists('posix_geteuid') || posix_geteuid() !== 0 || ! is_dir('/run/systemd/system')) {
             throw new RuntimeException('Native migration requires root on the dedicated systemd host.');
@@ -367,7 +367,7 @@ final class SelfHostNativeHost
         if ($account === false || $account['uid'] === 0) {
             throw new RuntimeException('The dedicated native runtime account is unavailable.');
         }
-        self::requireInstallerLock($createLock);
+        self::requireInstallerLock();
 
         return ['php' => $php, 'uid' => $account['uid'], 'gid' => $account['gid']];
     }
@@ -464,9 +464,9 @@ final class SelfHostNativeHost
         return $status;
     }
 
-    private static function requireInstallerLock(bool $create): void
+    private static function requireInstallerLock(): void
     {
-        if ($create && @lstat(self::LOCK) === false) {
+        if (@lstat(self::LOCK) === false) {
             $mask = umask(0077);
             try {
                 $lock = @fopen(self::LOCK, 'x+be');
