@@ -141,10 +141,15 @@ Source records identify the destination type by an `entry_type` handle mapped wi
 Registered readers must supply each record as a PHP array and omit `entry_type_id` and
 `expected_revision_id`, even when the value would be `null`. Use valid UTF-8 for identifiers,
 titles, field values and relation targets. Field values must also be representable in JSON.
+Draft titles cannot contain a NUL byte (U+0000). PostgreSQL can truncate the title at that byte.
 A row that breaks these rules gets an `invalid-record` finding at its one-based position.
 If the reader already reported row blockers for that position, the preview keeps those
 findings and skips the row.
 Valid rows remain visible for review. Correct the reader and preview again before applying.
+
+For an older approval with an affected title, check status and review any committed drafts.
+Abandon an open or active execution and purge staged media as described above.
+Correct the source and review a new preview before staging media or applying drafts.
 
 The journal resolves the destination type and records the current draft revision when it
 builds the report.
