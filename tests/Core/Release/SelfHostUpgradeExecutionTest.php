@@ -544,6 +544,7 @@ it('runs the admitted Docker migration under the runtime lock and leaves the fen
 it('admits native migration under the installer lock and retains the old tree during staging', function (bool $interrupted, bool $recover, bool $edit): void {
     mkdir($this->state.'/database', 0700);
     mkdir($this->state.'/storage/app/public', 0700, true);
+    file_put_contents($this->state.'/storage/app/public/nested.txt', 'nested media');
     $nativeDatabase = $this->state.'/database/database.sqlite';
     rename($this->databasePath, $nativeDatabase);
     file_put_contents($this->state.'/.env', 'APP_KEY=base64:'.base64_encode(str_repeat('a', 32))."\n"
@@ -734,6 +735,17 @@ it('admits native migration under the installer lock and retains the old tree du
             expect(fn () => $verify($journal, $readinessFailure))->toThrow(RuntimeException::class, 'check failed');
             $verify($journal, $offline);
             $verify($journal, $offline);
+            $nested = $this->state.'/storage/app/public';
+            foreach ([[$nested, 0500, 0700], [$nested.'/nested.txt', 0644, 0600]] as [$path, $changed, $original]) {
+                chmod($path, $changed);
+                try {
+                    expect(fn () => $verify($journal, $offline))->toThrow(RuntimeException::class, 'restored storage')
+                        ->and(fileperms($path) & 07777)->toBe($changed);
+                } finally {
+                    chmod($path, $original);
+                }
+            }
+            $verify($journal, $offline);
             $pending = $this->state.'.restore-'.$admission->plan;
             mkdir($pending, 0700);
             expect(fn () => $verify($journal, $offline))->toThrow(RuntimeException::class, 'pending switch');
@@ -745,6 +757,7 @@ it('admits native migration under the installer lock and retains the old tree du
             unlink($boot);
             $media = $this->state.'/storage/extra';
             file_put_contents($media, 'changed');
+            chmod($media, 0600);
             expect(fn () => $verify($journal, $offline))->toThrow(RuntimeException::class, 'differs from the recorded backup inventory')
                 ->and(file_get_contents($media))->toBe('changed');
             unlink($media);

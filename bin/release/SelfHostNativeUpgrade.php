@@ -413,8 +413,26 @@ final class SelfHostNativeUpgrade
             $info = @lstat($path);
             if ($info === false || ($info['mode'] & 0170000) !== $type
                 || $info['uid'] !== $expectedUser || $info['gid'] !== $group
-                || ($expectedControlOwner !== null && ($info['mode'] & 0777) !== $mode)) {
+                || ($expectedControlOwner !== null && ($info['mode'] & 07777) !== $mode)) {
                 throw new RuntimeException('The native state does not match the installer and runtime ownership.');
+            }
+        }
+
+        // Only restored copies have the uniform modes assigned by prepareNativeOwnership().
+        // The failed tree may still contain application-created files with other modes.
+        if ($expectedControlOwner !== null) {
+            $files = new \RecursiveIteratorIterator(
+                new \RecursiveDirectoryIterator($root.'/storage', \FilesystemIterator::SKIP_DOTS),
+                \RecursiveIteratorIterator::SELF_FIRST,
+            );
+            foreach ($files as $file) {
+                $path = $file->getPathname();
+                clearstatcache(true, $path);
+                $info = @lstat($path);
+                if ($info === false || $info['uid'] !== $user || $info['gid'] !== $group
+                    || ! in_array($info['mode'] & 0177777, [0040700, 0100600], true)) {
+                    throw new RuntimeException('The restored storage ownership or permissions differ from the runtime layout.');
+                }
             }
         }
 

@@ -444,7 +444,10 @@ options as `recover-native` from the trusted checkout. Keep services masked and
 writers stopped. The command takes the installer lock, recreating it under
 `/run/lock` after a reboot if needed. It checks the
 signed attempt, original release receipts, runtime fingerprint, cleared boot cache
-and restored state against the recorded backup. The database comparison includes
+and restored state against the recorded backup. Every directory and file under
+restored storage must belong to the runtime user and group, with mode 0700 for
+directories and 0600 for files. Verification reports drift without changing permissions.
+The database comparison includes
 the stored module receipts. The retained failed trees are for diagnosis and sit
 outside this check. Verification leaves the journal and restored files
 unchanged. You can repeat it before starting the application.
