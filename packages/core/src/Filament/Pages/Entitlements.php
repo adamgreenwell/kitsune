@@ -594,6 +594,7 @@ final class Entitlements extends Page implements HasTable
     public static function revokeAction(): Action
     {
         return Action::make('revoke')
+            ->extraModalWindowAttributes(['x-kitsune-modal-dismissal' => ''])
             ->label(__('kitsune::entitlements.revoke.action'))
             ->color('danger')
             // Live OR LAPSED: a lapsed source is revoked so that a later grant of it cannot extend it.
@@ -639,6 +640,7 @@ final class Entitlements extends Page implements HasTable
     public static function historyAction(): Action
     {
         return Action::make('history')
+            ->extraModalWindowAttributes(['x-kitsune-modal-dismissal' => ''])
             ->label(__('kitsune::entitlements.history.action'))
             ->color('gray')
             ->authorize(static fn (): bool => self::canAccess())

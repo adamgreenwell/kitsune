@@ -403,8 +403,8 @@ with **Comp** in all three browsers and **Set** in WebKit. Of 90 timed Escape pr
 field focus and seven of those lost focus. The other 11 arrived after field focus. These trials deliberately
 targeted the transition and cannot estimate how often a user will encounter the problem.
 
-**Early Escape in Comp, Set, Blueprint review and the field builder.** The [investigation](https://github.com/adamgreenwell/kitsune/issues/41)
-traced the late focus change to Alpine Focus in Livewire. In these dialogs, Kitsune lets the
+**Early Escape in admin dialogs.** The [investigation](https://github.com/adamgreenwell/kitsune/issues/41)
+traced the late focus change to Alpine Focus in Livewire. In the dialogs listed here, Kitsune lets the
 pending focus trap activate before Filament closes the dialog. If autofocus never arrives, a short
 timeout still lets Escape dismiss it. Other dialogs retain their existing behavior.
 
@@ -417,6 +417,12 @@ update** or **Review reverse** leaves the recorded state unchanged.
 For a manual check, use a disposable organisation with an unapplied blueprint. Focus **Apply or update**,
 press Enter and then Escape as the review opens. Check that focus returns to the same action and that Tab
 continues to the same next control as before. Leave the confirmation field empty.
+
+On a disposable Site, try **History** and **Revoke** on a live [entitlement](../e2e/entitlements.spec.js).
+Use Escape without confirming and reload the page to check the grant is still live.
+For a private [reader download](../e2e/reader-downloads.spec.js), dismiss **Offer to readers** on
+an unoffered file. On an offered file, dismiss **Change offer** and **Stop offering**. Check that the
+reader requirement stays the same and that Tab continues from the action you dismissed.
 
 In the [field builder](../e2e/entity-type-builder.spec.js), try early Escape from **New field**,
 **Edit** and **Delete** on a disposable field. Leave deletion unconfirmed. Check that focus
