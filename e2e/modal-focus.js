@@ -52,6 +52,10 @@ async function expectEarlyEscape(page, opener) {
         release();
         await page.unrouteAll({ behavior: 'wait' });
     }
+
+    // The unmount response can also replace the row containing the next control.
+    await expect(page.locator('.fi-modal-window')).toHaveCount(0);
+    expect(await page.evaluate(el => el === document.activeElement, next)).toBe(true);
 }
 
 module.exports = { expectEarlyEscape };

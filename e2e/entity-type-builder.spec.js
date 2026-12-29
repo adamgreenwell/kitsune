@@ -1,6 +1,7 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
 const { execFileSync } = require('node:child_process');
+const { expectEarlyEscape } = require('./modal-focus');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -92,6 +93,37 @@ test.describe('entity type builder', () => {
         // form's empty initial state called get(''). This 500d on open.
         await expect(page.getByText('Create Field')).toBeVisible();
         await expect(page.locator('body')).not.toContainText('Internal Server Error');
+    });
+
+    for (const action of ['New field', 'Edit', 'Delete']) {
+        test(`early Escape restores focus to ${action} in the field builder`, async ({ page }) => {
+            await editType(page, 'Article');
+            const summary = page.getByRole('row').filter({ has: page.getByText('summary', { exact: true }) });
+            const opener = (action === 'New field' ? page : summary).getByRole('button', { name: action, exact: true });
+            await expectEarlyEscape(page, opener);
+            await expect(summary).toBeVisible();
+        });
+    }
+
+    test('keeps keyboard focus when the field type rebuilds Settings', async ({ page }) => {
+        await editType(page, 'Article');
+        const opener = page.getByRole('button', { name: 'New field' });
+        await opener.focus();
+        await page.keyboard.press('Enter');
+
+        const dialog = page.getByRole('dialog');
+        await expect(dialog.locator('[id$=".storage_handle"]')).toBeFocused();
+        await page.keyboard.press('Tab');
+        const type = dialog.locator('[id$=".storage_type"]');
+        await expect(type).toBeFocused();
+        await page.keyboard.press('n');
+        await expect(type).toHaveValue('number');
+        await expect(dialog.locator('select[id$=".storage_settings.format"]')).toHaveValue('decimal');
+        await expect(type).toBeFocused();
+        await page.keyboard.press('Tab');
+        await expect(dialog.locator('[id$=".storage_cardinality"]')).toBeFocused();
+        await page.keyboard.press('Escape');
+        await expect(opener).toBeFocused();
     });
 
     test('offers every registered field type, driven by the registry', async ({ page }) => {
