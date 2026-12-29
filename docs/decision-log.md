@@ -11539,10 +11539,32 @@ the PNG. Shared processes can release memory during a preview, so this
 sum can rise less than the renderer alone. It cannot isolate the page’s
 total cost. Treat these as observed process costs only.
 
+**Hosted private uploads, 2026-12-29 (#219).** On the same Stage build,
+an owner saved one synthetic JPEG and then three identical copies of a
+20 MiB JPEG in one batch. All four files showed as stored and their rows
+survived a reload. Both save requests peaked at about 11 MiB in PHP-FPM.
+
+| Selection | Staging span (s) | Transfer peak per request (bytes) | Save request (s) | PHP-FPM save time (ms) | Save peak (bytes) |
+|---|---:|---:|---:|---:|---:|
+| 4,000,000 bytes | 3.258 | 13,635,584 | 0.794 | 680 | 11,538,432 |
+| 3 × 20 MiB | 30.642 | 11,538,432 each | 1.971 | 1,711 | 11,538,432 |
+
+Staging spans the first browser request through the final temporary upload
+update. The browser discarded early events for the batch, so we measured
+its staging separately by repeating the selection and cancelling before
+save. The first update spent 8.875 s in PHP-FPM before transfers began.
+Two transfers overlapped. The third followed them. Each staging update
+peaked at 4 MiB, excluding the file transfers shown above.
+
+Save time in the browser covers the first POST after submission, excluding
+the following update (6 MiB peak in each case). We matched browser response
+IDs to PHP-FPM logs. All measured requests returned HTTP 200. Each cell
+describes one run per phase. These per-request allocations cannot establish
+total worker memory or predict how memory scales with file size.
+
 **Still owed.** On Stage, repeat the preview measurements with a granted
-non-owner and measure whole-page memory for both large previews. Capture request-specific
-peak memory through staging and save at the upload ceiling. Keep automatic
-loading off pending review.
+non-owner and measure whole-page memory for both large previews. Keep
+automatic loading off pending review.
 
 ADR-041 said the media UI *"should arrive with a measurement"* of what a grid of private tiles costs at the ADR-027
 floor. This entry defers the automatic loading instead, so that the measurement can be taken where it means
