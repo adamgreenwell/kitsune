@@ -403,7 +403,7 @@ with **Comp** in all three browsers and **Set** in WebKit. Of 90 timed Escape pr
 field focus and seven of those lost focus. The other 11 arrived after field focus. These trials deliberately
 targeted the transition and cannot estimate how often a user will encounter the problem.
 
-**Early Escape in Comp, Set and Blueprint review.** The [investigation](https://github.com/adamgreenwell/kitsune/issues/41)
+**Early Escape in Comp, Set, Blueprint review and the field builder.** The [investigation](https://github.com/adamgreenwell/kitsune/issues/41)
 traced the late focus change to Alpine Focus in Livewire. In these dialogs, Kitsune lets the
 pending focus trap activate before Filament closes the dialog. If autofocus never arrives, a short
 timeout still lets Escape dismiss it. Other dialogs retain their existing behavior.
@@ -417,6 +417,15 @@ update** or **Review reverse** leaves the recorded state unchanged.
 For a manual check, use a disposable organisation with an unapplied blueprint. Focus **Apply or update**,
 press Enter and then Escape as the review opens. Check that focus returns to the same action and that Tab
 continues to the same next control as before. Leave the confirmation field empty.
+
+In the [field builder](../e2e/entity-type-builder.spec.js), try early Escape from **New field**,
+**Edit** and **Delete** on a disposable field. Leave deletion unconfirmed. Check that focus
+returns to the action you used and Tab follows the same path as before.
+
+Then open **New field** and wait for **Handle** to receive focus. Tab to **Field type**,
+choose **Number** and wait for **Decimal** to appear in Settings. Check that focus stays
+on **Field type**, Tab moves to **Values** and Escape returns to **New field**. Record
+whether the settings change was announced and whether the next control made sense.
 
 Repeat the human keyboard and screen-reader checks above, including what is announced
 during a quick dismissal. If another dialog loses focus, try waiting for the first field before Escape

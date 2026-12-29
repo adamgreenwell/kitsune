@@ -291,6 +291,7 @@ class FieldsRelationManager extends RelationManager
             ->defaultSort('ordering')
             ->headerActions([
                 CreateAction::make()
+                    ->extraModalWindowAttributes(['x-kitsune-modal-dismissal' => ''])
                     ->mutateDataUsing(fn (array $data): array => $this->reporting(
                         fn (): array => $this->writeStorage($data),
                     ))
@@ -298,6 +299,7 @@ class FieldsRelationManager extends RelationManager
             ])
             ->recordActions([
                 EditAction::make()
+                    ->extraModalWindowAttributes(['x-kitsune-modal-dismissal' => ''])
                     ->fillForm($this->readStorage(...))
                     // ⚠️ NOT writeStorage(). Editing this field's own storage
                     // and adopting somebody else's are different intents that
@@ -306,7 +308,8 @@ class FieldsRelationManager extends RelationManager
                         fn (): array => $this->updateStorage($data, $record),
                     ))
                     ->after($this->syncSchema(...)),
-                DeleteAction::make(),
+                DeleteAction::make()
+                    ->extraModalWindowAttributes(['x-kitsune-modal-dismissal' => '']),
             ]);
     }
 
