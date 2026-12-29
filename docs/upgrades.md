@@ -201,8 +201,9 @@ while the origin receipt still matches. If the fence was written, use recovery b
 traffic. Repeat `stage` after an interrupted receipt handoff.
 
 Start a temporary container with the exact target image and application volume, using
-`--network none` and no published ports. Attach the read-only certificate mount if the persisted
-origin uses HTTPS. Record private readiness, then record the traffic boundary before replacing the
+`--network none` and no published ports. For HTTPS, bind the dedicated `/run/kitsune-tls` directory read-only or bind
+both `fullchain.pem` and `privkey.pem` individually there as read-only files. Use the same mounts
+on the published container. Record private readiness, then record the traffic boundary before replacing the
 temporary container with one that publishes the app's loopback port.
 
 ```sh
@@ -215,7 +216,7 @@ published_target=$(docker run -d --pull never --restart unless-stopped --name ki
 "$upgrade" confirm-traffic "$origin_container" "$target_image" "$data" "$custody" "$controls" "$published_target"
 ```
 
-Add the certificate mount to the published container for HTTPS. Published readback verifies
+Published readback verifies
 `/up` and `/admin/login` on the inspected loopback port using the persisted hostname and TLS
 verification where applicable. Keep any external proxy closed until the checks pass. From
 `opening_traffic` onward, finish with the signed target and `confirm-traffic`. Writes may already

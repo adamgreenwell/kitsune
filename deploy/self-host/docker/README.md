@@ -36,8 +36,15 @@ Open <http://localhost:8080/admin/login>. The first-owner command prompts for a 
 Use `KITSUNE_PORT` to change the initial local port. The Compose profile binds to loopback. The app runs as
 the image's `www-data` user, UID 33. Run a single application container per data volume.
 
-For public HTTPS, mount a certificate chain as `/run/kitsune-tls/fullchain.pem` and the corresponding key as
-`/run/kitsune-tls/privkey.pem`, both read-only and readable by UID 33. Set `KITSUNE_APP_URL` to the HTTPS
+For public HTTPS, supply `/run/kitsune-tls/fullchain.pem` and `/run/kitsune-tls/privkey.pem`
+as read-only files readable by UID 33. Bind a dedicated directory at `/run/kitsune-tls`
+read-only or use two individual read-only bind mounts. Prefer the directory when your renewal
+tool replaces files. An individual bind can keep pointing to the old file after replacement.
+Recreate the container after renewal and check the certificate it serves.
+
+Repeat the mounts on the private and published upgrade containers. The helper checks each
+container separately and rejects partial pairs, overlapping mounts and writable TLS mounts.
+It does not compare host paths between containers. Set `KITSUNE_APP_URL` to the HTTPS
 origin on first start. nginx terminates TLS inside the container on port 8080. Initialize the owner through
 the terminal before exposing that port publicly. Use the persisted `.env` to change the origin later and
 keep `SESSION_SECURE_COOKIE=true` for HTTPS. The container health check probes the local nginx listener.
