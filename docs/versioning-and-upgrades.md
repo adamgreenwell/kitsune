@@ -186,7 +186,16 @@ media and both encrypted markers passed readback. A fresh signed attempt complet
 upgrade. Recovery was refused after traffic handoff. A reader created after the upgrade
 survived another guest reboot or container replacement.
 
-These checks covered a controlled interruption between phases and loopback traffic.
+A second Ubuntu 22.04.5 ARM64 run interrupted `recover-native` twice during the same
+recovery. A test hook killed the process just before the pending state moved into
+`/var/lib/kitsune`, then on retry just before the original code moved back into
+`/opt/kitsune`. After each reboot the affected path was absent, both services stayed
+masked and stopped, port 8080 was closed and the journal still read `staging_service`.
+[Repeating recovery](upgrades.md#migrate-a-fenced-native-installation) with the original
+approval restored the exact SQLite backup and the original release and module receipts.
+A fresh signed attempt then reached `complete`.
+
+These checks covered controlled process interruptions and loopback traffic.
 Native AMD64, power loss during writes, official release artifacts and independent
 operator acceptance remain outside this rehearsal. The stable upgrade row above stays open.
 

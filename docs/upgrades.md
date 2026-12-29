@@ -405,6 +405,22 @@ the archive digest in the signed approval and the retained local code. Before mi
 migration has begun, it verifies and restores the backup and retains the failed state and code
 for diagnosis. Recovery refuses an attempt that has reached traffic publication.
 
+**If recovery itself stops between directory renames**, either `/var/lib/kitsune` or
+`/opt/kitsune` can be temporarily absent. Keep Nginx and PHP-FPM masked and stopped,
+keep other writers stopped and preserve the directories ending in `.restore-<plan>`,
+`.before-<plan>` or `.failed-<plan>`. Do not recreate the missing directory or run
+a fresh install.
+
+If the journal still reads `migration_started`, `migrated`, `staging_service` or
+`activated`, repeat `recover-native` from a trusted checkout outside both directories.
+Use the same approval, manifests and backup path. If the command refuses the backup,
+code or restored state, keep services fenced and inspect the reported mismatch.
+
+Once the journal records `restored`, verify the original release and module receipts,
+database and private files before unmasking and starting PHP-FPM and Nginx.
+Check `/up` and `/admin/login` on loopback before reopening ingress. A new upgrade
+attempt needs a fresh signed approval.
+
 After the private check, run `publish-native` with the same inputs as `confirm-native-private`.
 The command checks `/etc/nginx/conf.d/kitsune.conf` against the current and original installer
 templates for the installed PHP-FPM version. It also checks that Nginx includes that file
