@@ -152,6 +152,44 @@ platform and retained-data results plus its operator procedure. No stable origin
 | Module update or blueprint apply | Lifecycle and receipt contracts in ADR-038/039. | Exact compatible package combination and sequenced migration/apply evidence preserving receipts, enablement, retained data and operator choices. |
 | Cross-major upgrade | No stable-major pair yet. | An explicit compatibility decision, release-specific guide and independently qualified path; no inferred in-place support. |
 
+### Development upgrade rehearsal, 29 December 2026
+
+The [native and Docker procedures](upgrades.md) were exercised with disposable SQLite
+installations and test signatures. The following identifiers distinguish the two builds
+from other dependency resolutions of the same source.
+
+| Build | Source commit | Application archive SHA-256 |
+|---|---|---|
+| Origin | `126183092ad63db73b3557003c9076ad9da0baea` | `ff7aaa44f83655ab90476fbcd4eb61e6bdd6a323954f2a802836afbf689ce78b` |
+| Target | `845524a730222af71b38aa9153155e0e8a497e68` | `6c226f47f4cbeb343518f548dd01f59cc67c2bce29c7359a9e61abf95254aec9` |
+
+The embedded `composer.lock` files recorded Laravel 13.49.0 and Livewire 4.4.14 in both
+builds. Filament moved from 5.12.5 to 5.12.7. The upgrade created `import_source_configurations` and updated the enabled
+Person module. Each installation had a synthetic owner and reader, private media and
+data encrypted under the current and previous application keys.
+
+- **Native Ubuntu on ARM64.** Ubuntu 22.04.5 and 24.04.5 used PHP 8.4.29. Ubuntu 26.04.1
+  used PHP 8.5.4. Each guest ran installation and upgrade with one CPU and 1 GiB of RAM.
+  The 26.04 guest initialized at 2 GiB before resizing. A reboot after staging left Nginx
+  and PHP-FPM masked. Recovery restored the origin before traffic resumed. A regular
+  installer rerun refused the different release and accepted the installed release
+  without changing SQLite.
+- **Docker.** Linux ARM64 and QEMU-emulated AMD64 used separate origin and target images.
+  Each application container had one CPU and 1 GiB of RAM. After private activation,
+  recovery restored the backup into a fresh named volume. The interrupted volume retained
+  the new table. The original image started on the restored volume and served both
+  `/up` and `/admin/login` with HTTP 200.
+
+On each path the restored SQLite file matched the backup byte for byte. The new table
+and its migration entry were absent. The original module receipt, accounts, configuration,
+media and both encrypted markers passed readback. A fresh signed attempt completed the
+upgrade. Recovery was refused after traffic handoff. A reader created after the upgrade
+survived another guest reboot or container replacement.
+
+These checks covered a controlled interruption between phases and loopback traffic.
+Native AMD64, power loss during writes, official release artifacts and independent
+operator acceptance remain outside this rehearsal. The stable upgrade row above stays open.
+
 The [v1.0 acceptance issue](https://github.com/adamgreenwell/kitsune/issues/220) retains separate code, native,
 Docker, host and human gates. A policy PR, a clean CI run or a successful fresh install cannot close those gates.
 

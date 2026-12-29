@@ -173,6 +173,26 @@ read-only. Keep signing keys elsewhere and restrict access to the rehearsal data
 }
 ```
 
+Before stopping the service, check that the worker can load the controller. The helper mounts
+the checkout’s `bin/` directory read-only at `/tools` and runs as UID and GID 33. A private
+transfer can leave the files readable only by root. From the trusted checkout root, set
+`origin_image` to the exact local image ID of the installed release and run the inventory
+step without attaching the installation or its controls.
+
+```sh
+docker run --rm --pull never --network none --read-only --security-opt no-new-privileges \
+    --user 33:33 --cap-drop ALL --mount "type=bind,src=$PWD/bin,dst=/tools,readonly" \
+    --entrypoint php "$origin_image" /tools/self-host-docker-upgrade.php origin
+```
+
+Check the JSON output for the expected `receipt` and a `packages` entry for each installed
+module. If the inventory is empty or incomplete, check the selected image and package
+permissions before continuing. If PHP cannot open the helper,
+check directory traversal and file read access for that account on the mounted tree,
+including `bin/release/`. Keep the data volume, approval material and private keys separate.
+The inventory checks the image and helper only. The signed request still needs the stopped
+installation and its snapshot.
+
 Stop the origin container and all external writers. The controller refuses external queues.
 Use the full container ID and image ID from `docker inspect` and `docker image inspect`. Keep the
 `sha256:` prefix on the image ID. Choose a new custody volume with room for the SQLite and media
@@ -241,6 +261,27 @@ restored volume. Verify the rendered mount before starting. Use new custody for 
 from the restored volume.
 
 ## Prepare a native upgrade target
+
+Check the upgrade tooling before scheduling downtime. Use a separate, trusted checkout of
+the reviewed Kitsune source with its locked Composer dependencies. The root project lists
+its packages under `require-dev`, so a root `composer install --no-dev` omits the Dotenv
+parser that `migrate-native` uses to check the installed configuration. Keep the tooling
+outside the installed and staged applications.
+
+On Ubuntu, inspect the tooling from the physical checkout root.
+
+```sh
+cd -P .
+namei -l "$PWD/vendor/autoload.php"
+stat -c '%h links' "$PWD/vendor/autoload.php"
+```
+
+The checkout, its parent directories below `/`, and `vendor/` must be real directories
+owned by root with no group or other write access. The autoloader must be a regular
+root-owned file with the same write restrictions and one hard link. A transferred
+dependency tree can retain the build user’s ownership. If these checks fail, prepare
+a fresh, trusted copy with the intended ownership before stopping services. A verified
+admission alone does not check the tooling’s ownership.
 
 [Verify the target release and archive](release-artifacts.md#offline-verifier) first. In Bash as
 root, set `staging` to the canonical path of a new sibling of the current installation, such as
