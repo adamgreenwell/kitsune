@@ -138,3 +138,53 @@ it('uses the same IPv6 origin for Docker upgrade readiness', function (string $u
     'IPv6 with an IPv4 tail' => ['https://[::ffff:192.0.2.1]:8080', 'https [::ffff:192.0.2.1] 8080 https://[::ffff:192.0.2.1]:8080'],
     'malformed IPv6' => ['https://[f:f:f]:8080', null],
 ]);
+
+it('checks Docker upgrade mounts and layer changes together', function (string $mounts, string $changes, string $error): void {
+    $profile = dockerProfileSection($this->checkout, 'upgrade.sh', 'profile_mounts() {', 'profile_mounts "$origin_container"');
+    $fixture = <<<'BASH'
+    set -euo pipefail
+    data=fixture
+    mounts_fixture=$1
+    changes_fixture=$2
+    refuse() { printf '%s\n' "$1" >&2; exit 1; }
+    docker() {
+        case "$1:$2" in
+            inspect:--type) printf '/var/lib/kitsune volume fixture true\n%s\n' "$mounts_fixture" ;;
+            inspect:--format) echo '["/usr/bin/tini","--","/usr/local/bin/kitsune-start"] www-data' ;;
+            diff:fixture) printf '%s\n' "$changes_fixture" ;;
+            *) exit 2 ;;
+        esac
+    }
+
+    BASH;
+    $process = new Process(['bash', '-c', $fixture.$profile.'profile_mounts fixture; profile_layer fixture', 'fixture', $mounts, $changes]);
+    expect($process->run())->toBe($error === '' ? 0 : 1)
+        ->and($process->getOutput())->toBe('')
+        ->and(trim($process->getErrorOutput()))->toBe($error);
+})->with(function (): iterable {
+    $directory = '/run/kitsune-tls bind  false';
+    $certificate = '/run/kitsune-tls/fullchain.pem bind  false';
+    $key = '/run/kitsune-tls/privkey.pem bind  false';
+    $pair = "$certificate\n$key";
+    $parents = "C /run\nA /run/kitsune-tls";
+    $files = "$parents\nA /run/kitsune-tls/fullchain.pem\nA /run/kitsune-tls/privkey.pem";
+
+    $incomplete = 'mount either the read-only TLS directory or both read-only TLS files';
+    $unexpected = 'the container uses additional mounts or does not own the selected writable data volume';
+    $edited = 'the selected container has local changes outside runtime cache paths';
+
+    yield 'HTTP with runtime cache' => ['', 'A /tmp/kitsune-scheme', ''];
+    yield 'read-only directory' => [$directory, $parents, ''];
+    yield 'separate read-only files' => [$pair, $files, ''];
+    yield 'reverse inspect order' => ["$key\n$certificate", $files, ''];
+    yield 'only certificate' => [$certificate, '', $incomplete];
+    yield 'only key' => [$key, '', $incomplete];
+    yield 'writable key' => ["$certificate\n/run/kitsune-tls/privkey.pem bind  true", '', $unexpected];
+    yield 'overlapping mounts' => ["$directory\n$pair", '', $incomplete];
+    yield 'extra mount' => ["$pair\n/run/kitsune-tls/other bind  false", '', $unexpected];
+    yield 'parents without TLS mounts' => ['', $parents, $edited];
+    yield 'unmounted files' => ['', $files, $edited];
+    yield 'directory with local files' => [$directory, $files, $edited];
+    yield 'unrelated TLS file' => [$pair, "$files\nA /run/kitsune-tls/other", $edited];
+    yield 'edited application' => [$pair, "$files\nC /srv/kitsune/public/index.php", $edited];
+});

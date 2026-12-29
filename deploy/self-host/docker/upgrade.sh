@@ -69,16 +69,24 @@ read -r actual_container origin_status origin_image <<<"$origin_info"
 image_id "$origin_image"
 profile_mounts() {
     local container=$1 mounts mount data_seen=0
-    tls_mount=0
+    local directory=0 certificate=0 key=0
     mounts=$(docker inspect --type container --format '{{range .Mounts}}{{println .Destination .Type .Name .RW}}{{end}}' -- "$container")
     while IFS= read -r mount; do
         case "$mount" in
             "/var/lib/kitsune volume $data true") data_seen=1 ;;
-            '/run/kitsune-tls bind  false') tls_mount=1 ;;
+            '/run/kitsune-tls bind  false') directory=1 ;;
+            '/run/kitsune-tls/fullchain.pem bind  false') certificate=1 ;;
+            '/run/kitsune-tls/privkey.pem bind  false') key=1 ;;
             '') ;;
             *) refuse 'the container uses additional mounts or does not own the selected writable data volume' ;;
         esac
     done <<<"$mounts"
+    case "$directory:$certificate:$key" in
+        0:0:0) tls_mount=none ;;
+        1:0:0) tls_mount=directory ;;
+        0:1:1) tls_mount=files ;;
+        *) refuse 'mount either the read-only TLS directory or both read-only TLS files' ;;
+    esac
     [[ "$data_seen" == 1 ]] || refuse 'the selected container must mount this named data volume'
 }
 
@@ -88,7 +96,11 @@ profile_layer() {
         || refuse 'the selected container must use the managed Kitsune entrypoint and runtime account'
     changes=$(docker diff "$container")
     while IFS= read -r change; do
-        if [[ "$tls_mount" == 1 && ( "$change" == 'C /run' || "$change" == 'A /run/kitsune-tls' ) ]]; then
+        if [[ "$tls_mount" != none && ( "$change" == 'C /run' || "$change" == 'A /run/kitsune-tls' ) ]]; then
+            continue
+        fi
+        # Docker creates empty mount points for the two individual file binds.
+        if [[ "$tls_mount" == files && ( "$change" == 'A /run/kitsune-tls/fullchain.pem' || "$change" == 'A /run/kitsune-tls/privkey.pem' ) ]]; then
             continue
         fi
         case "${change:2}" in
