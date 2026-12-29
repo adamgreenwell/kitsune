@@ -617,6 +617,34 @@ function previewJournalReader(array $diagnostics, bool $reordered = false, ?arra
     }
 }
 
+it('reports non-array reader rows without losing the surrounding drafts', function (): void {
+    $row = ['source_type' => 'item', 'entry_type' => 'item', 'title' => 'Fixture device'];
+    [$status, $output] = previewJournalReader([
+        'blockers' => [],
+        'notices' => [],
+        'row_blockers' => [4 => [['code' => 'fixture-fatal-row']]],
+    ], rows: [
+        $row + ['source_id' => '0041', 'slug' => 'first'],
+        (object) ($row + ['source_id' => 'private-row-marker', 'slug' => 'second']),
+        null,
+        'private-row-marker',
+        $row + ['source_id' => '0045', 'slug' => 'fifth'],
+    ]);
+
+    expect($status)->toBe(1)->and($output)->not->toContain('private-row-marker');
+    $plan = ImportPlan::restore($output);
+    expect($plan->complete)->toBeFalse()
+        ->and(array_column($plan->records, 'source_id'))->toBe(['0041', '0045'])
+        ->and($plan->findings)->toBe([
+            ['position' => 2, 'code' => 'invalid-record'],
+            ['position' => 3, 'code' => 'invalid-record'],
+            ['position' => 4, 'code' => 'fixture-fatal-row'],
+        ]);
+    expect(fn () => $this->journal->apply($output, $plan->digest()))
+        ->toThrow(DomainException::class, 'The incomplete report requires operator review.')
+        ->and(ImportSource::count())->toBe(0)->and(ImportExecution::count())->toBe(0)->and(Entry::count())->toBe(0);
+});
+
 it('holds destination fields supplied by a registered reader', function (array $extra): void {
     $row = ['source_type' => 'item', 'entry_type' => 'item', 'title' => 'Fixture device'];
     [$status, $output] = previewJournalReader(['blockers' => [], 'notices' => []], rows: [
