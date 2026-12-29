@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { expectEarlyEscape } = require('./modal-focus');
 const AxeBuilder = require('@axe-core/playwright').default;
 const { seedBlueprintAdmin, state, reverseUnused } = require('./blueprint-admin-fixture');
 
@@ -12,6 +13,24 @@ async function ownerPage(browser, storageState = '.playwright/admin-auth.json') 
 
 function section(page, handle) {
     return page.locator('.fi-section').filter({ has: page.getByRole('heading', { name: handle, exact: true }) }).first();
+}
+
+for (const [site, handle, action] of [
+    ['blueprint-admin', 'marketing-site', 'Apply or update'],
+    ['blueprint-blocked', 'blog', 'Review reverse'],
+]) {
+    test(`early Escape returns focus to ${action} without changing blueprint state`, async ({ browser }) => {
+        const { context, page } = await ownerPage(browser);
+        try {
+            const before = state(site);
+            await page.goto(`/admin/${site}/blueprints`);
+            const opener = section(page, handle).getByRole('button', { name: action, exact: true });
+            await expectEarlyEscape(page, opener);
+            expect(state(site)).toEqual(before);
+        } finally {
+            await context.close();
+        }
+    });
 }
 
 test('owner reaches Blueprints from the dashboard and applies then reverses unused structure', async ({ browser }) => {
