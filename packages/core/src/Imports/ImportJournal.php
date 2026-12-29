@@ -158,16 +158,7 @@ final readonly class ImportJournal
             }
 
             try {
-                if ($destinationTypes !== null) {
-                    $sourceType = $draft['entry_type'] ?? null;
-                    if (! is_string($sourceType) || array_key_exists('entry_type_id', $draft)
-                        || array_key_exists('expected_revision_id', $draft)) {
-                        throw new InvalidArgumentException('An import source record needs a type handle and no destination identifiers.');
-                    }
-                    unset($draft['entry_type']);
-                    $draft['entry_type_id'] = $destinationTypes[$sourceType] ?? null;
-                }
-                $action = ImportPlan::draft((object) ($draft + ['expected_revision_id' => null]));
+                $action = self::draftAction($draft, $destinationTypes);
             } catch (InvalidArgumentException) {
                 $findings[] = ['position' => $position, 'code' => 'invalid-record'];
 
@@ -246,6 +237,29 @@ final readonly class ImportJournal
             $orgId, $siteId, $sourceKey, $adapter, $snapshot, $schemaDigest, $records, $findings, $media,
             $sourceDiagnostics['notices'] ?? [], $sourceAddress, $mediaIncluded, $sourceReview, $schemaComparison,
         );
+    }
+
+    /**
+     * @param  array<string, int>|null  $destinationTypes
+     * @return DraftAction
+     */
+    private static function draftAction(mixed $draft, ?array $destinationTypes): array
+    {
+        if (! is_array($draft)) {
+            throw new InvalidArgumentException('Each projected import record must be an array.');
+        }
+
+        if ($destinationTypes !== null) {
+            $sourceType = $draft['entry_type'] ?? null;
+            if (! is_string($sourceType) || array_key_exists('entry_type_id', $draft)
+                || array_key_exists('expected_revision_id', $draft)) {
+                throw new InvalidArgumentException('An import source record needs a type handle and no destination identifiers.');
+            }
+            unset($draft['entry_type']);
+            $draft['entry_type_id'] = $destinationTypes[$sourceType] ?? null;
+        }
+
+        return ImportPlan::draft((object) ($draft + ['expected_revision_id' => null]));
     }
 
     /**

@@ -138,9 +138,14 @@ The [registered reader example](architecture.md#run-the-registered-reader-exampl
 preview, refusal, media staging and replay with a synthetic catalogue card.
 
 Source records identify the destination type by an `entry_type` handle mapped with `--type`.
-A registered reader that supplies `entry_type_id` or `expected_revision_id`, even as `null`, gets an
-`invalid-record` finding for that row. Remove those keys and preview again. The journal resolves
-the destination type and records the current draft revision when it builds the report.
+Registered readers must supply each record as a PHP array and omit `entry_type_id` and
+`expected_revision_id`, even when the value would be `null`. A row that breaks either rule
+gets an `invalid-record` finding at its one-based position. If the reader already reported
+row blockers for that position, the preview keeps those findings and skips the row.
+Valid rows remain visible for review. Correct the reader and preview again before applying.
+
+The journal resolves the destination type and records the current draft revision when it
+builds the report.
 
 Version 2 reports list their covered sections. `content` covers draft values and links to mapped
 records on existing entry types. `media` appears when the review includes a media inventory. Use
