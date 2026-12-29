@@ -246,14 +246,37 @@ the recorded completion.
 
 For recovery before `opening_traffic`, stop all containers using the upgrade volume and create
 a fresh, unattached volume. Recovery verifies the copy before writing the selected origin image's receipt. A versioned origin image can restore an earlier source-only receipt as its matching versioned receipt.
-Keep the upgrade volume for inspection. Start the original image privately on the restored volume
-and verify both health routes before routing traffic to it.
+Keep the upgrade volume for inspection. Record the exact destination name for each attempt.
 
 ```sh
 docker volume create "$restored_data"
 "$upgrade" prepare-volume "$target_image" "$restored_data"
 "$upgrade" recover "$origin_container" "$target_image" "$data" "$custody" "$controls" "$restored_data"
 ```
+
+If the recovery reply is missing, keep ingress closed and leave the destination unattached.
+Run this check **before starting the original image**, using the same signed approval and
+volume names. Starting the app can change the files being checked.
+
+```sh
+"$upgrade" verify-recovery "$origin_container" "$target_image" "$data" "$custody" "$controls" "$restored_data"
+```
+
+The check mounts all three volumes read-only. It requires the journal to record `restored`
+for the signed attempt, checks the origin receipt and compares the backup and restored files
+against the recorded inventory. A pass means the contents match the recorded restore.
+The journal omits the destination name. Even an earlier interrupted copy can pass if its
+contents are identical. Use your record of the final attempt to identify the volume.
+
+- If recovery stopped before the journal recorded `restored`, the destination may already
+  boot. Keep it offline for inspection. For a still-recoverable attempt, repeat `recover`
+  with the same approval and a **new** empty, prepared volume.
+- If the journal says `restored` but verification fails, check the volume names, receipt and
+  backup before proceeding. Keep traffic closed. Never use a successful health check alone
+  to select a copy or edit the journal to force a retry.
+
+After successful recovery or verification, start only the selected origin image and restored
+volume privately. Check `/up` and `/admin/login` before routing traffic to it.
 
 To reattach the restored install in Compose, keep the original service stopped. Use the exact
 origin image and an override with `volumes.data.external: true` and `volumes.data.name` set to the

@@ -188,3 +188,29 @@ it('checks Docker upgrade mounts and layer changes together', function (string $
     yield 'unrelated TLS file' => [$pair, "$files\nA /run/kitsune-tls/other", $edited];
     yield 'edited application' => [$pair, "$files\nC /srv/kitsune/public/index.php", $edited];
 });
+
+it('keeps recovery writable and mounts all three volumes read-only for verification', function (string $phase, string $suffix): void {
+    $selection = dockerProfileSection($this->checkout, 'upgrade.sh', 'volume_mode=', 'if [[ "$phase" == confirm-private');
+    $mounts = dockerProfileSection($this->checkout, 'upgrade.sh', 'exec docker run', '    --tmpfs /tmp:');
+    $fixture = <<<'BASH'
+    set -euo pipefail
+    phase=$1
+    controls=/controls
+    data=original
+    custody=private
+    worker=(--rm)
+    local_volume() { test "$1" = copy; }
+    docker() { test "$1" = ps; }
+
+    BASH;
+    $script = $fixture.$selection.str_replace('exec docker run', 'printf "%s\n"', $mounts).'--end';
+    $process = new Process(['bash', '-c', $script, 'fixture', $phase, '', '', '', '', '', 'copy'], $this->checkout);
+    $process->mustRun();
+    $arguments = explode("\n", $process->getOutput());
+    expect($arguments)->toContain(
+        "type=volume,src=original,dst=/var/lib/kitsune,volume-nocopy$suffix",
+        "type=volume,src=private,dst=/custody,volume-nocopy$suffix",
+        "type=volume,src=copy,dst=/restored,volume-nocopy$suffix",
+        'type=bind,src=/controls,dst=/controls,readonly',
+    );
+})->with([['recover', ''], ['verify-recovery', ',readonly']]);

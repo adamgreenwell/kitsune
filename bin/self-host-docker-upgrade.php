@@ -59,7 +59,7 @@ try {
         exit(0);
     }
 
-    if (count($argv) !== 8 || ! in_array($phase, ['request', 'migrate', 'stage', 'recover', 'abort', 'confirm-private', 'begin-traffic', 'confirm-traffic'], true)) {
+    if (count($argv) !== 8 || ! in_array($phase, ['request', 'migrate', 'stage', 'recover', 'verify-recovery', 'abort', 'confirm-private', 'begin-traffic', 'confirm-traffic'], true)) {
         throw new InvalidArgumentException('Use the Docker host upgrade script to select a phase.');
     }
     [, , $platform, $originImage, $targetImage, $originArchive, $dataBinding, $metadata] = $argv;
@@ -138,7 +138,7 @@ try {
     if ($phase === 'request' && ! is_dir($journalPath) && ! @mkdir($journalPath, 0700) && ! is_dir($journalPath)) {
         throw new RuntimeException('The private Docker upgrade journal could not be created.');
     }
-    $journal = SelfHostUpgradeJournal::open($journalPath, hash('sha256', "kitsune-docker-volume-v1\n".$identity."\n".$dataBinding));
+    $journal = SelfHostUpgradeJournal::open($journalPath, hash('sha256', "kitsune-docker-volume-v1\n".$identity."\n".$dataBinding), readOnly: $phase === 'verify-recovery');
     try {
         if ($phase === 'request') {
             $journal->requireAvailable();
@@ -163,6 +163,7 @@ try {
             'confirm-private' => SelfHostDockerUpgrade::confirmPrivateService($journal, $admission, STATE, $targetReceipt, static function (): void {}),
             'begin-traffic' => SelfHostDockerUpgrade::beginTraffic($journal, $admission, STATE, $targetReceipt, static function (): void {}),
             'confirm-traffic' => SelfHostDockerUpgrade::confirmTraffic($journal, $admission, STATE, $targetReceipt, static function (): void {}),
+            'verify-recovery' => SelfHostDockerUpgrade::verifyRecovery($journal, $admission, STATE, $backup, RESTORED, $originReceipt),
             'recover' => SelfHostDockerUpgrade::recover($journal, $admission, STATE, $backup, RESTORED, $originReceipt),
             'abort' => SelfHostDockerVolume::locked(STATE, static function (SelfHostDockerVolume $volume) use ($journal, $admission, $originReceipt): void {
                 $volume->requireReceipt($originReceipt);

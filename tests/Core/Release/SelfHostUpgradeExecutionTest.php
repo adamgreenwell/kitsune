@@ -399,6 +399,9 @@ it('restores a Docker backup into a fresh volume and leaves the original upgrade
         expect(file_get_contents($destination.'/unrelated'))->toBe('retain')
             ->and($journal->state()['phase'])->toBe($edit ? Journal::MIGRATION_STARTED : Journal::MIGRATED);
 
+        $verify = fn () => SelfHostDockerUpgrade::verifyRecovery($journal, $this->admission, $this->state, $this->backup, $destination, $origin);
+        expect($verify)->toThrow(RuntimeException::class, 'recorded restore');
+
         unlink($destination.'/unrelated');
         SelfHostDockerUpgrade::recover($journal, $this->admission, $this->state, $this->backup, $destination, $origin);
         expect($journal->state()['phase'])->toBe(Journal::RESTORED)
@@ -406,6 +409,23 @@ it('restores a Docker backup into a fresh volume and leaves the original upgrade
             ->and(file_get_contents($destination.'/.env'))->toBe($original)
             ->and(file_get_contents($this->state.'/.env'))->toBe($edit ? $original."# operator edit\n" : $original)
             ->and(file_get_contents($this->state.'/.installed'))->toBe("kitsune-docker-upgrade-v1\n{$this->plan}\n");
+
+        $journalBytes = file_get_contents($this->journalPath.'/upgrades.jsonl');
+        $verify();
+        expect(fn () => SelfHostDockerVolume::locked($destination, static fn () => $verify()))
+            ->toThrow(RuntimeException::class, 'holds the Docker volume');
+
+        file_put_contents($destination.'/.installed', $receipt);
+        expect($verify)->toThrow(RuntimeException::class, 'receipt no longer matches');
+        file_put_contents($destination.'/.installed', $origin);
+        file_put_contents($destination.'/.env', '# changed', FILE_APPEND);
+        expect($verify)->toThrow(RuntimeException::class, 'differs from the recorded backup inventory');
+        expect(file_get_contents($destination.'/.env'))->toBe($original.'# changed');
+        file_put_contents($destination.'/.env', $original);
+        $verify();
+        file_put_contents($this->backup.'/.env', '# changed', FILE_APPEND);
+        expect($verify)->toThrow(RuntimeException::class, 'backup contents no longer match');
+        expect(file_get_contents($this->journalPath.'/upgrades.jsonl'))->toBe($journalBytes);
 
         $restored = new SQLite3($destination.'/database.sqlite', SQLITE3_OPEN_READONLY);
         try {

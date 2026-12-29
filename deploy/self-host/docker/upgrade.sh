@@ -42,7 +42,7 @@ if [[ "$phase" == prepare-volume ]]; then
 fi
 
 case "$phase:$#" in
-    request:6|migrate:6|stage:6|abort:6|recover:7|confirm-private:7|begin-traffic:7|confirm-traffic:7) ;;
+    request:6|migrate:6|stage:6|abort:6|recover:7|verify-recovery:7|confirm-private:7|begin-traffic:7|confirm-traffic:7) ;;
     *) refuse 'usage: upgrade.sh PHASE ORIGIN_CONTAINER_ID TARGET_IMAGE_ID DATA_VOLUME CUSTODY_VOLUME CONTROL_DIR [RESTORE_VOLUME_OR_TARGET_CONTAINER_ID]' ;;
 esac
 origin_container=$2
@@ -124,12 +124,14 @@ origin_archive=$(docker image inspect --format '{{index .Config.Labels "org.kits
 
 worker=("${common[@]}" --user 33:33 --cap-drop ALL --mount "type=bind,src=$root/bin,dst=/tools,readonly" --entrypoint php)
 metadata=$(docker run "${worker[@]}" "$origin_image" -d log_errors=1 -d error_log=/dev/stderr /tools/self-host-docker-upgrade.php origin)
-if [[ "$phase" == recover ]]; then
+volume_mode=volume-nocopy
+if [[ "$phase" == verify-recovery ]]; then volume_mode+=,readonly; fi
+if [[ "$phase" == recover || "$phase" == verify-recovery ]]; then
     restore=$7
     local_volume "$restore"
     [[ -z "$(docker ps -aq --filter "volume=$restore")" ]] || refuse 'the restore volume must be unattached'
-    [[ "$restore" != "$data" && "$restore" != "$custody" ]] || refuse 'recovery needs a separate empty volume'
-    worker+=(--mount "type=volume,src=$restore,dst=/restored,volume-nocopy")
+    [[ "$restore" != "$data" && "$restore" != "$custody" ]] || refuse 'recovery needs a separate volume'
+    worker+=(--mount "type=volume,src=$restore,dst=/restored,$volume_mode")
 fi
 
 if [[ "$phase" == confirm-private || "$phase" == begin-traffic || "$phase" == confirm-traffic ]]; then
@@ -179,8 +181,8 @@ fi
 
 exec docker run "${worker[@]}" \
     --mount "type=bind,src=$controls,dst=/controls,readonly" \
-    --mount "type=volume,src=$data,dst=/var/lib/kitsune,volume-nocopy" \
-    --mount "type=volume,src=$custody,dst=/custody,volume-nocopy" \
+    --mount "type=volume,src=$data,dst=/var/lib/kitsune,$volume_mode" \
+    --mount "type=volume,src=$custody,dst=/custody,$volume_mode" \
     --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
     --tmpfs /srv/kitsune/bootstrap/cache:rw,nosuid,nodev,uid=33,gid=33,mode=0700 \
     "$target_image" -d log_errors=1 -d error_log=/dev/stderr /tools/self-host-docker-upgrade.php \
