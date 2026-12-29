@@ -66,16 +66,7 @@ final class SelfHostDockerUpgrade
         string $destination,
         string $originReceipt,
     ): void {
-        SelfHostUpgradeExecution::requireDeployment($journal, $admission, $directory);
-        if ($admission->mode !== 'docker') {
-            throw new InvalidArgumentException('The admission does not authorize Docker recovery.');
-        }
-        self::requireRelease($originReceipt, $admission->origin, $admission->platform, legacy: true);
-        $journal->requireSeparateFrom($directory, $destination, $backup);
-        if ($backup === $destination || str_starts_with($backup, $destination.'/') || str_starts_with($destination, $backup.'/')
-            || $directory === $destination || str_starts_with($directory, $destination.'/') || str_starts_with($destination, $directory.'/')) {
-            throw new InvalidArgumentException('Use a separate, unused Docker volume for recovery.');
-        }
+        self::requireRecoveryInputs($journal, $admission, $directory, $backup, $destination, $originReceipt);
 
         SelfHostDockerVolume::locked($directory, static function (SelfHostDockerVolume $volume) use ($journal, $admission, $backup, $destination, $originReceipt): void {
             $fencedBeforeMigration = ($journal->state()['phase'] ?? null) === SelfHostUpgradeJournal::BACKUP_VERIFIED;
@@ -89,6 +80,52 @@ final class SelfHostDockerUpgrade
                 fencedBeforeMigration: $fencedBeforeMigration,
             );
         });
+    }
+
+    /** Check an unstarted copy against a completed recovery when the operator lost the reply. */
+    public static function verifyRecovery(
+        SelfHostUpgradeJournal $journal,
+        SelfHostUpgradeAdmission $admission,
+        string $directory,
+        string $backup,
+        string $destination,
+        string $originReceipt,
+    ): void {
+        self::requireRecoveryInputs($journal, $admission, $directory, $backup, $destination, $originReceipt);
+        $state = $journal->state();
+        if ($state === null || $state['plan'] !== $admission->plan || $state['phase'] !== SelfHostUpgradeJournal::RESTORED
+            || $state['backup'] === null) {
+            throw new RuntimeException('Verification requires a recorded restore for this upgrade.');
+        }
+
+        $inventory = $state['backup'];
+        SelfHostDockerVolume::locked($destination, static function (SelfHostDockerVolume $volume) use ($destination, $originReceipt, $backup, $inventory): void {
+            $volume->requireReceipt($originReceipt);
+            $expected = SelfHostBackupSet::verify('docker', $backup, $inventory);
+            if (SelfHostBackupSet::verifyRestoredDockerVolume($destination, $inventory) !== $expected) {
+                throw new RuntimeException('The restored Docker database differs from the verified backup.');
+            }
+        }, readOnly: true);
+    }
+
+    private static function requireRecoveryInputs(
+        SelfHostUpgradeJournal $journal,
+        SelfHostUpgradeAdmission $admission,
+        string $directory,
+        string $backup,
+        string $destination,
+        string $originReceipt,
+    ): void {
+        SelfHostUpgradeExecution::requireDeployment($journal, $admission, $directory);
+        if ($admission->mode !== 'docker') {
+            throw new InvalidArgumentException('The admission does not authorize Docker recovery.');
+        }
+        self::requireRelease($originReceipt, $admission->origin, $admission->platform, legacy: true);
+        $journal->requireSeparateFrom($directory, $destination, $backup);
+        if ($backup === $destination || str_starts_with($backup, $destination.'/') || str_starts_with($destination, $backup.'/')
+            || $directory === $destination || str_starts_with($directory, $destination.'/') || str_starts_with($destination, $directory.'/')) {
+            throw new InvalidArgumentException('Use a separate Docker volume for recovery.');
+        }
     }
 
     /**

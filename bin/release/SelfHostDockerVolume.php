@@ -29,7 +29,7 @@ final class SelfHostDockerVolume
      * @param  Closure(self):T  $work
      * @return T
      */
-    public static function locked(string $directory, Closure $work): mixed
+    public static function locked(string $directory, Closure $work, bool $readOnly = false): mixed
     {
         if (realpath($directory) !== $directory || ! is_dir($directory)) {
             throw new InvalidArgumentException('Use the canonical Docker state directory.');
@@ -41,7 +41,7 @@ final class SelfHostDockerVolume
         if ($found === false || ($found['mode'] & 0170000) !== 0100000 || $found['nlink'] !== 1) {
             throw new RuntimeException('The Docker volume has no recognized installation lock.');
         }
-        $lock = @fopen($path, 'r+be');
+        $lock = @fopen($path, $readOnly ? 'rbe' : 'r+be');
         if ($lock === false) {
             throw new RuntimeException('The Docker installation lock could not be opened.');
         }
