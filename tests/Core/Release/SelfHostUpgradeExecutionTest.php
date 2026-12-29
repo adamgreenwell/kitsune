@@ -722,8 +722,42 @@ it('admits native migration under the installer lock and retains the old tree du
                 ->toThrow(RuntimeException::class, 'does not match the installer and runtime ownership')
                 ->and($journal->state()['phase'])->toBe(Journal::ACTIVATED);
 
+            $verify = fn (Journal $log, Closure $fence) => SelfHostNativeUpgrade::verifyRecovery($log, $admission, $lock,
+                $installation, $this->state, $this->backup, $stateUser, $stateGroup, $fence);
+            expect(fn () => $verify($journal, $unexpected))->toThrow(RuntimeException::class, 'requires a recorded restore');
+
             SelfHostNativeUpgrade::recover($journal, $admission, $lock, $installation, $this->state,
                 $this->backup, $stateUser, $stateGroup, $offline);
+            $journal->close();
+            $journal = Journal::open($this->journalPath, readOnly: true);
+            $record = file_get_contents($this->journalPath.'/upgrades.jsonl');
+            expect(fn () => $verify($journal, $readinessFailure))->toThrow(RuntimeException::class, 'check failed');
+            $verify($journal, $offline);
+            $verify($journal, $offline);
+            $pending = $this->state.'.restore-'.$admission->plan;
+            mkdir($pending, 0700);
+            expect(fn () => $verify($journal, $offline))->toThrow(RuntimeException::class, 'pending switch');
+            rmdir($pending);
+            $boot = $installation.'/app/bootstrap/cache/config.php';
+            file_put_contents($boot, 'regenerated');
+            expect(fn () => $verify($journal, $offline))->toThrow(RuntimeException::class, 'boot cache must remain clear')
+                ->and(file_get_contents($boot))->toBe('regenerated');
+            unlink($boot);
+            $media = $this->state.'/storage/extra';
+            file_put_contents($media, 'changed');
+            expect(fn () => $verify($journal, $offline))->toThrow(RuntimeException::class, 'differs from the recorded backup inventory')
+                ->and(file_get_contents($media))->toBe('changed');
+            unlink($media);
+            $receipt = file_get_contents($installation.'/.installed');
+            file_put_contents($installation.'/.installed', 'wrong receipt');
+            expect(fn () => $verify($journal, $offline))->toThrow(RuntimeException::class, 'original native runtime differs');
+            file_put_contents($installation.'/.installed', $receipt);
+            file_put_contents($this->backup.'/storage/extra', 'changed');
+            expect(fn () => $verify($journal, $offline))->toThrow(RuntimeException::class, 'no longer match the recorded inventory')
+                ->and(file_get_contents($this->journalPath.'/upgrades.jsonl'))->toBe($record);
+            unlink($this->backup.'/storage/extra');
+            $verify($journal, $offline);
+
             $failedState = $this->state.'.failed-'.$admission->plan;
             $failedCode = $installation.'.failed-'.$admission->plan;
             $before = new SQLite3($this->state.'/database/database.sqlite', SQLITE3_OPEN_READONLY);

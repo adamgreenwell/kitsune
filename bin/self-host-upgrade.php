@@ -46,7 +46,7 @@ try {
         'stage-native' => $approvalOptions,
         'confirm-native-private', 'publish-native' => array_diff($approvalOptions, ['target-archive', 'staging']),
         'migrate-native' => [...$approvalOptions, 'origin-archive', 'backup'],
-        'recover-native' => [...array_diff($approvalOptions, ['target-archive', 'staging']), 'backup'],
+        'recover-native', 'verify-native-recovery' => [...array_diff($approvalOptions, ['target-archive', 'staging']), 'backup'],
         default => throw new InvalidArgumentException('Choose inspect, plan or a native upgrade command.'),
     };
 
@@ -70,7 +70,7 @@ try {
         throw new InvalidArgumentException('Use native with a separate installation root, or docker with volume state only.');
     }
 
-    $recordedNative = in_array($command, ['stage-native', 'recover-native', 'confirm-native-private', 'publish-native'], true);
+    $recordedNative = in_array($command, ['stage-native', 'recover-native', 'verify-native-recovery', 'confirm-native-private', 'publish-native'], true);
     $installation = $recordedNative ? null : SelfHostInstallation::inspect($options['state'], $options['installation'] ?? null);
     if ($command === 'inspect') {
         fwrite(STDOUT, json_encode($installation, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)."\n");
@@ -229,7 +229,7 @@ function recordedNativeOperation(string $command, array $options, Manifest $orig
         require_once __DIR__.'/release/'.$helper.'.php';
     }
 
-    $journal = SelfHostUpgradeJournal::open($journalPath);
+    $journal = SelfHostUpgradeJournal::open($journalPath, readOnly: $command === 'verify-native-recovery');
     try {
         $admission = SelfHostUpgradeAdmission::reopenNative(
             Files::control($options['approval'], 4096),
@@ -244,6 +244,7 @@ function recordedNativeOperation(string $command, array $options, Manifest $orig
                 'stage-native' => SelfHostNativeHost::stage($journal, $admission, $options['staging']),
                 'confirm-native-private' => SelfHostNativeHost::confirmPrivate($journal, $admission),
                 'publish-native' => SelfHostNativeHost::publish($journal, $admission),
+                'verify-native-recovery' => SelfHostNativeHost::verifyRecovery($journal, $admission, $options['backup']),
                 'recover-native' => SelfHostNativeHost::recover($journal, $admission, $options['backup']),
             };
         }, $options['backup'] ?? null);
