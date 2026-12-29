@@ -17,6 +17,7 @@ use Kitsune\Core\Console\ImportDraftsCommand;
 use Kitsune\Core\Imports\ImportJournal;
 use Kitsune\Core\Imports\ImportMediaAsset;
 use Kitsune\Core\Imports\ImportMediaInput;
+use Kitsune\Core\Imports\ImportMediaReservations;
 use Kitsune\Core\Imports\ImportPlan;
 use Kitsune\Core\Imports\StructuredDraftInput;
 use Kitsune\Core\Media\MediaBytes;
@@ -227,6 +228,44 @@ it('hands verified bytes to normal Site-only private media storage', function ()
             ->and($media->checksum)->toBe($this->descriptor->sha256)
             ->and($media->size_bytes)->toBe($this->descriptor->size)
             ->and(Storage::disk($media->disk)->get($media->path))->toBe($this->mediaBytes);
+    } finally {
+        $context->forget();
+    }
+});
+
+it('can abandon and purge staged media from an old approval with a NUL byte in a title', function (): void {
+    $context = app(Context::class);
+    try {
+        $context->setOrg(Org::create(['name' => 'Imports', 'slug' => 'imports']));
+        $context->setSite(Site::create(['handle' => 'fixtures', 'slug' => 'fixtures', 'name' => 'Fixtures']));
+        $type = EntryType::create(['handle' => 'article', 'name' => 'Article', 'plural_name' => 'Articles']);
+        $journal = app(ImportJournal::class);
+        $disk = Storage::fake(MediaDisks::PRIVATE);
+        $root = $this->mediaFixture.'/inside';
+        $draft = ['source_type' => 'post', 'source_id' => '1', 'entry_type_id' => $type->id, 'title' => 'Original', 'slug' => 'original'];
+        $plan = $journal->preview('catalogue', 'json', hash('sha256', 'fixture'), [$draft], true, [$this->descriptor], $root);
+        $report = str_replace('"Original"', '"First\u0000Last"', $plan->report());
+        $old = ImportPlan::restore($report);
+        $digest = $old->digest();
+
+        expect(fn () => $journal->stageMedia($report, $digest, $root))->toThrow(DomainException::class, 'NUL byte')
+            ->and(ImportExecution::count())->toBe(0)->and(ImportSource::count())->toBe(0)->and($disk->allFiles())->toBe([]);
+
+        // Recreate the state left by an earlier version after staging and before apply.
+        $source = ImportSource::create(['source_key' => $old->sourceKey]);
+        $execution = ImportExecution::create(['import_source_id' => $source->id, 'plan_digest' => $digest]);
+        $execution->state = 'active';
+        $execution->save();
+        $source->active_execution_id = $execution->id;
+        $source->save();
+        $ids = app(ImportMediaReservations::class)->stage($execution->id, $old, $root);
+
+        expect($disk->allFiles())->toHaveCount(1)
+            ->and(fn () => $journal->apply($report, $digest))->toThrow(DomainException::class, 'NUL byte')
+            ->and($journal->executionReport($report, $digest)['state'])->toBe('active');
+        $journal->abandon($report, $digest);
+        expect($journal->purgeStagedMedia($report, $digest))->toBe($ids)
+            ->and($disk->allFiles())->toBe([])->and($source->fresh()->active_execution_id)->toBeNull();
     } finally {
         $context->forget();
     }

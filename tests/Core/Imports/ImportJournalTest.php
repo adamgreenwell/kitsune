@@ -662,6 +662,7 @@ it('holds invalid reader rows without losing neighbouring drafts', function (arr
         ->and(ImportSource::count())->toBe(0)->and(ImportExecution::count())->toBe(0)->and(Entry::count())->toBe(0);
 })->with([
     'source identity' => [['source_id' => "bad\xff"]],
+    'title with a NUL byte' => [['title' => "First\0Last"]],
     'title' => [['title' => "bad\xff"]],
     'field value' => [['values' => (object) ['description' => "bad\xff"]]],
     'relation identity' => [['links' => (object) ['related' => [(object) ['source_type' => 'item', 'source_id' => "bad\xff"]]]]],
@@ -915,6 +916,17 @@ function draftImportReport(Site $site, EntryType $type, array $records, bool $co
         'findings' => $complete ? [] : [['position' => 0, 'code' => 'source-incomplete']],
     ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 }
+
+it('keeps old reports with a NUL byte in a title readable but refuses writes before starting', function (): void {
+    $first = journalFixtureDraft($this->type) + ['expected_revision_id' => null];
+    $second = ['title' => "First\0Last"] + journalFixtureDraft($this->type, 'second', sourceId: '43') + ['expected_revision_id' => null];
+    $report = draftImportReport($this->home, $this->type, [$first, $second]);
+    $digest = ImportPlan::restore($report)->digest();
+
+    expect($this->journal->executionReport($report, $digest)['state'])->toBe('not-started')
+        ->and(fn () => $this->journal->apply($report, $digest))->toThrow(DomainException::class, 'NUL byte')
+        ->and(Entry::count())->toBe(0)->and(ImportExecution::count())->toBe(0)->and(ImportSource::count())->toBe(0);
+});
 
 it('requires the exact complete report and destination before opening an import execution', function (): void {
     $record = [

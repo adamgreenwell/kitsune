@@ -266,6 +266,10 @@ final readonly class ImportJournal
             throw new InvalidArgumentException('Import records require valid UTF-8.');
         }
 
+        if (str_contains($action['title'], "\0")) {
+            throw new InvalidArgumentException('Draft titles cannot contain a NUL byte.');
+        }
+
         return $action;
     }
 
@@ -405,6 +409,15 @@ final readonly class ImportJournal
         return $mapping === null ? null : Entry::query()->where('site_id', $siteId)->useWritePdo()->find($mapping->entry_id);
     }
 
+    // Older approvals remain readable for status and cleanup. PostgreSQL text parameters
+    // can lose everything after a NUL byte, so check every title before the first write.
+    private static function checkApprovedTitles(ImportPlan $plan): void
+    {
+        if (array_any($plan->records, static fn (array $action): bool => str_contains($action['title'], "\0"))) {
+            throw new DomainException('A draft title contains a NUL byte. Correct the source and review a new import preview.');
+        }
+    }
+
     /** @return list<int> Reservation IDs in report order. */
     public function stageMedia(string $report, string $approvedDigest, string $root): array
     {
@@ -413,6 +426,7 @@ final readonly class ImportJournal
             throw new DomainException('Staging requires a complete report with approved media.');
         }
 
+        self::checkApprovedTitles($plan);
         $source = $this->source($plan->sourceKey);
         $execution = $this->recordApproval((int) $source->getKey(), $approvedDigest);
         $this->transitionExecution($plan->siteId, $execution->id, 'active');
@@ -451,6 +465,7 @@ final readonly class ImportJournal
             return $entryIds->all();
         }
 
+        self::checkApprovedTitles($plan);
         $availableTypes = EntryType::visibleFor($this->context->site(), $plan->orgId)->keyBy('id');
         if (array_any($plan->records, static fn (array $action): bool => ! $availableTypes->has($action['entry_type_id']))) {
             throw new DomainException('A destination entry type is no longer available.');
