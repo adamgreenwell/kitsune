@@ -195,15 +195,11 @@ it('requests a native upgrade approval from signed releases and a separate pre-m
         foreach (['public/index.php', 'artisan', 'vendor/autoload.php', 'composer.lock'] as $file) {
             $storage->write(basename($runtime).'/app/'.$file, $side, $config);
         }
-        if ($side === 'target') {
-            mkdir($runtime.'/app/storage', 0700);
-            $tar = new Process(['/usr/bin/tar', '-czf', "$root/$side.tar.gz", '-C', $runtime.'/app', '.']);
-            $tar->mustRun();
-            rmdir($runtime.'/app/storage');
-            $contents = file_get_contents("$root/$side.tar.gz");
-        } else {
-            $contents = "$side archive";
-        }
+        mkdir($runtime.'/app/storage', 0700);
+        $tar = new Process(['/usr/bin/tar', '-czf', "$root/$side.tar.gz", '-C', $runtime.'/app', '.']);
+        $tar->mustRun();
+        rmdir($runtime.'/app/storage');
+        $contents = file_get_contents("$root/$side.tar.gz");
         $release = selfHostManifest($version, $source, "$side.tar.gz", $contents);
         openssl_sign($release, $signature, $private, OPENSSL_ALGO_SHA256);
         $storage->write("$side.manifest", $release, $config);
@@ -236,12 +232,13 @@ it('requests a native upgrade approval from signed releases and a separate pre-m
         "--fingerprint=$pin", "--origin-manifest=$root/origin.manifest", "--origin-signature=$root/origin.sig",
         '--origin-version=v1.0.0-test', '--origin-channel=test', "--target-manifest=$root/target.manifest",
         "--target-signature=$root/target.sig", '--target-version=v1.0.1-test', '--target-channel=test',
-        "--target-archive=$root/target.tar.gz", "--staging=$staging", "--journal=$journalPath", "--pre-migration-snapshot=$snapshot",
+        "--target-archive=$root/target.tar.gz", "--staging=$staging", "--journal=$journalPath",
+        "--origin-archive=$root/origin.tar.gz", "--pre-migration-snapshot=$snapshot",
     ];
     $request = static fn (array $overrides = []): Process => new Process(
         [PHP_BINARY, $script, 'request-native-admission', ...array_replace($options, $overrides)],
     );
-    $live = $request([17 => "--pre-migration-snapshot=$databasePath"]);
+    $live = $request([18 => "--pre-migration-snapshot=$databasePath"]);
     expect($live->run())->toBe(1)
         ->and($live->getErrorOutput())->toContain('outside the live and staged installation')
         ->and(file_exists($journalPath.'/installation-id'))->toBeFalse();
@@ -250,7 +247,7 @@ it('requests a native upgrade approval from signed releases and a separate pre-m
     $incomplete = new SQLite3($incompletePath);
     $incomplete->exec('CREATE TABLE unrelated (id INTEGER PRIMARY KEY)');
     $incomplete->close();
-    $invalid = $request([17 => "--pre-migration-snapshot=$incompletePath"]);
+    $invalid = $request([18 => "--pre-migration-snapshot=$incompletePath"]);
     expect($invalid->run())->toBe(1)
         ->and($invalid->getOutput())->toBe('')
         ->and($invalid->getErrorOutput())->toContain('lacks the required schema')
@@ -262,6 +259,22 @@ it('requests a native upgrade approval from signed releases and a separate pre-m
         ->and($changed->getErrorOutput())->toContain('differs from the signed target archive')
         ->and(file_exists($journalPath.'/installation-id'))->toBeFalse();
     file_put_contents($staging.'/app/artisan', 'target');
+
+    $swapped = $request([17 => "--origin-archive=$root/target.tar.gz"]);
+    expect($swapped->run())->toBe(1)
+        ->and($swapped->getErrorOutput())->toContain('archive copy differs')
+        ->and(file_exists($journalPath.'/installation-id'))->toBeFalse();
+
+    $custom = $installation.'/app/public/index.php';
+    file_put_contents($custom, 'local customization');
+    $edited = $request();
+    expect($edited->run())->toBe(1)
+        ->and($edited->getErrorOutput())->toContain('differs from the signed origin archive')
+        ->and($edited->getOutput())->toBe('')
+        ->and(file_get_contents($custom))->toBe('local customization')
+        ->and(file_exists($journalPath.'/installation-id'))->toBeFalse()
+        ->and(hash_file('sha256', $databasePath))->toBe($checksum);
+    file_put_contents($custom, 'origin');
 
     $first = $request();
     expect($first->run())->toBe(0);
@@ -296,6 +309,14 @@ it('requests a native upgrade approval from signed releases and a separate pre-m
             'verified' => true,
             'plan' => hash('sha256', "kitsune-self-host-plan-v1\n".$approval),
         ]);
+    $extra = $installation.'/app/local.php';
+    file_put_contents($extra, 'host addition');
+    $drift = $verify($firstPayload['attempt_nonce']);
+    expect($drift->run())->toBe(1)
+        ->and($drift->getErrorOutput())->toContain('differs from the signed origin archive')
+        ->and(file_get_contents($extra))->toBe('host addition');
+    unlink($extra);
+
     $wrongAttempt = $verify($secondPayload['attempt_nonce']);
     expect($wrongAttempt->run())->toBe(1)
         ->and($wrongAttempt->getErrorOutput())->toContain('does not authorize this installation and attempt');

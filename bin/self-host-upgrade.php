@@ -41,10 +41,11 @@ try {
     $required = match ($command) {
         'inspect' => ['mode', 'state'],
         'plan' => $planOptions,
-        'request-native-admission' => [...$nativeOptions, 'pre-migration-snapshot'],
-        'verify-native-admission', 'stage-native' => $approvalOptions,
+        'request-native-admission' => [...$nativeOptions, 'origin-archive', 'pre-migration-snapshot'],
+        'verify-native-admission' => [...$approvalOptions, 'origin-archive'],
+        'stage-native' => $approvalOptions,
         'confirm-native-private', 'publish-native' => array_diff($approvalOptions, ['target-archive', 'staging']),
-        'migrate-native' => [...$approvalOptions, 'backup'],
+        'migrate-native' => [...$approvalOptions, 'origin-archive', 'backup'],
         'recover-native' => [...array_diff($approvalOptions, ['target-archive', 'staging']), 'backup'],
         default => throw new InvalidArgumentException('Choose inspect, plan or a native upgrade command.'),
     };
@@ -113,7 +114,7 @@ try {
 
 /**
  * @param  array<string, string>  $options
- * @param  array{decision:string,target:array{archive:array{sha256:string}}}  $plan
+ * @param  array{decision:string,installation:array{archive_sha256?:string},target:array{archive:array{sha256:string}}}  $plan
  */
 function nativeAdmission(string $command, array $options, array $plan, Manifest $origin, Manifest $target): string
 {
@@ -163,6 +164,12 @@ function nativeAdmission(string $command, array $options, array $plan, Manifest 
     try {
         $journal->requireAvailable();
         $originRuntime = SelfHostNativeRuntime::fingerprint($installation.'/app', $state);
+        // The plan matched this receipt digest to a signed native artifact for the selected platform.
+        $originDigest = $plan['installation']['archive_sha256'] ?? throw new InvalidArgumentException('Missing native archive receipt.');
+        if (! hash_equals($originRuntime, SelfHostNativeArchive::fingerprint($options['origin-archive'], $originDigest, $state))) {
+            throw new InvalidArgumentException('The installed application differs from the signed origin archive. Preserve and review host edits before upgrading.');
+        }
+
         $targetRuntime = SelfHostNativeRuntime::fingerprint($staging.'/app', $state);
         if (! hash_equals($targetRuntime, SelfHostNativeArchive::fingerprint($options['target-archive'], $archive, $state))) {
             throw new InvalidArgumentException('The staged native runtime differs from the signed target archive.');

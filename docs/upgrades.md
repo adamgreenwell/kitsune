@@ -286,17 +286,31 @@ verified and extracted from the signed archive. Keep both outside the running ap
 
 | Option | Input |
 | --- | --- |
+| `--origin-archive` | The exact application archive from the installed release |
 | `--staging` | The uninstalled target tree in a sibling directory of the current installation |
 | `--pre-migration-snapshot` | The standalone SQLite origin snapshot from the rehearsal |
 | `--journal` | An existing mode-`0700` directory for the installation identity and upgrade journal |
 
-The command checks the release plan, rebuilds a reference tree from the verified target archive,
-compares the staged tree to that reference, and fingerprints the pre-migration SQLite snapshot.
+The command checks the release plan and compares both application trees with their signed
+archives. The installed receipt pins the origin archive digest. Keep both archives outside the
+installation and allow temporary space to copy and unpack the larger archive. The checks run
+one archive at a time. Added or missing files, changes to file contents and changes to file
+or directory permissions inside the application all count as differences. The installer and
+reference extraction both use a `0022` umask. Persistent state links are checked separately
+from their contents.
+Generated files under `bootstrap/cache` are excluded.
+
+If the installed code differs, stop. Preserve your local files and compare them with the original
+release in a separate directory. Reconcile changes in a disposable copy and rehearse a
+host-specific upgrade. The managed installer cannot merge local edits into a signed target.
+Do not overwrite the running application to make the check pass.
+
+The command also fingerprints the pre-migration SQLite snapshot.
 It prints an approval payload that includes the exact target archive digest. The installation
 identity is tied to the canonical `--state` path. Retain the payload exactly as printed for offline
 review and detached RSA-SHA256 signing.
 
-Before maintenance, run `verify-native-admission` with the same release, staging and journal inputs. Omit the request's `--pre-migration-snapshot` option.
+Before maintenance, run `verify-native-admission` with both archives and the same release, staging and journal inputs. Omit the request's `--pre-migration-snapshot` option.
 Use `--approval` for the original payload, `--approval-signature` for the detached signature,
 `--approval-key` and `--approval-fingerprint` for the independently pinned approval key, and
 `--attempt-nonce` from the approved request. Verification prints the exact plan ID.
@@ -332,8 +346,10 @@ upgrade finishes. A lower module version or a switch between development and ver
 requires a separately qualified transition. Earlier development bundles that record `dev-main` with a commit-specific signed
 version require an installer-specific transition before using this path with installed modules.
 
-The command leaves services fenced after the `migrated` phase. Run `stage-native` with the
-verification inputs to move the target into place and retain the previous application. If staging
+The command leaves services fenced after the `migrated` phase. Only the request, verification and
+migration commands accept and require `--origin-archive`. Omit it for all subsequent commands,
+including recovery. Run `stage-native` with the remaining verification inputs to move the target
+into place and retain the previous application. If staging
 stops between renames, repeat the same command with the same approval and staging path.
 
 Run `confirm-native-private` with the signed approval and release manifest inputs. The command
