@@ -32,6 +32,7 @@ function boundary(attachments = []) {
                 if (typeof value[key] === 'boolean') safe[key] = value[key];
             }
             if (value.throttle_visible === true) safe.throttle_visible = true;
+            if (value.password_required_visible === true) safe.password_required_visible = true;
             if (Array.isArray(value.panel_redirects)) safe.panel_redirects = value.panel_redirects.slice(0, 3).filter((v) => typeof v === 'boolean');
             if (Array.isArray(value.update_statuses)) safe.update_statuses = httpStatuses(value.update_statuses);
             if (Array.isArray(value.authentication_requests)) {
