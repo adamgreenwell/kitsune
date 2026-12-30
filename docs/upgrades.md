@@ -264,7 +264,9 @@ volume names. Starting the app can change the files being checked.
 
 The check mounts all three volumes read-only. It requires the journal to record `restored`
 for the signed attempt, checks the origin receipt and compares the backup and restored files
-against the recorded inventory. A pass means the contents match the recorded restore.
+against the recorded inventory. It also checks that the prepared mount and restored
+files belong to the runtime user and group (33:33). Directories must have mode 0700
+and files 0600, including the receipt and lock. Verification leaves permissions unchanged.
 The journal omits the destination name. Even an earlier interrupted copy can pass if its
 contents are identical. Use your record of the final attempt to identify the volume.
 

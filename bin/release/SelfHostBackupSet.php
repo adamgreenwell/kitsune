@@ -258,7 +258,35 @@ final class SelfHostBackupSet
             throw new RuntimeException('The copied state differs from the recorded backup inventory.');
         }
 
+        if ($hasVolumeControls) {
+            self::verifyDockerPermissions($directory);
+        }
+
         return SelfHostSqliteBackup::verify($directory.'/'.$database);
+    }
+
+    private static function verifyDockerPermissions(string $directory): void
+    {
+        // The worker verifies the prepared mount belongs to its runtime account.
+        // is_writable() cannot distinguish mode drift from the read-only verification mount.
+        clearstatcache(true, $directory);
+        $root = @lstat($directory);
+        if ($root === false || ($root['mode'] & 0177777) !== 0040700) {
+            throw new RuntimeException('The restored Docker volume permissions differ from the prepared layout.');
+        }
+
+        $check = static function (string $relative, string $path) use ($root): void {
+            clearstatcache(true, $path);
+            $info = @lstat($path);
+            if ($info === false || $info['uid'] !== $root['uid'] || $info['gid'] !== $root['gid']
+                || ! in_array($info['mode'] & 0177777, [0040700, 0100600], true)) {
+                throw new RuntimeException('The restored Docker volume permissions differ from the prepared layout.');
+            }
+        };
+        foreach (['.env', '.installed', '.lock', 'database.sqlite'] as $file) {
+            $check($file, $directory.'/'.$file);
+        }
+        self::recordStorage($directory, 'storage', $check);
     }
 
     private static function copyStorage(string $source, string $destination): void

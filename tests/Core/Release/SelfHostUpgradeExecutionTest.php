@@ -366,6 +366,8 @@ it('rejects reused Docker custody even when the replacement volume has the same 
 });
 
 it('restores a Docker backup into a fresh volume and leaves the original upgrade fenced', function (bool $edit): void {
+    mkdir($this->state.'/storage/logs', 0700);
+    file_put_contents($this->state.'/storage/logs/example.log', 'fixture');
     $origin = $this->admission->origin->source."\n";
     $target = $this->admission->target;
     $receipt = implode("\n", ['kitsune-docker-installed-v2', $target->version, $target->source,
@@ -411,6 +413,20 @@ it('restores a Docker backup into a fresh volume and leaves the original upgrade
             ->and(file_get_contents($this->state.'/.installed'))->toBe("kitsune-docker-upgrade-v1\n{$this->plan}\n");
 
         $journalBytes = file_get_contents($this->journalPath.'/upgrades.jsonl');
+        $verify();
+        foreach (['', '/storage', '/storage/logs', '/storage/logs/example.log', '/database.sqlite', '/.env', '/.installed', '/.lock'] as $relative) {
+            $path = $destination.$relative;
+            $mode = is_dir($path) ? 0700 : 0600;
+            foreach ([$mode & ~0200, $mode | 0040] as $changed) {
+                chmod($path, $changed);
+                try {
+                    expect($verify)->toThrow(RuntimeException::class, 'restored Docker volume permissions')
+                        ->and(fileperms($path) & 07777)->toBe($changed);
+                } finally {
+                    chmod($path, $mode);
+                }
+            }
+        }
         $verify();
         expect(fn () => SelfHostDockerVolume::locked($destination, static fn () => $verify()))
             ->toThrow(RuntimeException::class, 'holds the Docker volume');
