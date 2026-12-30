@@ -278,7 +278,8 @@ contents are identical. Use your record of the final attempt to identify the vol
   to select a copy or edit the journal to force a retry.
 
 After successful recovery or verification, [complete the offline staff checks](backup-restore.md#review-staff-access-after-a-restore)
-on the restored volume. Start only the selected origin image and restored volume privately.
+and [reconcile reader choices](backup-restore.md#reconcile-reader-choices) on the restored volume.
+Start only the selected origin image and restored volume privately.
 Check `/up` and `/admin/login` and run the private sign-in checks before routing traffic to it.
 
 To reattach the restored install in Compose, keep the original service stopped. Use the exact
@@ -458,7 +459,8 @@ unchanged. You can repeat it before starting the application.
 If verification fails, keep services fenced and investigate the mismatch. The
 `restored` phase alone only records the earlier restore. Require a successful
 verification exit. Then [complete the offline staff checks](backup-restore.md#review-staff-access-after-a-restore)
-on the restored copy before unmasking and starting PHP-FPM and Nginx.
+and [reconcile reader choices](backup-restore.md#reconcile-reader-choices) on the restored copy
+before unmasking and starting PHP-FPM and Nginx.
 Check `/up` and `/admin/login` on loopback and run the private sign-in checks before reopening ingress. A new upgrade
 attempt needs a fresh signed approval.
 

@@ -56,6 +56,35 @@ account with those grants. Keep traffic closed if access differs from the reconc
 These steps cover staff browser access. Review API credentials, pending reset links and other
 access mechanisms separately. An ordinary process restart does not perform this recovery procedure.
 
+## Reconcile reader choices
+
+A reader who withdrew permission after a snapshot can appear to have granted it on the restored
+Site. The erasure journal covers erasure requests. A withdrawal on an account that still exists
+needs a separate check.
+
+After verifying the restored bytes, keep traffic, workers and outbound processing stopped.
+For each affected Site, disable the purposes whose decisions may be stale. For example, from
+the restored application directory, substitute the Org slug and Site handle in these commands.
+
+```bash
+php artisan kitsune:readers consent profiling --org=example --site=magazine --disable
+php artisan kitsune:readers consent support_widget --org=example --site=magazine --disable
+```
+
+Check that both commands succeed. Disabling a purpose preserves its history and lets readers
+withdraw a saved grant. **Reusing a previous notice version can reactivate an unexpired grant.**
+Reconcile changes since the backup against independent records for each Site and purpose.
+Keep processing disabled wherever the current choice is uncertain.
+
+To ask again, use a previously unused [notice version](decision-log.md#per-site-consent-records-v11-issue-231)
+and the approved retention period for that Site and purpose. A fresh notice requires a new grant.
+It cannot reconstruct missing withdrawals. Document gaps when handling subject requests.
+
+During private checks, sign in as a test reader at the Site's `/account/privacy` page. Confirm the
+old grant is ineffective, grant just one purpose and verify the other stays off. Withdraw the
+grant and check the next request and the reader's export. Confirm that a request with `Sec-GPC: 1`
+leaves both purposes off even with a saved grant.
+
 ## Rehearse in isolation
 
 1. Restore into an isolated environment with no public traffic or provider business actions. Use the matching
@@ -63,6 +92,7 @@ access mechanisms separately. An ordinary process restart does not perform this 
    deliberately isolated test configuration.
 2. Verify database integrity and representative Org/Site content, access boundaries, media bytes and credential
    key availability. Complete the [offline staff checks](#review-staff-access-after-a-restore).
+   [Reconcile reader choices](#reconcile-reader-choices) before processing resumes.
    A restore can bring erased readers back.
    Put the restored application in Laravel maintenance mode (`php artisan down` from its application directory).
    Stopping the web server alone does not enable this mode.
