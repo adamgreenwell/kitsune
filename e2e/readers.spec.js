@@ -270,11 +270,20 @@ for (const delayed of [false, true]) {
         } finally {
             // Leave the rejection assertion's timeout alone. On a failed rejection, allow the
             // already-running observation to finish before retaining positive evidence.
+            // A completed HTTP 200 can also mean form validation. Record only the visible
+            // required-field signal at the failed assertion, before waiting on the toast.
+            const passwordRequired = diagnostic.stage === 'rejection' && !diagnostic.rejection_visible
+                ? await page.getByText('The password field is required.', { exact: true }).first().isVisible().catch(() => false)
+                : false;
             const throttleVisible = diagnostic.rejection_visible ? undefined : await throttleObservation;
             const pathname = new URL(page.url()).pathname;
             diagnostic.page = pathname === '/admin/login' ? 'staff-login' : pathname === '/publisher/account' ? 'reader-account' : 'other';
             await testInfo.attach('reader-staff-boundary', {
-                body: JSON.stringify({ ...diagnostic, ...stopObserving(), throttle_visible: throttleVisible }),
+                body: JSON.stringify({
+                    ...diagnostic, ...stopObserving(),
+                    throttle_visible: throttleVisible,
+                    password_required_visible: passwordRequired || undefined,
+                }),
                 contentType: 'application/json',
             });
         }
