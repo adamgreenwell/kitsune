@@ -14,6 +14,20 @@ handle supplied through a repeatable `--type` option.
 Each property must appear only once within a JSON object. This also applies to the
 objects embedded in CSV fields.
 
+Check the numbers in the original file before approving a structured preview.
+The finding `structured-inexact-number` holds the entire JSON document or the
+affected CSV row if a number changes value during field validation or report
+encoding. The host’s PHP `precision` and `serialize_precision` settings affect
+these conversions. For example,
+`1.20` and `1.2` are equivalent, but `1e-400` becoming zero blocks the preview.
+Keep identifiers as strings. For decimal fields, export the intended value at
+the configured scale and preview again.
+
+Earlier saved reports contain the decoded values. They cannot recover digits
+lost during import. Before reusing an older approval, preview the original file
+again and compare the report. If it is held, check status and follow the
+abandonment instructions below for an open execution.
+
 ```json
 [
   {

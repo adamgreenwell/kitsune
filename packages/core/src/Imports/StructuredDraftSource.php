@@ -42,7 +42,13 @@ final class StructuredDraftSource
             $findings[] = ['position' => 0, 'code' => 'structured-invalid-utf8'];
             $rows = [];
         } else {
-            $rows = $format === 'csv' ? $this->csv($input) : $this->json($input);
+            try {
+                $rows = $format === 'csv' ? $this->csv($input) : $this->json($input);
+            } catch (InexactImportNumber) {
+                $rows = [];
+                $findings[] = ['position' => 0, 'code' => 'structured-inexact-number'];
+            }
+
             if ($rows === null) {
                 $findings[] = [
                     'position' => 0,
@@ -76,7 +82,11 @@ final class StructuredDraftSource
                 $object = $row[$column];
                 if (is_string($object) && $format === 'csv') {
                     try {
-                        $object = $object === '' ? new stdClass : ImportJson::decode($object, depth: 64);
+                        $object = $object === '' ? new stdClass : ImportJson::decode($object, depth: 64, checkNumbers: true);
+                    } catch (InexactImportNumber) {
+                        $objectFindings[] = ['code' => 'structured-inexact-number', 'field' => $column];
+
+                        continue;
                     } catch (JsonException) {
                         $object = null;
                     }
@@ -126,7 +136,7 @@ final class StructuredDraftSource
     private function json(string $bytes): ?array
     {
         try {
-            $records = ImportJson::decode($bytes, depth: 64);
+            $records = ImportJson::decode($bytes, depth: 64, checkNumbers: true);
         } catch (JsonException) {
             return null;
         }

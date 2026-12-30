@@ -15,7 +15,7 @@ use JsonException;
 /** @internal */
 final class ImportJson
 {
-    public static function decode(#[\SensitiveParameter] string $bytes, bool $associative = false, int $depth = 512): mixed
+    public static function decode(#[\SensitiveParameter] string $bytes, bool $associative = false, int $depth = 512, bool $checkNumbers = false): mixed
     {
         $value = json_decode($bytes, $associative, $depth, JSON_THROW_ON_ERROR);
 
@@ -24,8 +24,9 @@ final class ImportJson
         $length = strlen($bytes);
         $objects = [];
         $offset = 0;
+        $tokens = $checkNumbers ? '{}"-0123456789' : '{}"';
         while ($offset < $length) {
-            $offset += strcspn($bytes, '{}"', $offset);
+            $offset += strcspn($bytes, $tokens, $offset);
             if ($offset === $length) {
                 break;
             }
@@ -35,6 +36,10 @@ final class ImportJson
                 $objects[] = [];
             } elseif ($token === '}') {
                 array_pop($objects);
+            } elseif ($token !== '"') {
+                $start = $offset - 1;
+                $offset += strspn($bytes, '0123456789.eE+-', $offset);
+                self::checkNumber(substr($bytes, $start, $offset - $start));
             } else {
                 $start = $offset - 1;
                 $end = self::endOfString($bytes, $offset);
@@ -55,6 +60,45 @@ final class ImportJson
         }
 
         return $value;
+    }
+
+    // Compare decimal values, including the exponent. Casting the input to a float
+    // for comparison would lose the very digits the source review must preserve.
+    private static function checkNumber(#[\SensitiveParameter] string $literal): void
+    {
+        $number = json_decode($literal, flags: JSON_THROW_ON_ERROR);
+        if (! is_float($number)) {
+            return;
+        }
+
+        // The report uses serialize_precision. Laravel's decimal rule uses precision
+        // when casting to a string, which can round a different set of values.
+        if (! is_finite($number)) {
+            throw new InexactImportNumber('A source number exceeds the import range.');
+        }
+
+        $encoded = json_encode($number, JSON_THROW_ON_ERROR);
+        $expected = self::decimal($literal);
+        if ($expected !== self::decimal($encoded) || $expected !== self::decimal((string) $number)) {
+            throw new InexactImportNumber('A source number changes during import validation or reporting.');
+        }
+    }
+
+    /** @return array{string, int} */
+    private static function decimal(#[\SensitiveParameter] string $literal): array
+    {
+        $parts = explode('e', strtolower($literal));
+        $mantissa = explode('.', ltrim($parts[0], '-'));
+        $fraction = $mantissa[1] ?? '';
+        $digits = ltrim($mantissa[0].$fraction, '0');
+        if ($digits === '') {
+            return ['0', 0];
+        }
+
+        $significant = rtrim($digits, '0');
+        $power = (int) ($parts[1] ?? 0) + (strlen($digits) - strlen($significant) - strlen($fraction));
+
+        return [($literal[0] === '-' ? '-' : '').$significant, $power];
     }
 
     private static function endOfString(#[\SensitiveParameter] string $bytes, int $offset): int
