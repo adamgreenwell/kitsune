@@ -24,8 +24,12 @@ beforeEach(function (): void {
     <?php
     $root = getenv('LOCAL_CI_TEST_ROOT');
     $kind = basename($argv[0]);
+    $cache = sys_get_temp_dir().'/test-process-cache';
+    file_put_contents($cache, 'owned by this invocation');
     $record = [
         'kind' => $kind,
+        'cache_group' => filegroup($cache),
+        'temp_mode' => fileperms(sys_get_temp_dir()) & 0777,
         'args' => array_slice($argv, 1),
         'cwd' => getcwd(),
         'memory' => ini_get('memory_limit'),
@@ -36,7 +40,6 @@ beforeEach(function (): void {
         'scan' => php_ini_scanned_files(),
     ];
     file_put_contents($root.'/calls.jsonl', json_encode($record)."\n", FILE_APPEND);
-    file_put_contents(sys_get_temp_dir().'/test-process-cache', 'owned by this invocation');
     exit((int) getenv($kind === 'composer' ? 'LOCAL_CI_COMPOSER_EXIT' : 'LOCAL_CI_PINT_EXIT'));
     PHP;
 
@@ -92,8 +95,13 @@ it('runs the full SQLite gate with test-only limits and cleans only its own shor
         ->and($calls[0]['args'])->toBe(['ci'])
         ->and($calls[1]['args'])->toBe(['--test', 'skeleton', '--config', 'skeleton/pint.json']);
 
+    if (PHP_OS_FAMILY === 'Darwin') {
+        $group = (int) trim((new Process(['id', '-g']))->mustRun()->getOutput());
+        expect(array_column($calls, 'cache_group'))->toBe([$group, $group]);
+    }
     foreach ($calls as $call) {
-        expect($call['cwd'])->toBe($this->localCiDir)
+        expect($call['temp_mode'])->toBe(0700)
+            ->and($call['cwd'])->toBe($this->localCiDir)
             ->and($call['memory'])->toBe('512M')
             ->and($call['timeout'])->toBe('0')
             ->and($call['connection'])->toBe('testing')

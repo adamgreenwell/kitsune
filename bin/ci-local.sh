@@ -31,6 +31,11 @@ umask 077
 work=$(mktemp -d /tmp/kci-XXXXXXXX)
 work=$(cd "$work" && pwd -P)
 trap 'rm -rf "$work"' EXIT
+# On macOS, descendants inherit /tmp's wheel group even for an unprivileged user.
+# Use the caller's group so the native recovery fixture can exercise its ownership checks.
+if [[ $OSTYPE == darwin* ]]; then
+  chgrp "$(id -g)" "$work"
+fi
 mkdir "$work/ini"
 cat > "$work/ini/local-tests.ini" <<INI
 memory_limit=512M
