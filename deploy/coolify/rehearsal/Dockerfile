@@ -25,6 +25,9 @@ WORKDIR /srv/kitsune/app
 COPY app-dependencies/ ./
 RUN <<'REGISTER_REHEARSAL_IMPORT'
 set -eu
+# A restrictive checkout umask must not prevent www-data from reading the bundled configuration.
+chmod 0755 config
+chmod 0644 config/kitsune.php composer.json composer.lock
 php <<'PHP'
 <?php
 $file = 'bootstrap/app.php';
@@ -55,7 +58,7 @@ RUN composer install --no-interaction --prefer-dist --optimize-autoloader --no-d
     && printf '%s\n' 'expose_php=Off' 'display_errors=Off' 'zend.exception_ignore_args=On' 'memory_limit=128M' > /usr/local/etc/php/conf.d/kitsune-rehearsal.ini
 COPY --chmod=0755 start.sh /usr/local/bin/kitsune-rehearsal-start
 COPY --chmod=0755 origin-init.sh /usr/local/bin/kitsune-rehearsal-origin-init
-COPY nginx.conf /etc/kitsune-rehearsal-nginx.conf
+COPY --chmod=0644 nginx.conf /etc/kitsune-rehearsal-nginx.conf
 
 USER www-data
 ENTRYPOINT ["/usr/bin/tini", "-g", "--", "/usr/local/bin/kitsune-rehearsal-start"]
