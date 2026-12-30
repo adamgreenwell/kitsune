@@ -665,6 +665,7 @@ it('holds invalid reader rows without losing neighbouring drafts', function (arr
     'title with a NUL byte' => [['title' => "First\0Last"]],
     'title' => [['title' => "bad\xff"]],
     'field value' => [['values' => (object) ['description' => "bad\xff"]]],
+    'non-finite value' => [['values' => (object) ['price' => INF]]],
     'relation identity' => [['links' => (object) ['related' => [(object) ['source_type' => 'item', 'source_id' => "bad\xff"]]]]],
     'destination type' => [['entry_type_id' => 1]],
     'destination revision' => [['expected_revision_id' => 42]],
@@ -4647,4 +4648,91 @@ it('applies equivalent decimal spellings from a structured review without duplic
     $ids = $this->journal->apply($plan->report(), $plan->digest());
     expect($this->journal->apply($plan->report(), $plan->digest()))->toBe($ids)
         ->and(Entry::query()->get()->map(fn (Entry $entry) => $entry->values['price'])->all())->toBe([1.2, 1.2]);
+});
+
+it('holds registered reader numbers that change during validation or report encoding', function (string $setting, string $digits, float $price, bool $wrapped = false): void {
+    $storage = FieldStorage::create(['handle' => 'price', 'type' => 'number', 'pii_class' => 'none', 'cardinality' => 2]);
+    Field::create(['entry_type_id' => $this->type->id, 'field_storage_id' => $storage->id, 'label' => 'Price']);
+    $row = ['source_type' => 'item', 'entry_type' => 'item', 'title' => 'Device'];
+    $before = ini_set($setting, $digits);
+    expect($before)->not->toBeFalse();
+    try {
+        [$status, $output] = previewJournalReader(['blockers' => [], 'notices' => []], rows: [
+            $row + ['source_id' => '41', 'slug' => 'first', 'values' => (object) ['price' => [1.25]]],
+            $row + ['source_id' => '42', 'slug' => 'second', 'values' => (object) ['price' => $wrapped ? new ArrayObject([1.25, $price]) : [1.25, $price]]],
+        ]);
+        $plan = ImportPlan::restore($output);
+        expect($plan->complete)->toBeFalse()
+            ->and($status)->toBe(1)
+            ->and($plan->findings)->toBe([['position' => 2, 'code' => 'invalid-record']])
+            ->and(array_column($plan->records, 'source_id'))->toBe(['41'])
+            ->and(Entry::count())->toBe(0)->and(ImportSource::count())->toBe(0);
+    } finally {
+        ini_set($setting, (string) $before);
+    }
+})->with([
+    'validation' => ['precision', '14', 1.230000000000001],
+    'encoding' => ['serialize_precision', '3', 1.234],
+    'object wrapping a number' => ['serialize_precision', '3', 1.234, true],
+]);
+
+it('checks approved numbers before writing drafts or staging media after a precision change', function (bool $media): void {
+    $storage = FieldStorage::create(['handle' => 'price', 'type' => 'number', 'pii_class' => 'none', 'cardinality' => 1]);
+    Field::create(['entry_type_id' => $this->type->id, 'field_storage_id' => $storage->id, 'label' => 'Price']);
+    $drafts = [
+        journalFixtureDraft($this->type),
+        journalFixtureDraft($this->type, 'second', sourceId: '43') + ['values' => (object) ['price' => 1.23]],
+    ];
+    $disk = Storage::fake(MediaDisks::PRIVATE);
+    $assets = [];
+    $root = sys_get_temp_dir().'/kitsune-import-number-'.bin2hex(random_bytes(8));
+    mkdir($root, 0700);
+    $before = ini_set('precision', '14');
+    expect($before)->not->toBeFalse();
+    try {
+        if ($media) {
+            $assetType = EntryType::create(['handle' => 'catalogue_asset', 'name' => 'Asset', 'plural_name' => 'Assets', 'is_media' => true]);
+            $image = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXWQAAAAASUVORK5CYII=', true);
+            file_put_contents($root.'/photo.png', $image);
+            $assets[] = new ImportMediaAsset('attachment', '01', 'photo.png', 'photo.png', strlen($image), hash('sha256', $image), $assetType->id);
+        }
+        $plan = $this->journal->preview('catalogue', 'json:v1', hash('sha256', 'fixture'), $drafts, true, $assets, $root);
+        expect($plan->complete)->toBeTrue();
+        $report = $plan->report();
+        $digest = $plan->digest();
+        ini_set('precision', '2');
+
+        expect($this->journal->executionReport($report, $digest)['state'])->toBe('not-started')
+            ->and(fn () => $media
+                ? $this->journal->stageMedia($report, $digest, $root)
+                : $this->journal->apply($report, $digest))->toThrow(DomainException::class, 'number')
+            ->and($disk->allFiles())->toBe([])
+            ->and(Entry::count())->toBe(0)->and(ImportExecution::count())->toBe(0)->and(ImportSource::count())->toBe(0);
+
+        if (! $media) {
+            ini_set('precision', '14');
+            $ids = $this->journal->apply($report, $digest);
+            expect(Entry::findOrFail($ids[1])->values['price'])->toBe(1.23);
+
+            ini_set('precision', '2');
+            expect($this->journal->apply($report, $digest))->toBe($ids)
+                ->and(Entry::count())->toBe(2);
+        }
+    } finally {
+        ini_set('precision', (string) $before);
+        if (is_file($root.'/photo.png')) {
+            unlink($root.'/photo.png');
+        }
+        rmdir($root);
+    }
+})->with([false, true]);
+
+it('holds cyclic reader values before normalizing draft fields', function (): void {
+    $values = new stdClass;
+    $values->nested = [$values];
+    $draft = journalFixtureDraft($this->type) + ['values' => $values];
+    $plan = $this->journal->preview('catalogue', 'json:v1', hash('sha256', 'fixture'), [$draft], true);
+    expect($plan->complete)->toBeFalse()
+        ->and($plan->findings)->toBe([['position' => 1, 'code' => 'invalid-record']])
+        ->and($plan->records)->toBe([]);
 });

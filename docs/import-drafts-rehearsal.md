@@ -155,11 +155,22 @@ Source records identify the destination type by an `entry_type` handle mapped wi
 Registered readers must supply each record as a PHP array and omit `entry_type_id` and
 `expected_revision_id`, even when the value would be `null`. Use valid UTF-8 for identifiers,
 titles, field values and relation targets. Field values must also be representable in JSON.
+Use plain `stdClass` objects, arrays, scalars and null. Convert object wrappers and
+custom serializers to those types in the reader. When a reader supplies PHP floats, each value must survive conversion to the string
+used for validation and the JSON number written to the report. This includes values
+in lists. Preserve the original numeric text until the reader has checked its precision.
 Draft titles cannot contain a NUL byte (U+0000). PostgreSQL can truncate the title at that byte.
 A row that breaks these rules gets an `invalid-record` finding at its one-based position.
 If the reader already reported row blockers for that position, the preview keeps those
 findings and skips the row.
 Valid rows remain visible for review. Correct the reader and preview again before applying.
+
+Use the same PHP precision settings for preview, staging and apply. Before staging
+media or writing drafts, the journal checks all approved field values for rounding
+on the current host. If that check fails, restore the preview settings and compare
+against the original source before retrying. A completed apply still returns its
+receipt when only `precision` changes. Changing `serialize_precision` can prevent
+even status from reading a report whose canonical JSON would change.
 
 For an older approval with an affected title, check status and review any committed drafts.
 Abandon an open or active execution and purge staged media as described above.
