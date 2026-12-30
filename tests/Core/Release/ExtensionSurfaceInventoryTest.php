@@ -33,6 +33,8 @@ it('surveys declared symbols, command signatures, configuration and host imports
         ->and($report['symbols']['Kitsune\\Core\\Http\\Controllers\\CredentialMutationRequest']['classification'])->toBe('internal')
         ->and($rules['classification'])->toBe('unclassified')
         ->and($scopedUnique['visibility'])->toBe('public')
+        ->and($scopedUnique['static'])->toBeTrue()
+        ->and($scopedUnique['defaulted_parameters'])->toBe(['ignoreId', 'using', 'normalise'])
         ->and($scopedUnique['parameters'])->toContain('model', 'column')
         ->and($scopedUnique['return_type'])->toBe('\Kitsune\Core\Validation\ScopedUnique')
         ->and($scopedUnique['parameter_types']['using'])->toBe('?\Closure')
@@ -291,4 +293,40 @@ PHP);
         ->and($members['select']['return_type'])->toBe('self')
         ->and($members['both']['return_type'])->toBe('\Other\Reader&\Other\Writer')
         ->and($members['legacy'])->toMatchArray(['parameter_types' => [], 'return_type' => null]);
+});
+
+it('distinguishes calling conventions without exposing default expressions', function (): void {
+    $report = surveyExtensionFixture(<<<'PHP'
+<?php
+
+/*
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
+namespace Example;
+
+abstract class Registry
+{
+    abstract protected static function &lookup(?string $key, &$value = null, string $mode = 'fixture-default', &...$rest): mixed;
+
+    public function plain(?string $key) {}
+}
+PHP);
+
+    $members = array_column($report['symbols']['Example\Registry']['members'], null, 'name');
+    expect($members['lookup'])->toMatchArray([
+        'static' => true,
+        'returns_by_reference' => true,
+        'defaulted_parameters' => ['value', 'mode'],
+        'reference_parameters' => ['value', 'rest'],
+        'variadic_parameter' => 'rest',
+    ])->and($members['plain'])->toMatchArray([
+        'static' => false,
+        'returns_by_reference' => false,
+        'defaulted_parameters' => [],
+        'reference_parameters' => [],
+        'variadic_parameter' => null,
+    ])->and(json_encode($report, JSON_THROW_ON_ERROR))->not->toContain('fixture-default');
 });
