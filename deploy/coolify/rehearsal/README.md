@@ -27,11 +27,11 @@ attached to the app container for administration and fixture requests.
 4. Confirm the app is healthy, then check the resolved commit and image in the
    deployment record. The Dockerfile pins the Kitsune commit and base images.
    The fixture Composer lock adds Sanctum to the skeleton's dependency graph.
-   The paired tag `kitsune-rehearsal:d146e9e682d1-filament-5.12.5-livewire-4.4.12-lock-85c6159333e8`
+   The paired tag `kitsune-rehearsal:d146e9e682d1-filament-5.12.5-livewire-4.4.14-lock-99a9bfc11375`
    identifies Kitsune revision `d146e9e682d19971004906a08912c9573f01bed1` and the
    locked Filament and Livewire versions. The `lock-` suffix uses the first
    12 characters of the SHA-256 digest of `app-dependencies/composer.lock`,
-   which includes Laravel 13.46.0, Carbon 3.15.2, and Guzzle 8.6.4.
+   which includes Laravel 13.46.0, Carbon 3.17.0, and Guzzle 8.9.1.
 
 From the app terminal, with the default host, verify the origin before
 provisioning a fixture owner and Site:
