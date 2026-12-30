@@ -199,7 +199,7 @@ function extensionMember(string $kind, string $name, Node $node, bool $protected
 /**
  * @return list<array{kind:string, name:string, line:int, visibility:string, classification:string,
  *     type?:?string, parameters?:list<string>, parameter_types?:array<string, ?string>, return_type?:?string,
- *     static?:bool, returns_by_reference?:bool, defaulted_parameters?:list<string>,
+ *     abstract?:bool, final?:bool, static?:bool, returns_by_reference?:bool, defaulted_parameters?:list<string>,
  *     reference_parameters?:list<string>, variadic_parameter?:?string}>
  */
 function extensionMethodMembers(Node\Stmt\ClassMethod $method, bool $internal): array
@@ -234,6 +234,8 @@ function extensionMethodMembers(Node\Stmt\ClassMethod $method, bool $internal): 
                 'parameters' => array_keys($parameterTypes),
                 'parameter_types' => $parameterTypes,
                 'return_type' => extensionType($method->returnType),
+                'abstract' => $method->stmts === null, // Includes interface methods.
+                'final' => $method->isFinal(),
                 'static' => $method->isStatic(),
                 'returns_by_reference' => $method->byRef,
                 'defaulted_parameters' => $defaulted,

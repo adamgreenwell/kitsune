@@ -141,6 +141,17 @@ checks selected methods and properties, including methods selected individually
 on a class. It also checks the members declared by candidate interfaces and traits
 because implementing or using them affects the consuming class.
 
+The test compares the proposed method declarations with a review list.
+The survey marks `final` methods and records `abstract` methods, including
+interface methods. Review new abstract hooks on proposed classes even if the
+hook itself is outside the inventory. Existing subclasses must implement it. Each
+`= ...` marks a declared default. Renaming an argument can break named calls,
+and removing a default can break callers that omit it. When the list changes,
+review the affected consumers before updating the expected declarations.
+A separate test checks the runtime defaults on the listed first-party methods.
+Keep that check in sync when adding a default. The list tracks the proposal
+while the v1.2 selection remains open.
+
 Review the visible members of each candidate interface and trait even when
 their signatures use only PHP scalar types. Adding a required method to
 `ThemeViewSelection`, for example, would break every existing implementation.
