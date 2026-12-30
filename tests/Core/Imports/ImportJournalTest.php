@@ -4608,3 +4608,43 @@ it('scans comment-separated classic whitespace within the selected body budget',
             'source_id' => '17', 'field' => 'source_body', 'source_byte_offset' => 0,
         ]);
 });
+
+it('holds numbers that change before field validation in JSON and CSV', function (string $format, string $number): void {
+    $storage = FieldStorage::create(['handle' => 'price', 'type' => 'number', 'pii_class' => 'none', 'cardinality' => 1]);
+    Field::create(['entry_type_id' => $this->type->id, 'field_storage_id' => $storage->id, 'label' => 'Price']);
+    $source = $format === 'json'
+        ? '[{"source_type":"article","source_id":"42","entry_type":"catalogue","title":"First","slug":"first","values":{"price":'.$number.'}}]'
+        : <<<CSV
+            source_type,source_id,entry_type,title,slug,values_json
+            article,first,catalogue,First,first,"{""price"":$number}"
+            article,second,catalogue,Second,second,"{""price"":1.20}"
+            CSV;
+
+    $plan = app(StructuredDraftInput::class)->preview($format, 'catalogue', $source, ['catalogue' => $this->type->id], true);
+    expect($plan->complete)->toBeFalse()
+        ->and($plan->findings)->toBe($format === 'json'
+            ? [['position' => 0, 'code' => 'structured-inexact-number']]
+            : [['position' => 1, 'code' => 'structured-inexact-number', 'field' => 'values_json']])
+        ->and(array_column($plan->records, 'source_id'))->toBe($format === 'json' ? [] : ['second'])
+        ->and(fn () => $this->journal->apply($plan->report(), $plan->digest()))
+        ->toThrow(DomainException::class, 'incomplete report')
+        ->and(Entry::count())->toBe(0)
+        ->and(ImportSource::count())->toBe(0);
+})->with(['json', 'csv'])->with(['1.23000000000000001', '1e-400']);
+
+it('applies equivalent decimal spellings from a structured review without duplicating drafts', function (): void {
+    $storage = FieldStorage::create(['handle' => 'price', 'type' => 'number', 'pii_class' => 'none', 'cardinality' => 1]);
+    Field::create(['entry_type_id' => $this->type->id, 'field_storage_id' => $storage->id, 'label' => 'Price']);
+    $source = <<<'JSON'
+        [
+            {"source_type":"article","source_id":"1","entry_type":"catalogue","title":"First","slug":"first","values":{"price":1.20}},
+            {"source_type":"article","source_id":"2","entry_type":"catalogue","title":"Second","slug":"second","values":{"price":12e-1}}
+        ]
+        JSON;
+
+    $plan = app(StructuredDraftInput::class)->preview('json', 'catalogue', $source, ['catalogue' => $this->type->id], true);
+    expect($plan->complete)->toBeTrue();
+    $ids = $this->journal->apply($plan->report(), $plan->digest());
+    expect($this->journal->apply($plan->report(), $plan->digest()))->toBe($ids)
+        ->and(Entry::query()->get()->map(fn (Entry $entry) => $entry->values['price'])->all())->toBe([1.2, 1.2]);
+});
