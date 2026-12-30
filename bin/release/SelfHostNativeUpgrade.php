@@ -206,6 +206,84 @@ final class SelfHostNativeUpgrade
     }
 
     /** @param Closure():void $assertWritersStopped */
+    public static function verifyRecovery(
+        SelfHostUpgradeJournal $journal,
+        SelfHostUpgradeAdmission $admission,
+        string $lockPath,
+        string $installation,
+        string $state,
+        string $backup,
+        int $runtimeUser,
+        int $runtimeGroup,
+        Closure $assertWritersStopped,
+    ): void {
+        if ($runtimeUser <= 0 || $runtimeGroup <= 0) {
+            throw new InvalidArgumentException('Native recovery requires the dedicated unprivileged runtime user and group.');
+        }
+        SelfHostUpgradeExecution::requireDeployment($journal, $admission, $state);
+        [$pendingState, $previous] = self::recoveryPaths($journal, $admission, $installation, $state, $backup);
+        self::withInstallerLock($lockPath, static function () use (
+            $journal, $admission, $installation, $state, $backup, $runtimeUser, $runtimeGroup, $assertWritersStopped,
+            $pendingState, $previous,
+        ): void {
+            $current = $journal->state();
+            if ($current === null || $current['plan'] !== $admission->plan || $current['phase'] !== SelfHostUpgradeJournal::RESTORED
+                || $current['backup'] === null) {
+                throw new RuntimeException('Verification requires a recorded restore for this upgrade.');
+            }
+            $assertWritersStopped();
+            // Failed trees remain for diagnosis. Only an unfinished switch blocks the restored origin.
+            if (self::present($pendingState) || self::present($previous)) {
+                throw new RuntimeException('Native recovery still has a pending switch.');
+            }
+            self::requireRestoredOrigin($admission, $installation, $state);
+            // Generated cache files are excluded from the runtime fingerprint and cleared by recovery.
+            $cache = $installation.'/app/bootstrap/cache';
+            if (self::present($cache)) {
+                $entries = realpath($cache) === $cache ? @scandir($cache) : false;
+                if ($entries === false || array_diff($entries, ['.', '..', '.gitignore']) !== []) {
+                    throw new RuntimeException('The restored Laravel boot cache must remain clear until verification.');
+                }
+            }
+            $controlOwner = fileowner($installation);
+            if ($controlOwner === false) {
+                throw new RuntimeException('The original native installation is missing.');
+            }
+            self::verifyNativeOwner($state, $runtimeUser, $runtimeGroup, $controlOwner);
+            $inventory = $current['backup'];
+            $expected = SelfHostBackupSet::verify('native', $backup, $inventory);
+            if (SelfHostBackupSet::verifyRestored('native', $state, $inventory) !== $expected) {
+                throw new RuntimeException('The restored native database differs from the verified backup.');
+            }
+        });
+    }
+
+    /** @return array{string, string, string, string} */
+    private static function recoveryPaths(
+        SelfHostUpgradeJournal $journal,
+        SelfHostUpgradeAdmission $admission,
+        string $installation,
+        string $state,
+        string $backup,
+    ): array {
+        $pendingState = $state.'.restore-'.$admission->plan;
+        $failedState = $state.'.failed-'.$admission->plan;
+        $previous = $installation.'.before-'.$admission->plan;
+        $failedCode = $installation.'.failed-'.$admission->plan;
+        self::requireSwitchPaths($admission, $state, $pendingState);
+        self::requireSwitchPaths($admission, $installation, $previous);
+        $paths = [$state, $installation, $pendingState, $failedState, $previous, $failedCode];
+        $journal->requireSeparateFrom(...$paths);
+        foreach ($paths as $path) {
+            if ($backup === $path || str_starts_with($backup, $path.'/') || str_starts_with($path, $backup.'/')) {
+                throw new InvalidArgumentException('Keep the verified backup outside native cutover paths.');
+            }
+        }
+
+        return [$pendingState, $previous, $failedState, $failedCode];
+    }
+
+    /** @param Closure():void $assertWritersStopped */
     public static function recover(
         SelfHostUpgradeJournal $journal,
         SelfHostUpgradeAdmission $admission,
@@ -218,19 +296,9 @@ final class SelfHostNativeUpgrade
         Closure $assertWritersStopped,
     ): void {
         SelfHostUpgradeExecution::requireDeployment($journal, $admission, $state);
-        $pendingState = $state.'.restore-'.$admission->plan;
-        $failedState = $state.'.failed-'.$admission->plan;
-        $previous = $installation.'.before-'.$admission->plan;
-        $failedCode = $installation.'.failed-'.$admission->plan;
-        $stateParent = self::requireSwitchPaths($admission, $state, $pendingState);
-        $codeParent = self::requireSwitchPaths($admission, $installation, $previous);
-        $paths = [$state, $installation, $pendingState, $failedState, $previous, $failedCode];
-        $journal->requireSeparateFrom(...$paths);
-        foreach ($paths as $path) {
-            if ($backup === $path || str_starts_with($backup, $path.'/') || str_starts_with($path, $backup.'/')) {
-                throw new InvalidArgumentException('Keep the verified backup outside native cutover paths.');
-            }
-        }
+        [$pendingState, $previous, $failedState, $failedCode] = self::recoveryPaths($journal, $admission, $installation, $state, $backup);
+        $stateParent = dirname($state);
+        $codeParent = dirname($installation);
 
         self::withInstallerLock($lockPath, static function () use (
             $journal, $admission, $installation, $state, $backup, $assertWritersStopped, $pendingState,
@@ -345,8 +413,26 @@ final class SelfHostNativeUpgrade
             $info = @lstat($path);
             if ($info === false || ($info['mode'] & 0170000) !== $type
                 || $info['uid'] !== $expectedUser || $info['gid'] !== $group
-                || ($expectedControlOwner !== null && ($info['mode'] & 0777) !== $mode)) {
+                || ($expectedControlOwner !== null && ($info['mode'] & 07777) !== $mode)) {
                 throw new RuntimeException('The native state does not match the installer and runtime ownership.');
+            }
+        }
+
+        // Only restored copies have the uniform modes assigned by prepareNativeOwnership().
+        // The failed tree may still contain application-created files with other modes.
+        if ($expectedControlOwner !== null) {
+            $files = new \RecursiveIteratorIterator(
+                new \RecursiveDirectoryIterator($root.'/storage', \FilesystemIterator::SKIP_DOTS),
+                \RecursiveIteratorIterator::SELF_FIRST,
+            );
+            foreach ($files as $file) {
+                $path = $file->getPathname();
+                clearstatcache(true, $path);
+                $info = @lstat($path);
+                if ($info === false || $info['uid'] !== $user || $info['gid'] !== $group
+                    || ! in_array($info['mode'] & 0177777, [0040700, 0100600], true)) {
+                    throw new RuntimeException('The restored storage ownership or permissions differ from the runtime layout.');
+                }
             }
         }
 

@@ -439,8 +439,22 @@ If the journal still reads `migration_started`, `migrated`, `staging_service` or
 Use the same approval, manifests and backup path. If the command refuses the backup,
 code or restored state, keep services fenced and inspect the reported mismatch.
 
-Once the journal records `restored`, verify the original release and module receipts,
-database and private files before unmasking and starting PHP-FPM and Nginx.
+Once the journal records `restored`, run `verify-native-recovery` with the same
+options as `recover-native` from the trusted checkout. Keep services masked and
+writers stopped. The command takes the installer lock, recreating it under
+`/run/lock` after a reboot if needed. It checks the
+signed attempt, original release receipts, runtime fingerprint, cleared boot cache
+and restored state against the recorded backup. Every directory and file under
+restored storage must belong to the runtime user and group, with mode 0700 for
+directories and 0600 for files. Verification reports drift without changing permissions.
+The database comparison includes
+the stored module receipts. The retained failed trees are for diagnosis and sit
+outside this check. Verification leaves the journal and restored files
+unchanged. You can repeat it before starting the application.
+
+If verification fails, keep services fenced and investigate the mismatch. The
+`restored` phase alone only records the earlier restore. Require a successful
+verification exit before unmasking and starting PHP-FPM and Nginx.
 Check `/up` and `/admin/login` on loopback before reopening ingress. A new upgrade
 attempt needs a fresh signed approval.
 

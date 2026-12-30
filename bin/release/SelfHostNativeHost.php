@@ -311,6 +311,18 @@ final class SelfHostNativeHost
             $host['uid'], $host['gid'], static fn () => self::requireFence($host['php'], $host['uid']));
     }
 
+    public static function verifyRecovery(SelfHostUpgradeJournal $journal, SelfHostUpgradeAdmission $admission, string $backup): void
+    {
+        self::requireBackupPath($backup);
+        $host = self::host($admission);
+        SelfHostNativeUpgrade::verifyRecovery($journal, $admission, self::LOCK, self::INSTALLATION, self::STATE, $backup,
+            $host['uid'], $host['gid'], static function () use ($host): void {
+                self::requireFence($host['php'], $host['uid']);
+                self::requireOwnedPath(self::INSTALLATION, 0040000, 0022);
+                self::requireOwnedPath(self::STATE, 0040000, 0022);
+            });
+    }
+
     private static function requireExistingCodeRoots(string ...$paths): void
     {
         foreach ($paths as $path) {

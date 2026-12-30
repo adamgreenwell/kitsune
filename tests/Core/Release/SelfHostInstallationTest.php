@@ -331,6 +331,16 @@ it('requests a native upgrade approval from signed releases and a separate pre-m
         ->and(file_exists($root.'/backup'))->toBeFalse()
         ->and(hash_file('sha256', $databasePath))->toBe($checksum);
 
+    $checkRestore = new Process([
+        PHP_BINARY, $script, 'verify-native-recovery', ...array_slice($options, 0, 14), "--journal=$journalPath",
+        "--approval=$root/approval.json", "--approval-signature=$root/approval.sig", "--approval-key=$root/approval.pem",
+        "--approval-fingerprint=$approvalPin", "--attempt-nonce={$firstPayload['attempt_nonce']}", "--backup=$root/backup",
+    ]);
+    expect($checkRestore->run())->toBe(1)
+        ->and($checkRestore->getErrorOutput())->toContain('requires the installed application, state and journal paths')
+        ->and(file_exists($root.'/backup'))->toBeFalse()
+        ->and(hash_file('sha256', $databasePath))->toBe($checksum);
+
     $sameKey = $verify($firstPayload['attempt_nonce'], $pin);
     expect($sameKey->run())->toBe(1)
         ->and($sameKey->getErrorOutput())->toContain('distinct release and upgrade approval keys');
