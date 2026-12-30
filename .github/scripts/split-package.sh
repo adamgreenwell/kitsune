@@ -95,7 +95,7 @@ if [[ "$package" == plugin-sdk && "$TAG" != "$REVIEWED_SDK_TAG" ]]; then
   exit 1
 fi
 
-split=$(git subtree split --quiet --prefix="$PREFIX" "$SOURCE_SHA")
+split=$(git subtree split -q --prefix="$PREFIX" "$SOURCE_SHA")
 
 if [[ ! "$split" =~ ^[0-9a-f]{40}$ ]]; then
   echo "Refusing to publish $TAG: the split of $PREFIX at $SOURCE_SHA did not produce a commit." >&2
