@@ -62,6 +62,13 @@ try {
     if (count($argv) !== 8 || ! in_array($phase, ['request', 'migrate', 'stage', 'recover', 'verify-recovery', 'abort', 'confirm-private', 'begin-traffic', 'confirm-traffic'], true)) {
         throw new InvalidArgumentException('Use the Docker host upgrade script to select a phase.');
     }
+    if (in_array($phase, ['recover', 'verify-recovery'], true)) {
+        $mount = @lstat(RESTORED);
+        if ($mount === false || $mount['uid'] !== posix_geteuid() || $mount['gid'] !== posix_getegid()
+            || ($mount['mode'] & 0177777) !== 0040700) {
+            throw new RuntimeException('Use a restore volume prepared for the Docker runtime account.');
+        }
+    }
     [, , $platform, $originImage, $targetImage, $originArchive, $dataBinding, $metadata] = $argv;
     foreach ([$originImage, $targetImage, $originArchive, $dataBinding] as $digest) {
         if (preg_match('/\A[a-f0-9]{64}\z/D', $digest) !== 1) {
