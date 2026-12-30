@@ -38,6 +38,7 @@ use Kitsune\Core\Tenancy\Context;
 use LogicException;
 use PDO;
 use RuntimeException;
+use stdClass;
 use Throwable;
 
 /**
@@ -260,6 +261,12 @@ final readonly class ImportJournal
             $draft['entry_type_id'] = $destinationTypes[$sourceType] ?? null;
         }
 
+        // Inspect the reader's own data before JSON normalization can round a
+        // float or replace an object with the result of a custom serializer.
+        if (! self::stableValues($draft['values'] ?? [])) {
+            throw new InvalidArgumentException('Draft fields require plain JSON values and stable numbers.');
+        }
+
         $action = ImportPlan::draft((object) ($draft + ['expected_revision_id' => null]));
         // Check the normalized arrays before one bad string can prevent encoding the entire report.
         if (! mb_check_encoding($action, 'UTF-8')) {
@@ -271,6 +278,37 @@ final readonly class ImportJournal
         }
 
         return $action;
+    }
+
+    private static function stableValues(mixed $value, int $depth = 0): bool
+    {
+        if (is_float($value)) {
+            // Decimal validation casts to string. Report encoding uses a separate
+            // precision setting. Neither conversion may change the supplied value.
+            return is_finite($value) && (float) (string) $value === $value
+                && (float) json_encode($value, JSON_THROW_ON_ERROR) === $value;
+        }
+
+        if (is_scalar($value) || $value === null) {
+            return true;
+        }
+
+        // Bound cyclic reader data before descending. The report decoder has
+        // a nesting limit of 512 and expects plain arrays and JSON objects.
+        if (is_object($value) && $value::class === stdClass::class) {
+            $value = get_object_vars($value);
+        }
+        if (! is_array($value) || $depth >= 512) {
+            return false;
+        }
+
+        foreach ($value as $child) {
+            if (! self::stableValues($child, $depth + 1)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -409,12 +447,17 @@ final readonly class ImportJournal
         return $mapping === null ? null : Entry::query()->where('site_id', $siteId)->useWritePdo()->find($mapping->entry_id);
     }
 
-    // Older approvals remain readable for status and cleanup. PostgreSQL text parameters
-    // can lose everything after a NUL byte, so check every title before the first write.
-    private static function checkApprovedTitles(ImportPlan $plan): void
+    // Older approvals remain readable for status and cleanup. Check all rows before
+    // the first write, including numbers approved under another host's PHP settings.
+    private static function checkApprovedValues(ImportPlan $plan): void
     {
-        if (array_any($plan->records, static fn (array $action): bool => str_contains($action['title'], "\0"))) {
-            throw new DomainException('A draft title contains a NUL byte. Correct the source and review a new import preview.');
+        foreach ($plan->records as $action) {
+            if (str_contains($action['title'], "\0")) {
+                throw new DomainException('A draft title contains a NUL byte. Correct the source and review a new import preview.');
+            }
+            if (! self::stableValues($action['values'] ?? [])) {
+                throw new DomainException('A draft number changes on this host. Check PHP precision and review a new import preview.');
+            }
         }
     }
 
@@ -426,7 +469,7 @@ final readonly class ImportJournal
             throw new DomainException('Staging requires a complete report with approved media.');
         }
 
-        self::checkApprovedTitles($plan);
+        self::checkApprovedValues($plan);
         $source = $this->source($plan->sourceKey);
         $execution = $this->recordApproval((int) $source->getKey(), $approvedDigest);
         $this->transitionExecution($plan->siteId, $execution->id, 'active');
@@ -465,7 +508,7 @@ final readonly class ImportJournal
             return $entryIds->all();
         }
 
-        self::checkApprovedTitles($plan);
+        self::checkApprovedValues($plan);
         $availableTypes = EntryType::visibleFor($this->context->site(), $plan->orgId)->keyBy('id');
         if (array_any($plan->records, static fn (array $action): bool => ! $availableTypes->has($action['entry_type_id']))) {
             throw new DomainException('A destination entry type is no longer available.');
