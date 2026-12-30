@@ -124,6 +124,18 @@ inventory. Properties and class constants record their declared `type`. A missin
 type declaration appears as JSON `null`. The survey resolves imported type names
 and keeps `self`, `parent` and `static` relative to the declaration.
 
+Check `static` before calling a method on the class. For example,
+`Rule::scopedUnique()` is static and its `defaulted_parameters` are `ignoreId`,
+`using` and `normalise`. This list records which parameters declare a default,
+including an explicit `null`. Review the source for the values and whether a
+later required parameter prevents omission. A nullable type alone says nothing
+about whether the caller can omit an argument.
+
+`reference_parameters` lists the parameters passed by reference.
+`variadic_parameter` names the variadic parameter or is `null` for a fixed
+signature. A variadic parameter can also take references. Check
+`returns_by_reference` separately for callers that bind the result by reference.
+
 The [signature test](../tests/Core/Release/ExtensionSurfaceInventoryTest.php)
 checks selected methods and properties, including methods selected individually
 on a class. It also checks the members declared by candidate interfaces and traits

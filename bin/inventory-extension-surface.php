@@ -198,25 +198,48 @@ function extensionMember(string $kind, string $name, Node $node, bool $protected
 
 /**
  * @return list<array{kind:string, name:string, line:int, visibility:string, classification:string,
- *     type?:?string, parameters?:list<string>, parameter_types?:array<string, ?string>, return_type?:?string}>
+ *     type?:?string, parameters?:list<string>, parameter_types?:array<string, ?string>, return_type?:?string,
+ *     static?:bool, returns_by_reference?:bool, defaulted_parameters?:list<string>,
+ *     reference_parameters?:list<string>, variadic_parameter?:?string}>
  */
 function extensionMethodMembers(Node\Stmt\ClassMethod $method, bool $internal): array
 {
     $parameterTypes = [];
+    $defaulted = [];
+    $references = [];
+    $variadic = null;
     $members = [];
     foreach ($method->params as $param) {
         if ($param->var instanceof Node\Expr\Variable && is_string($param->var->name)) {
-            $parameterTypes[$param->var->name] = extensionType($param->type);
+            $name = $param->var->name;
+            $parameterTypes[$name] = extensionType($param->type);
+            if ($param->default !== null) {
+                $defaulted[] = $name;
+            }
+            if ($param->byRef) {
+                $references[] = $name;
+            }
+            if ($param->variadic) {
+                $variadic = $name;
+            }
             if ($param->isPromoted() && ! $param->isPrivate()) {
-                $members[] = extensionMember('property', $param->var->name, $param, $param->isProtected(), $internal);
+                $members[] = extensionMember('property', $name, $param, $param->isProtected(), $internal);
             }
         }
     }
 
     if (! $method->isPrivate()) {
         array_unshift($members, extensionMember('method', $method->name->toString(), $method, $method->isProtected(), $internal)
-            + ['parameters' => array_keys($parameterTypes), 'parameter_types' => $parameterTypes,
-                'return_type' => extensionType($method->returnType)]);
+            + [
+                'parameters' => array_keys($parameterTypes),
+                'parameter_types' => $parameterTypes,
+                'return_type' => extensionType($method->returnType),
+                'static' => $method->isStatic(),
+                'returns_by_reference' => $method->byRef,
+                'defaulted_parameters' => $defaulted,
+                'reference_parameters' => $references,
+                'variadic_parameter' => $variadic,
+            ]);
     }
 
     return $members;
