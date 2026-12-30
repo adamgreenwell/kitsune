@@ -21,13 +21,49 @@ For each Org, [record reader erasures and export the encrypted journal](paid-ret
 Keep the journal up to date outside the backups it may need to repair. A journal captured with a snapshot
 cannot include later erasures. Retain the original requests for cases that need manual reconciliation.
 
+## Review staff access after a restore
+
+A backup can bring back a staff session, a remembered sign-in or a grant that someone revoked
+after the snapshot. A working login page tells you nothing about which browsers still have access.
+
+**Offline checks**
+
+1. Keep traffic closed and writers stopped. Finish the [recovery checks](upgrades.md) that compare
+   the restored copy with the backup **before** changing the copy. Keep the verified backup intact.
+2. Reconcile staff accounts, password changes, Org memberships and Site grants against records
+   newer than the snapshot. If you cannot establish who should have access, keep the restore isolated.
+3. Require fresh staff sign-in on the recovered installation. Check the effective session driver.
+   Fresh native and Docker installs default to files under `storage/framework/sessions` in the
+   application. Clear only the recovered installation's session data. This signs out other users of
+   that store, including readers. On a shared backend, use the host's scoped invalidation procedure.
+4. Revoke persistent sign-ins separately. For the default staff model, clear the restored users'
+   `remember_token` values with an authorised offline database operation. A remembered browser
+   can otherwise start a new session. For a custom provider, verify its own revocation procedure.
+   Keep the application keys needed to decrypt stored data.
+5. Verify the session store and staff tokens are cleared before starting services. Record only
+   counts and outcomes. If records are unavailable or a check fails, keep traffic closed.
+
+**Private sign-in checks**
+
+During a rehearsal, prepare two test browsers before taking the snapshot. Keep an ordinary session
+in one. In the other, choose **Remember me** and end the browser session while retaining persistent
+cookies. After private startup, confirm both browsers must sign in again to open the dashboard.
+
+During actual recovery, rely on the offline checks if those test browsers are unavailable.
+In either case, sign in afresh and verify a permitted Site and a revoked Site using a test
+account with those grants. Keep traffic closed if access differs from the reconciled records.
+
+These steps cover staff browser access. Review API credentials, pending reset links and other
+access mechanisms separately. An ordinary process restart does not perform this recovery procedure.
+
 ## Rehearse in isolation
 
 1. Restore into an isolated environment with no public traffic or provider business actions. Use the matching
    source/dependency versions, database, storage and keys. Keep mail and payment processing disabled or in a
    deliberately isolated test configuration.
 2. Verify database integrity and representative Org/Site content, access boundaries, media bytes and credential
-   key availability. A restore can bring erased readers back.
+   key availability. Complete the [offline staff checks](#review-staff-access-after-a-restore).
+   A restore can bring erased readers back.
    Put the restored application in Laravel maintenance mode (`php artisan down` from its application directory).
    Stopping the web server alone does not enable this mode.
 3. Follow the host's erasure replay procedure.
@@ -40,6 +76,7 @@ cannot include later erasures. Retain the original requests for cases that need 
    read-only inspection path before any separately authorised repair. Record actual verification results and
    remaining failures; a restore command acknowledgement is not recovered service.
 5. Once erasures are reconciled, leave maintenance mode (`php artisan up`) for isolated service checks.
+   Run the [private sign-in checks](#review-staff-access-after-a-restore).
    Expose the restored installation only after the operator verifies the application and host and authorises
    the cutover. A successful isolated rehearsal does not authorise production promotion.
 
