@@ -8,6 +8,7 @@
 
 declare(strict_types=1);
 
+use Kitsune\Core\Blueprints\OnCollision;
 use Symfony\Component\Process\Process;
 
 function extensionSourceSurvey(): array
@@ -158,6 +159,115 @@ it('reviews the members a candidate interface or trait puts on consumers', funct
         'Kitsune\Core\Tenancy\Concerns\EnforcesScope::withoutScopeBecause' => ['method', 'public', null],
         'Kitsune\Core\Themes\ThemeViewSelection::forRender' => ['method', 'public', 'method'],
     ]);
+});
+
+it('requires review when a proposed extension method changes how it can be called', function (): void {
+    $exports = proposedExtensionKinds();
+    $calls = [];
+    foreach (extensionSourceSurvey()['symbols'] as $owner => $symbol) {
+        $composed = in_array($exports[$owner] ?? null, ['interface', 'trait'], true);
+        foreach ($symbol['members'] as $member) {
+            $name = $owner.'::'.$member['name'];
+            $kind = $exports[$name] ?? null;
+            if ($member['kind'] !== 'method') {
+                continue;
+            }
+            // Even an unlisted abstract hook would require every module to implement it.
+            $required = $member['abstract'] && ($exports[$owner] ?? null) === 'class';
+            if (! $composed && ! $required && ! in_array($kind, ['method', 'protected_method'], true)) {
+                continue;
+            }
+
+            if ($kind !== null) {
+                expect($member['classification'])->not->toBe('internal', $name);
+                expect($member['visibility'])->toBe($kind === 'protected_method' ? 'protected' : 'public', $name);
+            }
+
+            $arguments = [];
+            foreach ($member['parameters'] as $parameter) {
+                $type = $member['parameter_types'][$parameter];
+                $arguments[] = ($type === null ? '' : $type.' ')
+                    .(in_array($parameter, $member['reference_parameters'], true) ? '&' : '')
+                    .($parameter === $member['variadic_parameter'] ? '...' : '')
+                    .'$'.$parameter
+                    .(in_array($parameter, $member['defaulted_parameters'], true) ? ' = ...' : '');
+            }
+            $calls[$name] = ($member['abstract'] ? 'abstract ' : '').($member['final'] ? 'final ' : '')
+                .$member['visibility'].($member['static'] ? ' static' : '')
+                .' function '.($member['returns_by_reference'] ? '&' : '').'('.implode(', ', $arguments).')'
+                .($member['return_type'] === null ? '' : ': '.$member['return_type']);
+        }
+    }
+
+    // This is a review list for the proposal. A default marker records presence only.
+    ksort($calls);
+    expect($calls)->toBe([
+        'Kitsune\Core\Blueprints\BlueprintDefinition::entryTypes' => 'abstract public function (): array',
+        'Kitsune\Core\Blueprints\BlueprintDefinition::handle' => 'abstract public function (): string',
+        'Kitsune\Core\Blueprints\BlueprintDefinition::roles' => 'abstract public function (): array',
+        'Kitsune\Core\Blueprints\BlueprintDefinition::version' => 'abstract public function (): string',
+        'Kitsune\Core\Blueprints\BlueprintRegistrar::register' => 'public function (\Kitsune\Core\Blueprints\BlueprintDefinition $definition): void',
+        'Kitsune\Core\Blueprints\Declarations\EntryTypeDeclaration::__construct' => 'public function (string $handle, string $name, string $pluralName, array $fields = ..., ?string $icon = ..., ?string $description = ..., int $ordering = ..., \Kitsune\Core\Blueprints\OnCollision $onCollision = ..., bool $isMedia = ..., ?array $accepts = ...)',
+        'Kitsune\Core\Blueprints\Declarations\FieldDeclaration::__construct' => 'public function (string $handle, string $type, string $label, string $piiClass, int $cardinality = ..., array $settings = ..., bool $isIndexed = ..., bool $isRequired = ..., ?string $helpText = ..., int $ordering = ..., ?string $group = ...)',
+        'Kitsune\Core\Blueprints\Declarations\RoleDeclaration::__construct' => 'public function (string $handle, string $name, array $grants, \Kitsune\Core\Blueprints\OnCollision $onCollision = ...)',
+        'Kitsune\Core\Content\SiteDraftFields::describe' => 'public function (int $siteId, string $typeHandle, \Illuminate\Contracts\Auth\Authenticatable $actor, array $expected = ...): array',
+        'Kitsune\Core\Content\SiteDraftFields::validate' => 'public function (int $siteId, string $typeHandle, \Illuminate\Contracts\Auth\Authenticatable $actor, string $fingerprint, array $values, ?int $entryId = ...): array',
+        'Kitsune\Core\Content\SiteDraftSnapshot::read' => 'public function (int $siteId, string $typeHandle, \Illuminate\Contracts\Auth\Authenticatable $actor, int $entryId, ?array $relationHandles = ...): array',
+        'Kitsune\Core\Content\SiteDraftWriter::save' => 'public function (int $siteId, string $typeHandle, \Illuminate\Contracts\Auth\Authenticatable $actor, string $fingerprint, array $input, ?int $entryId = ..., ?int $expectedRevision = ...): array',
+        'Kitsune\Core\Modules\ModuleServiceProvider::bootModule' => 'protected function (): void',
+        'Kitsune\Core\Modules\ModuleServiceProvider::install' => 'public function (): void',
+        'Kitsune\Core\Modules\ModuleServiceProvider::migrationPath' => 'public function (): ?string',
+        'Kitsune\Core\Modules\ModuleServiceProvider::registerModule' => 'protected function (): void',
+        'Kitsune\Core\Modules\ModuleServiceProvider::uninstall' => 'public function (): void',
+        'Kitsune\Core\Tenancy\Attributes\OrgScopedThroughPivot::__construct' => 'public function (string $table, string $foreignKey, string $orgKey = ...)',
+        'Kitsune\Core\Tenancy\Concerns\EnforcesScope::bootEnforcesScope' => 'public static function (): void',
+        'Kitsune\Core\Tenancy\Concerns\EnforcesScope::newEloquentBuilder' => 'public function ($query): \Kitsune\Core\Tenancy\ScopedBuilder',
+        'Kitsune\Core\Tenancy\Concerns\EnforcesScope::withoutScopeBecause' => 'public static function (string $reason, callable $callback): mixed',
+        'Kitsune\Core\Tenancy\Context::forget' => 'public function (): self',
+        'Kitsune\Core\Tenancy\Context::setOrg' => 'public function (?\Kitsune\Core\Models\Org $org): self',
+        'Kitsune\Core\Tenancy\Context::setSite' => 'public function (?\Kitsune\Core\Models\Site $site): self',
+        'Kitsune\Core\Themes\ThemeView::field' => 'public function (string $handle): ?array',
+        'Kitsune\Core\Themes\ThemeView::menu' => 'public function (string $handle): array',
+        'Kitsune\Core\Themes\ThemeView::related' => 'public function (string $handle): array',
+        'Kitsune\Core\Themes\ThemeView::richText' => 'public function (string $handle): ?\Illuminate\Support\HtmlString',
+        'Kitsune\Core\Themes\ThemeViewSelection::forRender' => 'abstract public function (int $orgId, int $siteId, ?string $entryType): array',
+        'Kitsune\Core\Validation\Rule::scopedExists' => 'public static function (string $model, ?string $column = ..., ?\Closure $using = ...): \Kitsune\Core\Validation\ScopedExists',
+        'Kitsune\Core\Validation\Rule::scopedUnique' => 'public static function (string $model, string $column, mixed $ignoreId = ..., ?\Closure $using = ..., ?\Closure $normalise = ...): \Kitsune\Core\Validation\ScopedUnique',
+    ]);
+});
+
+it('checks the defaults a caller gets when omitting proposed arguments', function (): void {
+    // Only reflect the trusted first-party methods listed here. The standalone
+    // source survey never executes a default expression or prints its value.
+    $expected = [
+        'Kitsune\Core\Blueprints\Declarations\EntryTypeDeclaration::__construct' => [
+            'fields' => [], 'icon' => null, 'description' => null, 'ordering' => 0,
+            'onCollision' => OnCollision::Fail, 'isMedia' => false, 'accepts' => null,
+        ],
+        'Kitsune\Core\Blueprints\Declarations\FieldDeclaration::__construct' => [
+            'cardinality' => 1, 'settings' => [], 'isIndexed' => false, 'isRequired' => false,
+            'helpText' => null, 'ordering' => 0, 'group' => null,
+        ],
+        'Kitsune\Core\Blueprints\Declarations\RoleDeclaration::__construct' => ['onCollision' => OnCollision::Fail],
+        'Kitsune\Core\Content\SiteDraftFields::describe' => ['expected' => []],
+        'Kitsune\Core\Content\SiteDraftFields::validate' => ['entryId' => null],
+        'Kitsune\Core\Content\SiteDraftSnapshot::read' => ['relationHandles' => null],
+        'Kitsune\Core\Content\SiteDraftWriter::save' => ['entryId' => null, 'expectedRevision' => null],
+        'Kitsune\Core\Tenancy\Attributes\OrgScopedThroughPivot::__construct' => ['orgKey' => 'org_id'],
+        'Kitsune\Core\Validation\Rule::scopedExists' => ['column' => null, 'using' => null],
+        'Kitsune\Core\Validation\Rule::scopedUnique' => ['ignoreId' => null, 'using' => null, 'normalise' => null],
+    ];
+
+    foreach ($expected as $name => $defaults) {
+        [$owner, $method] = explode('::', $name);
+        $actual = [];
+        foreach ((new ReflectionMethod($owner, $method))->getParameters() as $parameter) {
+            if ($parameter->isDefaultValueAvailable()) {
+                $actual[$parameter->getName()] = $parameter->getDefaultValue();
+            }
+        }
+        expect($actual)->toBe($defaults, $name);
+    }
 });
 
 it('accounts for Kitsune types outside the proposed extension signatures', function (): void {
@@ -311,18 +421,22 @@ abstract class Registry
 {
     abstract protected static function &lookup(?string $key, &$value = null, string $mode = 'fixture-default', &...$rest): mixed;
 
-    public function plain(?string $key) {}
+    final public function plain(?string $key) {}
 }
 PHP);
 
     $members = array_column($report['symbols']['Example\Registry']['members'], null, 'name');
     expect($members['lookup'])->toMatchArray([
+        'abstract' => true,
+        'final' => false,
         'static' => true,
         'returns_by_reference' => true,
         'defaulted_parameters' => ['value', 'mode'],
         'reference_parameters' => ['value', 'rest'],
         'variadic_parameter' => 'rest',
     ])->and($members['plain'])->toMatchArray([
+        'abstract' => false,
+        'final' => true,
         'static' => false,
         'returns_by_reference' => false,
         'defaulted_parameters' => [],
