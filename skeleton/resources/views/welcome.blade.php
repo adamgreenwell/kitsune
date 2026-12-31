@@ -24,12 +24,12 @@
         }
         main { max-width: 34rem; padding: 2.5rem 2rem; }
         h1 { margin: 0 0 .25rem; font-size: 1.5rem; letter-spacing: -.01em; }
-        .sub { margin: 0 0 1.75rem; color: #78716c; }
+        .sub { margin: 0 0 1.75rem; color: #57534e; }
         dl { display: grid; grid-template-columns: auto 1fr; gap: .4rem 1.25rem; margin: 0 0 1.75rem; }
-        dt { color: #78716c; }
+        dt { color: #57534e; }
         dd { margin: 0; font-variant-numeric: tabular-nums; }
         .ok { color: #15803d; font-weight: 600; }
-        p.note { margin: 0; padding-top: 1.25rem; border-top: 1px solid #e7e5e4; color: #78716c; font-size: .875rem; }
+        p.note { margin: 0; padding-top: 1.25rem; border-top: 1px solid #e7e5e4; color: #57534e; font-size: .875rem; }
         a { color: inherit; }
         @media (prefers-color-scheme: dark) {
             body { background: #1c1917; color: #fafaf9; }
@@ -50,27 +50,29 @@
     --}}
     <main lang="en" dir="ltr">
         <h1>Kitsune</h1>
-        <p class="sub">The admin is ready. This public page is a placeholder.</p>
+        <p class="sub">This public page is a placeholder.</p>
 
-        <dl>
-            <dt>Core</dt>
-            <dd data-testid="core-version">{{ $version }}</dd>
+        @env(['local', 'testing'])
+            <dl>
+                <dt>Core</dt>
+                <dd data-testid="core-version">{{ $version }}</dd>
 
-            <dt>Status</dt>
-            <dd class="ok" data-testid="boot-status">Booted</dd>
+                <dt>Status</dt>
+                <dd class="ok" data-testid="boot-status">Booted</dd>
 
-            <dt>Database</dt>
-            <dd data-testid="db-driver">{{ config('database.default') }}</dd>
+                <dt>Database</dt>
+                <dd data-testid="db-driver">{{ config('database.default') }}</dd>
 
-            <dt>PHP</dt>
-            <dd data-testid="php-version">{{ PHP_VERSION }}</dd>
-        </dl>
+                <dt>PHP</dt>
+                <dd data-testid="php-version">{{ PHP_VERSION }}</dd>
+            </dl>
 
-        <p class="note">
-            Kitsune's first release is the admin — sign in at
-            <a href="{{ $adminUrl }}" data-testid="admin-link">{{ $adminUrl }}</a>.
-            A public site that renders your entries is theming, planned for v1.1.
-        </p>
+            <p class="note">
+                <a href="{{ $adminUrl }}" data-testid="admin-link">Open the admin at {{ $adminUrl }}</a>
+            </p>
+        @else
+            <p class="note">Editors manage content in the admin. This page does not display entries.</p>
+        @endenv
     </main>
 </body>
 </html>
