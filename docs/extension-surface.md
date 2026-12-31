@@ -224,6 +224,34 @@ same distinction applies to documented media disk settings, API configuration,
 password settings, and the deployment starting point.
 [Application and operator contract](versioning-and-upgrades.md)
 
+### Compare a proposed inventory with the source
+
+Run the survey with a candidate inventory to see exactly which declarations
+the proposal assigns to each compatibility probe.
+
+```sh
+php bin/inventory-extension-surface.php --proposal tools/extension-compatibility/candidate-v1.2.json > extension-review.json
+jq '.symbols["Kitsune\\Core\\Tenancy\\Context"] | {proposal_probe, methods: [.members[] | select(.proposal_probe) | .name]}' extension-review.json
+```
+
+The proposed scope probe selects `Context::setOrg()`, `setSite()` and `forget()`.
+The type itself has a null `proposal_probe`. Selection works independently
+in the other direction too. The theme proposal includes `ThemeView` and
+`$siteName`, while its constructor remains internal. Each declaration keeps
+its source `classification`. A null probe means the proposal omits that
+declaration. It can still affect a consumer through inheritance or a trait.
+
+The comparison matches exact declaration names, kinds and visibility. It
+refuses unmatched PHP exports, including internal declarations and static
+properties. Inspect inherited methods at the parent or trait that declares them.
+Check property hooks at runtime, where a set-only virtual property fails
+the readability check.
+
+The report lists behaviors separately under `proposal.behaviors`. It reads the inventory
+without running its probes or loading the surveyed classes. Run the
+[compatibility rehearsal](extension-compatibility.md) to exercise consumers.
+Only the published release inventory establishes a support promise.
+
 ### Review first-party imports of internal Core types
 
 The [review list](../tests/Core/Release/Fixtures/first-party-internal-imports.txt)

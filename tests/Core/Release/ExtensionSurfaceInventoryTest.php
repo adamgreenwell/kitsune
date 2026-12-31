@@ -211,6 +211,69 @@ function proposedExtensionKinds(): array
     return array_column($candidate['exports'], 'kind', 'name');
 }
 
+it('matches the extension proposal to individual declarations without publishing the rest of an owner', function (): void {
+    $root = dirname(__DIR__, 3);
+    $process = new Process([PHP_BINARY, $root.'/bin/inventory-extension-surface.php', '--proposal', $root.'/tools/extension-compatibility/candidate-v1.2.json']);
+    $process->mustRun();
+    $report = json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+    $context = $report['symbols']['Kitsune\Core\Tenancy\Context'];
+    $methods = array_column($context['members'], null, 'name');
+    $theme = $report['symbols']['Kitsune\Core\Themes\ThemeView'];
+    $view = array_column($theme['members'], null, 'name');
+    $provider = array_column($report['symbols']['Kitsune\Core\Modules\ModuleServiceProvider']['members'], null, 'name');
+
+    expect($report['proposal']['release'])->toBe('1.2.0')
+        ->and($report['proposal']['behaviors']['blade.contract-one'])->toBe('blade-contract-one')
+        ->and($context['proposal_probe'])->toBeNull()
+        ->and($methods['setSite']['proposal_probe'])->toBe('model-scope')
+        ->and(array_keys(array_filter(array_column($context['members'], 'proposal_probe', 'name'))))
+        ->toEqualCanonicalizing(['setSite', 'setOrg', 'forget'])
+        ->and($theme['proposal_probe'])->toBe('blade-contract-one')
+        ->and($view['siteName']['proposal_probe'])->toBe('blade-contract-one')
+        ->and($view['__construct']['proposal_probe'])->toBeNull()
+        ->and($view['__construct']['classification'])->toBe('internal')
+        ->and($provider['registerModule']['proposal_probe'])->toBe('module-lifecycle')
+        ->and($provider['register']['proposal_probe'])->toBeNull()
+        ->and(extensionSourceSurvey())->not->toHaveKey('proposal');
+});
+
+it('reports every unmatched proposal without emitting a partial survey', function (): void {
+    $root = dirname(__DIR__, 3);
+    $rejected = [
+        'Kitsune\Core\Modules\AdminSurface' => 'class',
+        'Kitsune\Core\Themes\ThemeView::__construct' => 'method',
+        'Kitsune\Core\Modules\ModuleServiceProvider::registerModule' => 'method',
+        'Kitsune\Core\Tenancy\Context::setSite' => 'protected_method',
+        'Kitsune\Core\Filament\RichText\BlockDirection::$name' => 'property',
+        'Kitsune\Core\Console\AuditPatternsCommand::$signature' => 'property',
+        'Kitsune\Core\Themes\ThemeView' => 'interface',
+        'Kitsune\Core\Absent' => 'class',
+    ];
+    $exports = [];
+    foreach ($rejected as $name => $kind) {
+        $exports[] = [
+            'kind' => $kind, 'name' => $name, 'status' => 'stable',
+            'probe' => 'sample', 'probe_sha256' => str_repeat('a', 64),
+        ];
+    }
+
+    $path = tempnam(sys_get_temp_dir(), 'kitsune-proposal-');
+    try {
+        file_put_contents($path, json_encode(['release' => '1.2.0', 'exports' => $exports], JSON_THROW_ON_ERROR));
+        $process = new Process([PHP_BINARY, $root.'/bin/inventory-extension-surface.php', '--proposal', $path]);
+        $process->run();
+        expect($process->getExitCode())->toBe(1)
+            ->and($process->getOutput())->toBe('')
+            ->and($process->getErrorOutput())->toContain('Unmatched proposal', ...array_map(
+                fn (string $name, string $kind): string => $kind.' '.$name,
+                array_keys($rejected),
+                array_values($rejected),
+            ));
+    } finally {
+        unlink($path);
+    }
+});
+
 it('keeps switch notifications separate from the proposed module provider contract', function (): void {
     $symbols = extensionSourceSurvey()['symbols'];
     $exports = proposedExtensionKinds();
