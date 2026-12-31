@@ -214,6 +214,101 @@ same distinction applies to documented media disk settings, API configuration,
 password settings, and the deployment starting point.
 [Application and operator contract](versioning-and-upgrades.md)
 
+### Review routes and services after boot
+
+A package on disk can change the route table before an operator enables a
+module. Compare a fresh development skeleton with and without Commerce and
+with and without Sanctum. For each combination, try both an unset staff
+provider and `users` as described in [Site API tokens](api-tokens.md).
+Use disposable, trusted installations. Boot runs provider code and the cache
+commands replace the host's existing caches. Keep the output private since
+it includes paths and middleware.
+
+Use a separate fresh Composer install for each package combination so package
+discovery matches the installed code. Record the versions with `composer show`.
+Run this Bash check from each installed `skeleton/` with clear caches.
+It compares the same host across fresh PHP processes, preserving registration
+order. Reserve the `generated::` prefix for Laravel. The comparison treats
+all names with that prefix as unnamed.
+
+```bash
+(
+set -eu
+out=$(mktemp -d)
+echo "$out"
+snapshot() {
+    php <<'PHP'
+<?php
+require 'vendor/autoload.php';
+$app = require 'bootstrap/app.php';
+$app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+$routes = [];
+foreach ($app->make('router')->getRoutes() as $route) {
+    $name = $route->getName();
+    $routes[] = [
+        'name' => str_starts_with($name ?? '', 'generated::') ? null : $name,
+        'methods' => $route->methods(),
+        'domain' => $route->getDomain(),
+        'uri' => $route->uri(),
+        'constraints' => $route->wheres,
+        'action' => $route->getActionName(),
+        'middleware' => $route->middleware(),
+    ];
+}
+$keys = [];
+foreach (array_keys($app->getBindings() + $app->getDeferredServices()) as $key) {
+    if (str_starts_with($key, 'Kitsune\\') || str_starts_with($key, 'kitsune.')) {
+        $keys[] = $key;
+    }
+}
+foreach (['kitsune.default_locale', 'kitsune.panel'] as $key) {
+    if ($app->bound($key)) {
+        $keys[] = $key;
+    }
+}
+sort($keys);
+echo json_encode(['routes' => $routes, 'keys' => array_values(array_unique($keys))],
+    JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR), PHP_EOL;
+PHP
+}
+snapshot > "$out/before.json"
+trap 'php artisan route:clear; php artisan config:clear' EXIT
+php artisan config:cache
+php artisan route:cache
+snapshot > "$out/cached.json"
+php artisan route:clear
+php artisan config:clear
+trap - EXIT
+snapshot > "$out/after.json"
+status=0
+diff -u "$out/before.json" "$out/cached.json" || status=1
+diff -u "$out/before.json" "$out/after.json" || status=1
+exit "$status"
+)
+```
+
+The console boot covers matching binding and deferred service keys plus two
+known instance keys. Check HTTP-only registrations, new
+`instance()` calls, aliases, lifetimes and request-time registrations separately.
+The route comparison covers declared middleware. Exercise authorization with
+real requests and review controller middleware and closure bodies separately.
+
+On [712ff09c](https://github.com/adamgreenwell/kitsune/commit/712ff09c152335adad166046a8ea79cf17538b96)
+with Laravel 13.50.0 and Filament 5.12.7, the development skeleton had 76
+routes. Commerce added 54 named routes and two unnamed catalogue routes.
+Sanctum 4.5.0 added one framework route. Only Sanctum **and** the configured
+staff provider together added the twelve unnamed Site API routes, six at
+the root and six under a Site prefix. All eight profiles exposed the same
+22 service keys. Treat these counts as review evidence for that build.
+
+Keep the documented Site API paths and methods in the HTTP review. Leave
+generated names, Commerce route names and panel navigation names internal.
+Review `BlueprintRegistrar::register()` for boot-time use independently of
+its underlying registry. A container key alone confers no compatibility
+promise.
+
+### Verify the selected exports
+
 At the freeze, bind each selected export to its retained consumer probe and verify
 the exact candidate installation. Admit the child changes that supply these
 boundaries, review the first-party replacements, and qualify the combined packages.
