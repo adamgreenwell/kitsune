@@ -224,6 +224,36 @@ same distinction applies to documented media disk settings, API configuration,
 password settings, and the deployment starting point.
 [Application and operator contract](versioning-and-upgrades.md)
 
+### Review first-party imports of internal Core types
+
+The [review list](../tests/Core/Release/Fixtures/first-party-internal-imports.txt)
+pairs each directly imported Core type marked `@internal` with the file importing
+it. At `850cbd3f`, 73 files imported 46 such types.
+
+| Consumer | Imports | Files | What to review |
+| --- | ---: | ---: | --- |
+| Commerce | 182 | 68 | Check the affected workflow, including reader sessions, entitlement checks and transaction recovery. |
+| Person | 1 | 1 | The provider registers a navigation link through `AdminSurface`. Commerce uses the same internal class for links and resources. |
+| Skeleton | 4 | 4 | Check API route registration, token schema creation, the webhook request limit and media seeding when upgrading a host. |
+
+These dependencies stay first-party. An import gives plugin authors no
+compatibility guarantee. Before changing the list, inspect the call site and
+the type’s classification. If an independent package needs the behavior,
+review a narrow contract with a consumer probe. Removing an internal tag
+also changes the list and requires review.
+
+The inventory test compares sorted pairs, so moving an import to a different
+file needs review even when the count stays the same. Reordering imports
+within one file leaves the result unchanged. Imports of a Core namespace
+such as `use Kitsune\Core\Readers;` require review too. Import individual
+types so the survey can match each one to its declaration.
+
+The survey collects `core_imports` from non-Core package `src`, `database`,
+`routes` and top-level configuration files, plus the skeleton’s `app`,
+`bootstrap`, `config`, `database`, `public` and `routes` directories. Inspect
+fully qualified uses without imports, method calls and dynamic lookups
+separately.
+
 ### Review configuration supplied by the host
 
 Compare the package defaults in `configuration` with `configuration_calls`.
