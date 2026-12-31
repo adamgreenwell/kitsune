@@ -81,6 +81,37 @@ it('surveys declared symbols, command signatures, configuration and host imports
     ]);
 });
 
+it('requires review when a first-party file changes its direct imports of internal Core types', function (): void {
+    $imports = [];
+    $report = extensionSourceSurvey();
+    foreach ($report['core_imports'] as $import) {
+        // A namespace alias would otherwise hide any internal types accessed through it.
+        expect(isset($report['symbols'][$import['symbol']]))->toBeTrue($import['symbol'].' in '.$import['path']);
+        if ($import['classification'] === 'internal') {
+            $imports[] = $import['symbol'].' '.$import['path'];
+        }
+    }
+    sort($imports, SORT_STRING);
+
+    // Compare consumers, including repeated imports. Moving a use statement within a file is harmless.
+    expect($imports)->toBe(file(__DIR__.'/Fixtures/first-party-internal-imports.txt', FILE_IGNORE_NEW_LINES));
+});
+
+it('includes grouped Core imports and namespace aliases outside package source', function (string $directory): void {
+    $report = surveyExtensionFixture(<<<'PHP'
+        <?php
+        use Kitsune\Core as Core;
+        use Kitsune\Core\Modules\{AdminSurface as Admin, ModuleDiscovery};
+        use Kitsune\Core\Readers;
+        return env('EXAMPLE_SETTING');
+        PHP, $directory);
+
+    expect(array_column($report['core_imports'], 'symbol'))->toEqualCanonicalizing([
+        'Kitsune\Core', 'Kitsune\Core\Modules\AdminSurface', 'Kitsune\Core\Modules\ModuleDiscovery', 'Kitsune\Core\Readers',
+    ])->and(array_unique(array_column($report['core_imports'], 'path')))->toBe(['packages/sample/'.$directory.'/Surface.php'])
+        ->and(array_column($report['configuration_calls'], 'key'))->toBe(['EXAMPLE_SETTING']);
+})->with(['config', 'database', 'routes']);
+
 it('surveys host configuration and environment calls separately from package defaults', function (): void {
     $report = extensionSourceSurvey();
     $calls = $report['configuration_calls'];

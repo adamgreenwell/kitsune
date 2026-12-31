@@ -76,7 +76,8 @@ try {
     }
 
     $configuration = [];
-    foreach (glob($root.'/packages/*/config/*.php') ?: [] as $path) {
+    $packageConfigs = glob($root.'/packages/*/config/*.php') ?: [];
+    foreach ($packageConfigs as $path) {
         $tree = $resolve->traverse($parser->parse(extensionSource($path)) ?? []);
         array_push($calls, ...extensionConfigurationCalls($finder, $tree, substr($path, strlen($root) + 1)));
         foreach ($tree as $node) {
@@ -106,14 +107,14 @@ try {
         $root.'/skeleton/public',
         $root.'/skeleton/routes',
     ]);
-    foreach ([...$paths, ...$hostPaths] as $path) {
+    foreach ([...$paths, ...$hostPaths, ...$packageConfigs, ...$additionalPaths] as $path) {
         $relative = substr($path, strlen($root) + 1);
         if (str_starts_with($relative, 'packages/core/')) {
             continue;
         }
 
         $source = $parser->parse(extensionSource($path)) ?? [];
-        if (str_starts_with($relative, 'skeleton/')) {
+        if (in_array($path, $hostPaths, true)) {
             array_push($calls, ...extensionConfigurationCalls($finder, $resolve->traverse($source), $relative));
         }
         $declarations = [
@@ -124,7 +125,7 @@ try {
             $prefix = $statement instanceof Node\Stmt\GroupUse ? $statement->prefix->toString().'\\' : '';
             foreach ($statement->uses as $use) {
                 $symbol = $prefix.$use->name->toString();
-                if (str_starts_with($symbol, 'Kitsune\\Core\\')) {
+                if ($symbol === 'Kitsune\\Core' || str_starts_with($symbol, 'Kitsune\\Core\\')) {
                     $imports[] = [
                         'symbol' => $symbol, 'path' => $relative, 'line' => $use->getStartLine(),
                         'classification' => $symbols[$symbol]['classification'] ?? 'unclassified',
