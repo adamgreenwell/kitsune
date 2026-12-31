@@ -124,6 +124,16 @@ inventory. Properties and class constants record their declared `type`. A missin
 type declaration appears as JSON `null`. The survey resolves imported type names
 and keeps `self`, `parent` and `static` relative to the declaration.
 
+Check each symbol’s `declaration` alongside its members. It lists explicit
+class modifiers (`abstract`, `final`, `readonly`), direct parents in `extends`,
+direct interfaces in `implements` and directly used `traits`. For backed enums,
+`backing_type` records `int` or `string`. Other declarations report `null`.
+Adding a parent interface to `ThemeViewSelection` can require new methods
+from existing themes even when `forRender()` stays unchanged. The proposal
+test checks these declarations against the review list. Follow each named
+dependency to review inherited members, nested traits and trait adaptations
+separately. The survey parses source without loading these dependencies.
+
 Check `static` before calling a method on the class. For example,
 `Rule::scopedUnique()` is static and its `defaulted_parameters` are `ignoreId`,
 `using` and `normalise`. This list records which parameters declare a default,

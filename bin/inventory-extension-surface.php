@@ -67,6 +67,7 @@ try {
                     default => 'class',
                 },
                 'classification' => $internal ? 'internal' : 'unclassified',
+                'declaration' => extensionDeclaration($class),
                 'members' => $members,
             ];
         }
@@ -163,6 +164,49 @@ function extensionSource(string $path): string
 function extensionInternal(Node $node): bool
 {
     return preg_match('~(?:^/\*\*|^\h*\*)\h*@internal(?=\s|\*/|$)|^(?:/\*\*|\h*\*)[^\r\n]*[.!?]\h+@internal\h*(?:\*/)?$~m', $node->getDocComment()?->getText() ?? '') === 1;
+}
+
+/** @return array{modifiers:list<string>, extends:list<string>, implements:list<string>, traits:list<string>, backing_type:?string} */
+function extensionDeclaration(Node\Stmt\ClassLike $symbol): array
+{
+    $modifiers = [];
+    $parents = [];
+    if ($symbol instanceof Node\Stmt\Class_) {
+        if ($symbol->isAbstract()) {
+            $modifiers[] = 'abstract';
+        }
+        if ($symbol->isFinal()) {
+            $modifiers[] = 'final';
+        }
+        if ($symbol->isReadonly()) {
+            $modifiers[] = 'readonly';
+        }
+        if ($symbol->extends !== null) {
+            $parents[] = $symbol->extends;
+        }
+    } elseif ($symbol instanceof Node\Stmt\Interface_) {
+        $parents = $symbol->extends;
+    }
+
+    $interfaces = $symbol instanceof Node\Stmt\Class_ || $symbol instanceof Node\Stmt\Enum_
+        ? $symbol->implements
+        : [];
+    $traits = [];
+    foreach ($symbol->getTraitUses() as $use) {
+        foreach ($use->traits as $trait) {
+            $traits[] = $trait->toString();
+        }
+    }
+
+    $name = static fn (Node\Name $type): string => $type->toString();
+
+    return [
+        'modifiers' => $modifiers,
+        'extends' => array_map($name, $parents),
+        'implements' => array_map($name, $interfaces),
+        'traits' => $traits,
+        'backing_type' => $symbol instanceof Node\Stmt\Enum_ ? $symbol->scalarType?->toString() : null,
+    ];
 }
 
 function extensionType(?Node $type): ?string

@@ -133,6 +133,102 @@ it('keeps switch notifications separate from the proposed module provider contra
     }
 });
 
+it('reviews inheritance and composition even when declared methods stay unchanged', function (): void {
+    $symbols = extensionSourceSurvey()['symbols'];
+    $declarations = [];
+    foreach (proposedExtensionKinds() as $name => $kind) {
+        if (! in_array($kind, ['class', 'interface', 'trait', 'enum'], true)) {
+            continue;
+        }
+
+        $symbol = $symbols[$name];
+        expect($symbol['kind'])->toBe($kind, $name);
+        $declarations[$name] = $symbol['declaration'];
+    }
+
+    $plain = ['modifiers' => [], 'extends' => [], 'implements' => [], 'traits' => [], 'backing_type' => null];
+    $final = array_replace($plain, ['modifiers' => ['final']]);
+    $value = array_replace($plain, ['modifiers' => ['final', 'readonly']]);
+    ksort($declarations);
+    expect($declarations)->toBe([
+        'Kitsune\Core\Blueprints\BlueprintDefinition' => $plain,
+        'Kitsune\Core\Blueprints\BlueprintRegistrar' => $value,
+        'Kitsune\Core\Blueprints\Declarations\EntryTypeDeclaration' => $value,
+        'Kitsune\Core\Blueprints\Declarations\FieldDeclaration' => $value,
+        'Kitsune\Core\Blueprints\Declarations\RoleDeclaration' => $value,
+        'Kitsune\Core\Blueprints\OnCollision' => array_replace($plain, ['backing_type' => 'string']),
+        'Kitsune\Core\Content\SiteDraftFields' => $value,
+        'Kitsune\Core\Content\SiteDraftSnapshot' => $value,
+        'Kitsune\Core\Content\SiteDraftWriter' => $value,
+        'Kitsune\Core\Modules\ModuleServiceProvider' => array_replace($plain, [
+            'modifiers' => ['abstract'],
+            'extends' => ['Illuminate\Support\ServiceProvider'],
+        ]),
+        'Kitsune\Core\Tenancy\Attributes\OrgScoped' => $final,
+        'Kitsune\Core\Tenancy\Attributes\OrgScopedThroughPivot' => $final,
+        'Kitsune\Core\Tenancy\Attributes\SiteScoped' => $final,
+        'Kitsune\Core\Tenancy\Attributes\Unscoped' => $final,
+        'Kitsune\Core\Tenancy\Concerns\EnforcesScope' => array_replace($plain, [
+            'traits' => ['Kitsune\Core\Tenancy\Concerns\ReadsWrittenKeys'],
+        ]),
+        'Kitsune\Core\Themes\ThemeView' => $value,
+        'Kitsune\Core\Themes\ThemeViewSelection' => $plain,
+        'Kitsune\Core\Validation\Rule' => $final,
+    ]);
+});
+
+it('resolves direct parents, interfaces and traits without booting the package', function (): void {
+    $report = surveyExtensionFixture(<<<'PHP'
+<?php
+
+/*
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
+namespace Example;
+
+use Other\{Base as ParentType, Reader, Writer as Output, Support};
+
+interface Combined extends Reader, Output {}
+
+trait Helpers { use Support; }
+
+abstract readonly class Adapter extends ParentType implements Combined, \Countable
+{
+    use Helpers, Support;
+    use Extra;
+}
+
+final class Concrete {}
+
+enum Option implements Reader { use Helpers; }
+
+enum Status: int { case Ready = 1; }
+PHP);
+    $symbols = $report['symbols'];
+    $plain = ['modifiers' => [], 'extends' => [], 'implements' => [], 'traits' => [], 'backing_type' => null];
+    expect($symbols['Example\Combined']['declaration'])->toBe(array_replace($plain, [
+        'extends' => ['Other\Reader', 'Other\Writer'],
+    ]))->and($symbols['Example\Helpers']['declaration'])->toBe(array_replace($plain, [
+        'traits' => ['Other\Support'],
+    ]))->and($symbols['Example\Adapter']['declaration'])->toBe([
+        'modifiers' => ['abstract', 'readonly'],
+        'extends' => ['Other\Base'],
+        'implements' => ['Example\Combined', 'Countable'],
+        'traits' => ['Example\Helpers', 'Other\Support', 'Example\Extra'],
+        'backing_type' => null,
+    ])->and($symbols['Example\Concrete']['declaration'])->toBe(array_replace($plain, [
+        'modifiers' => ['final'],
+    ]))->and($symbols['Example\Option']['declaration'])->toBe(array_replace($plain, [
+        'implements' => ['Other\Reader'],
+        'traits' => ['Example\Helpers'],
+    ]))->and($symbols['Example\Status']['declaration'])->toBe(array_replace($plain, [
+        'backing_type' => 'int',
+    ]));
+});
+
 it('reviews the members a candidate interface or trait puts on consumers', function (): void {
     $symbols = extensionSourceSurvey()['symbols'];
     $exports = proposedExtensionKinds();
