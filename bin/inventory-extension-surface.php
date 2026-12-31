@@ -8,6 +8,7 @@
 
 declare(strict_types=1);
 
+use Kitsune\Release\ExtensionContract;
 use PhpParser\Node;
 use PhpParser\NodeFinder;
 use PhpParser\NodeTraverser;
@@ -18,12 +19,23 @@ require dirname(__DIR__).'/vendor/autoload.php';
 
 try {
     $root = dirname(__DIR__);
+    $proposal = null;
+    $arguments = $argv ?? [];
+    if (count($arguments) !== 1) {
+        if (count($arguments) !== 3 || $arguments[1] !== '--proposal') {
+            throw new InvalidArgumentException('Usage: php bin/inventory-extension-surface.php [--proposal INVENTORY_JSON]');
+        }
+        require __DIR__.'/release/ExtensionContract.php';
+        $proposal = ExtensionContract::read($arguments[2]);
+    }
+
     $parser = (new ParserFactory)->createForNewestSupportedVersion();
     $finder = new NodeFinder;
     $resolve = new NodeTraverser(new NameResolver);
     $paths = extensionPhpPaths(glob($root.'/packages/*/src', GLOB_ONLYDIR) ?: []);
 
     $symbols = [];
+    $staticProperties = [];
     $commands = [];
     $calls = [];
     foreach ($paths as $path) {
@@ -48,6 +60,9 @@ try {
                         }
                         if (! $statement->isPrivate()) {
                             $members[] = extensionMember('property', $property->name->toString(), $statement, $statement->isProtected(), $internal);
+                            if ($statement->isStatic()) {
+                                $staticProperties[$name][$property->name->toString()] = true;
+                            }
                         }
                     }
                 } elseif ($statement instanceof Node\Stmt\ClassConst && ! $statement->isPrivate()) {
@@ -135,12 +150,55 @@ try {
         }
     }
 
+    if ($proposal !== null) {
+        $probes = [];
+        $behaviors = [];
+        foreach ($proposal->exports as $export) {
+            if ($export['kind'] === 'behavior') {
+                $behaviors[$export['name']] = $export['probe'];
+            } else {
+                $probes[$export['kind'].' '.$export['name']] = $export['probe'];
+            }
+        }
+
+        foreach ($symbols as $owner => $symbol) {
+            $key = $symbol['kind'].' '.$owner;
+            $symbols[$owner]['proposal_probe'] = null;
+            if ($symbol['classification'] !== 'internal') {
+                $symbols[$owner]['proposal_probe'] = $probes[$key] ?? null;
+                unset($probes[$key]);
+            }
+
+            // A proposed method does not imply selection of the enclosing type, or vice versa.
+            foreach ($symbol['members'] as $index => $member) {
+                $symbols[$owner]['members'][$index]['proposal_probe'] = null;
+                if ($member['classification'] === 'internal') {
+                    continue;
+                }
+                $kind = $member['kind'];
+                if ($kind === 'method' && $member['visibility'] === 'protected') {
+                    $kind = 'protected_method';
+                }
+                if ($kind === 'property' && ($member['visibility'] !== 'public' || isset($staticProperties[$owner][$member['name']]))) {
+                    continue;
+                }
+                $key = $kind.' '.$owner.'::'.($kind === 'property' ? '$' : '').$member['name'];
+                $symbols[$owner]['members'][$index]['proposal_probe'] = $probes[$key] ?? null;
+                unset($probes[$key]);
+            }
+        }
+        if ($probes !== []) {
+            throw new InvalidArgumentException('Unmatched proposal: '.implode(', ', array_keys($probes)));
+        }
+    }
+
     ksort($symbols);
     sort($configuration);
     echo json_encode([
         'symbols' => $symbols, 'commands' => $commands, 'configuration' => $configuration,
         'configuration_calls' => $calls,
         'core_imports' => $imports,
+        ...($proposal === null ? [] : ['proposal' => ['release' => $proposal->release, 'behaviors' => (object) $behaviors]]),
     ],
         JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR).PHP_EOL;
 } catch (Throwable $error) {
