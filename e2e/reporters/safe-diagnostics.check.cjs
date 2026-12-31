@@ -252,3 +252,71 @@ test('bounds live request observations and retains a failure after response head
     }
     assert.deepEqual(stop(), { authentication_requests: Array(16).fill({ phase: 'failed', status: 200 }), update_statuses: Array(16).fill(200) });
 });
+
+function readerCase(id, variant) {
+    return { id, location, annotations: [{ type: 'reader-staff-boundary', description: variant }] };
+}
+
+function readerPass(variant, changes = {}) {
+    return {
+        retry: 0, status: 'passed', duration: 200,
+        attachments: [{
+            name: 'reader-staff-boundary', contentType: 'application/json',
+            body: Buffer.from(JSON.stringify({
+                stage: 'complete', page: 'reader-account', variant,
+                component_ready: true, panel_redirects: [true, true, true],
+                rejection_visible: true, reader_account_accessible: true, ...changes,
+            })),
+        }],
+    };
+}
+
+test('counts selected reader cases separately from complete first passes without recording identifiers', () => {
+    const secret = 'not-for-the-report';
+    const normal = readerCase(secret, 'normal');
+    const delayed = readerCase('second', 'delayed-password');
+    const repeated = readerCase('third', 'delayed-password');
+    const other = { ...readerCase('other', 'normal'), location: { file: path.resolve(__dirname, '../other.spec.js') } };
+    const unknown = readerCase('unknown', secret);
+    const text = run((reporter) => {
+        reporter.onBegin({}, { allTests: () => [normal, delayed, repeated, other, unknown] });
+        reporter.onTestEnd(normal, readerPass('normal', { password: secret }));
+        reporter.onTestEnd(delayed, { ...readerPass('delayed-password'), status: 'failed' });
+        reporter.onTestEnd(delayed, { ...readerPass('delayed-password'), retry: 1 });
+        reporter.onTestEnd(repeated, readerPass('delayed-password'));
+        reporter.onTestEnd(other, readerPass('normal'));
+        reporter.onTestEnd(unknown, readerPass(secret));
+    });
+    const data = JSON.parse(text);
+    assert.deepEqual(data.reader_staff, {
+        normal: { selected: 1, first_passes: 1 },
+        'delayed-password': { selected: 2, first_passes: 1 },
+    });
+    assert.equal(data.total_attempts, 6);
+    assert.deepEqual(data.attempts.map(({ status, retry }) => [status, retry]), [['failed', 0], ['passed', 1]]);
+    assert.equal(text.includes(secret), false);
+});
+
+test('a selection alone cannot establish a complete reader boundary pass', () => {
+    const results = [
+        { status: 'passed', retry: 0, attachments: [] },
+        readerPass('delayed-password'),
+        readerPass('normal', { stage: 'rejection' }),
+        readerPass('normal', { page: 'other' }),
+        readerPass('normal', { component_ready: false }),
+        readerPass('normal', { panel_redirects: [true, true] }),
+        readerPass('normal', { panel_redirects: [true, false, true] }),
+        readerPass('normal', { rejection_visible: false }),
+        readerPass('normal', { reader_account_accessible: false }),
+    ];
+    const data = JSON.parse(run((reporter) => {
+        const selected = results.map((_, index) => readerCase(String(index), 'normal'));
+        reporter.onBegin({}, { allTests: () => selected });
+        selected.forEach((spec, index) => reporter.onTestEnd(spec, results[index]));
+    }));
+    assert.deepEqual(data.reader_staff, {
+        normal: { selected: results.length, first_passes: 0 },
+        'delayed-password': { selected: 0, first_passes: 0 },
+    });
+    assert.deepEqual(data.attempts, []);
+});

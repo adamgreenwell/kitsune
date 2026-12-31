@@ -206,9 +206,11 @@ test('cannot drive a panel\'s component as a reader, even with a snapshot the pa
 });
 
 for (const delayed of [false, true]) {
-    test(`cannot reach a panel as a reader, from the reader's side${delayed ? ' with delayed password initialization' : ''}`, async ({ page }, testInfo) => {
+    const variant = delayed ? 'delayed-password' : 'normal';
+    const annotation = { type: 'reader-staff-boundary', description: variant };
+    test(`cannot reach a panel as a reader, from the reader's side${delayed ? ' with delayed password initialization' : ''}`, { annotation }, async ({ page }, testInfo) => {
         // No error text, credential values, URLs with query strings or request bodies enter this attachment.
-        const diagnostic = { stage: 'navigation', variant: delayed ? 'delayed-password' : 'normal', panel_redirects: [], component_ready: false, rejection_visible: false, reader_account_accessible: false };
+        const diagnostic = { stage: 'navigation', variant, panel_redirects: [], component_ready: false, rejection_visible: false, reader_account_accessible: false };
         let throttleObservation;
         const stopObserving = observeAuthentication(page);
         try {

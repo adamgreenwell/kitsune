@@ -1755,6 +1755,25 @@ An empty list means the observer saw no matching request. An absent list means t
 The observer does not establish what reached the server or explain the historical failure. The reporter
 keeps the original status list in response order and discards failure text and other request fields.
 
+**Amended 2026-12-31 — record which reader checks passed on the first try (#278).**
+Two filtered Chromium runs each passed two tests with no retries. One ran both
+reader-to-staff sign-in checks. The other ran reader sign-in and sign-out.
+Before this change, their diagnostic reports were byte-identical.
+
+In `playwright-diagnostics/summary.json`, compare `reader_staff.normal` and
+`reader_staff.delayed-password`. Each has two counts across the run, including
+repetitions. `selected` counts the annotated cases in Playwright’s initial suite.
+`first_passes` counts those that passed without a retry and supplied matching
+evidence of three panel redirects, password readiness, visible rejection and
+continued access to the reader account. A full, unsharded run with the current
+projects should report one selection and one first pass for each variant.
+
+A shortfall can mean a skipped or failed case or missing evidence. Check the
+attempt rows and omissions before drawing conclusions. The new field is optional in version 1.
+Treat its absence in older reports as unknown coverage. Neither suite totals nor a successful retry establish first-pass coverage.
+The new counts retain no test identifiers or individual success rows. They cannot
+explain the original timeout.
+
 **Amended 2026-12-07 — maintained server baselines (#591).** The original MariaDB 10.6+ and MySQL 8.0+
 wording named versions that have since reached end of community support: [MySQL 8.0 in April
 2026](https://dev.mysql.com/doc/relnotes/mysql/8.0/en/) (Oracle states the month, not a day) and
