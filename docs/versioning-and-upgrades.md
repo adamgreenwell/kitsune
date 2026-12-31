@@ -199,6 +199,38 @@ These checks covered controlled process interruptions and loopback traffic.
 Native AMD64, power loss during writes, official release artifacts and independent
 operator acceptance remain outside this rehearsal. The stable upgrade row above stays open.
 
+### Open draft across a build switch, 31 December 2026
+
+The [open-form rehearsal](upgrades.md#check-a-page-that-was-open-before-the-upgrade)
+used the following ARM64 development archives. Both Composer locks list Laravel 13.50.0,
+Filament 5.12.7 and Livewire 4.4.14. The stock homepage changed between builds.
+
+| Build | Source commit | Application archive SHA-256 |
+|---|---|---|
+| Origin | `d75890fee94c94f707fe055a879011c077a28932` | `dc09760c8f348a3b1ed7cd45181ed70a6df3b0e9c9209f3c580bdf2b2a896eee` |
+| Target | `ba963f0a13311c3f31e962e313ce0812e555802e` | `abb08a4fcedc72e4b1da26b17d4e900b0e7a0db5125374deb3423c8423e3ba53` |
+
+- **Native layout.** A disposable Ubuntu container switched the application at
+  the same path over persistent storage. With either the default compiled-view
+  root or a custom root, a new tab displayed the target homepage. An editor tab
+  opened before the switch saved a draft title that survived a cache rebuild
+  and service restart. Forcing both builds to share the original compiled-view
+  directory reproduced the stale homepage. This check isolated view caching
+  and form behavior outside the native upgrade controller.
+- **Docker controller.** The first test-signed attempt recovered after private
+  activation. The restored database matched the backup byte for byte. The
+  original database differed from the restore in three header bytes, with
+  identical SQL dumps. The second attempt started from that restored volume.
+  Chromium submitted the open form after handoff on loopback. The draft
+  survived container replacement. The controller refused recovery at `complete`
+  and left the empty destination untouched.
+
+On both paths, SQLite readback confirmed the original revision was unchanged
+and exactly one new draft revision held the edited title. The Site, author,
+slug and field values were unchanged. Each application ran with one CPU and
+1 GiB. All 46 migration files matched across the two archives. Repeat these
+checks against the supported release pair.
+
 The [v1.0 acceptance issue](https://github.com/adamgreenwell/kitsune/issues/220) retains separate code, native,
 Docker, host and human gates. A policy PR, a clean CI run or a successful fresh install cannot close those gates.
 

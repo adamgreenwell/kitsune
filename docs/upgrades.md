@@ -134,11 +134,37 @@ Native and Docker bundles keep compiled Blade templates in a build-specific subd
 create a subdirectory there. The source commit and the bundled Composer lock determine its name.
 Source checkouts and applications that install Core through Composer keep their own configuration.
 
-Before switching, open a form in the current release. After switching, load that page again and
-check the new fields and messages. Test a submission from the old page with disposable data in
-the rehearsal. Verify the result against the saved data. A correct HTTP status can accompany a
-stale form. Keep the earlier build's compiled views while it remains a rollback target. Account
+On an isolated rehearsal copy, use a disposable draft and keep other editors out.
+Keep the earlier build's compiled views while it remains a rollback target. Account
 for these directories when sizing backups of persistent storage.
+
+1. Load a page whose template changed between builds to populate the old cache.
+   Open a saved draft in another tab. Record its Site, slug, title, body, status
+   and latest revision. Change just the title and leave the edit unsaved.
+2. Follow the upgrade procedure for your installation. Once the rehearsal target
+   accepts writes, open the changed page in a **new** tab in the same browser
+   session. Check the new content and confirm that the old content is gone.
+   Leave the editor tab open and unrefreshed.
+3. Submit the pending edit once. If the session expired or the result is unclear,
+   inspect the record from a fresh page before retrying. A successful HTTP response
+   alone cannot tell you whether the edit reached storage.
+4. Restart the services or replace the target container. Reopen the draft from
+   the list. For a successful save, expect the new title, one additional revision
+   and the original revision intact. Verify the Site, slug, body and draft status
+   are unchanged. Investigate any lost or duplicate edit before rollout.
+
+### Compare the restored SQLite file with the backup
+
+For native and Docker controller upgrades, use the **backup recorded for the
+signed attempt** as the byte reference. Verify the restore before booting the application. The upgrade
+helper uses SQLite’s backup API to create a standalone database. Its file header
+can differ from the original database file, and committed changes may still be
+in the original write-ahead log.
+
+If the restored file differs from the recorded backup, keep the installation
+offline and investigate. Matching rows or a successful integrity check cannot
+clear that mismatch. After verification, check representative content and
+permissions separately. [Backup and restore checks](backup-restore.md)
 
 ## Docker on a local engine
 
