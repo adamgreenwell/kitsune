@@ -11562,9 +11562,34 @@ IDs to PHP-FPM logs. All measured requests returned HTTP 200. Each cell
 describes one run per phase. These per-request allocations cannot establish
 total worker memory or predict how memory scales with file size.
 
-**Still owed.** On Stage, repeat the preview measurements with a granted
-non-owner and measure whole-page memory for both large previews. Keep
-automatic loading off pending review.
+**Hosted viewer previews, 2026-12-31 (#219).** A temporary viewer with
+only `entry.asset.view` opened three private files 20 times each on Stage.
+Each press returned the expected byte count in one HTTP 200 response with
+`no-store`. Paging, sorting and searching fetched no previews.
+
+| Original | Decode p50 (ms) | Decode p95 (ms) | Two frames later p50 (ms) | Two frames later p95 (ms) |
+|---|---:|---:|---:|---:|
+| 7,049-byte PNG | 319 | 389 | 333 | 401 |
+| 200,000-byte JPEG | 345 | 418 | 358 | 430 |
+| 4,000,000-byte JPEG | 1,390 | 1,681 | 1,399 | 1,716 |
+
+After one small PNG instrumentation check, we rotated the starting size over 20 rounds,
+reloading the six matching results in the 123-file library before each
+press. Times run from the click through image decode and through two more
+animation frames, including transfer time. We used nearest-rank percentiles.
+The second endpoint approximates display. The owner and viewer runs used
+different library sizes on different days, so the timings cannot isolate
+the effect of permissions.
+
+A separate 64 MiB PNG exceeded the 16-second observation window. The
+browser eventually loaded all 67,108,864 bytes and reported a complete
+image 4,728 pixels wide. We have no viewer decode time for that file.
+After revocation the same signed-in session received HTTP 403 for both
+the list and a previously accessible preview. We removed the test account.
+
+**Still owed.** Measure whole-page memory on Stage for the 4 MB JPEG
+and 64 MiB PNG. The browser did not expose `measureUserAgentSpecificMemory()`
+during the viewer run. Keep automatic loading off pending review.
 
 ADR-041 said the media UI *"should arrive with a measurement"* of what a grid of private tiles costs at the ADR-027
 floor. This entry defers the automatic loading instead, so that the measurement can be taken where it means
