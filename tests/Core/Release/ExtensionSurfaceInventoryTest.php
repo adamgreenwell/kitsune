@@ -81,12 +81,70 @@ it('surveys declared symbols, command signatures, configuration and host imports
     ]);
 });
 
+it('surveys host configuration and environment calls separately from package defaults', function (): void {
+    $report = extensionSourceSurvey();
+    $calls = $report['configuration_calls'];
+    $locations = array_map(static fn (array $call): array => [$call['function'], $call['key'], $call['path']], $calls);
+
+    expect($report['configuration'])->not->toContain('kitsune.imports.offline_wordpress')
+        ->and($locations)->toContain(
+            ['config', 'kitsune.imports.offline_wordpress', 'packages/core/src/Imports/OfflineWordPressSource.php'],
+            ['env', 'KITSUNE_PASSWORD_MIN_CHARACTERS', 'packages/core/config/kitsune.php'],
+            ['getenv', 'KITSUNE_RELEASE_REQUIRE_MODULES', 'packages/core/src/Modules/ModuleKernel.php'],
+        )
+        ->and(array_column($calls, 'path'))->toContain('skeleton/app/Providers/AppServiceProvider.php');
+});
+
+it('records configuration call locations without evaluating key expressions or copying defaults', function (): void {
+    $report = surveyExtensionFixture(<<<'PHP'
+        <?php
+        namespace Acme;
+        use function config as setting;
+        use function Other\env as env;
+        throw new \LogicException('Never load package source.');
+        setting(default: 'private-default', key: 'example.limit');
+        \env('EXAMPLE_LIMIT', 'private-default');
+        getenv(local_only: true, name: 'EXAMPLE_MODE');
+        config("example.{$option}");
+        config(['example.write' => 'private-value']);
+        config();
+        config(...$args);
+        config(default: 'private-default');
+        config(...$args, key: 'example.after_unpack');
+        env('NOT_GLOBAL');
+        Other\config('NOT_GLOBAL');
+        $object->config('NOT_GLOBAL');
+        config(...);
+        PHP);
+
+    $calls = $report['configuration_calls'];
+    expect(array_column($calls, 'function'))->toBe(['config', 'env', 'getenv', 'config', 'config', 'config', 'config', 'config', 'config'])
+        ->and(array_column($calls, 'key'))->toBe(['example.limit', 'EXAMPLE_LIMIT', 'EXAMPLE_MODE', null, null, null, null, null, 'example.after_unpack'])
+        ->and(array_column($calls, 'line'))->toBe(range(6, 14))
+        ->and(array_unique(array_column($calls, 'path')))->toBe(['packages/sample/src/Surface.php'])
+        ->and(json_encode($calls, JSON_THROW_ON_ERROR))->not->toContain('private-default', 'private-value', 'example.write');
+});
+
+it('pairs namespaced package defaults with environment calls without counting nested returns', function (): void {
+    $report = surveyExtensionFixture(<<<'PHP'
+        <?php
+        namespace Example;
+        function unrelated() { return ['other' => 123]; }
+        return ['limits' => ['size' => env('EXAMPLE_SIZE', 10)]];
+        PHP, 'config');
+
+    expect($report['configuration'])->toBe(['Surface.limits', 'Surface.limits.size'])
+        ->and($report['configuration_calls'])->toBe([[
+            'path' => 'packages/sample/config/Surface.php', 'line' => 4, 'function' => 'env', 'key' => 'EXAMPLE_SIZE',
+        ]]);
+});
+
 /** @return array<string, mixed> */
-function surveyExtensionFixture(string $fixture): array
+function surveyExtensionFixture(string $fixture, string $directory = 'src'): array
 {
     $sourceRoot = dirname(__DIR__, 3);
     $root = sys_get_temp_dir().'/kitsune-extension-surface-'.bin2hex(random_bytes(8));
-    $package = $root.'/packages/sample/src';
+    $package = $root.'/packages/sample/'.$directory;
     mkdir($package, 0777, true);
     mkdir($root.'/bin');
     mkdir($root.'/vendor');
