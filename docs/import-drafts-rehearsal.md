@@ -122,6 +122,22 @@ conflicts in preview.
 Media prune keeps prepared objects until the import adopts them or its staging cleanup releases
 the reservation.
 
+### When a source file changes
+
+A replacement can have the same name and size as the reviewed file. Check
+the SHA-256 against the media descriptor in the saved report.
+
+| When the file changes | What to do |
+| --- | --- |
+| Before preview | An `unavailable-media-asset` finding holds the report. Check the path, permissions, format, size and digest. Preview again after correcting the source. |
+| After approval, before the first staging copy | If `stage-media` reports that the source differs from the approved bytes, run `status`. The execution can be `active` with that file `pending`. Restore the exact approved file and retry `stage-media` with the same report and digest before applying. |
+| After successful staging | A retry checks the private staging copy. Applying the report imports the approved image even if the file at the source path has changed. |
+
+To import a replacement, check each file’s outcome in `status` and review
+any committed mappings. For an active execution, [abandon the approval](#resume-or-replace-an-approval)
+and run `purge-staged-media` with the original report and digest. Then
+preview the replacement and review any conflicts before approving it.
+
 ## Resume or replace an approval
 
 Each Site processes one active approval per source. If an apply stops, run

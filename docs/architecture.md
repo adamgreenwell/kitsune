@@ -611,11 +611,18 @@ After a successful open, Core calls `read()` once and `close()` even when readin
 The command withholds exception details. Use diagnostics for findings the operator
 should see in a saved report.
 
-The test exercises three outcomes. An unknown property stops the read before a report
-exists. An incomplete card produces a blocking report even with `--complete`. A complete
-card permits [approval and replay](import-drafts-rehearsal.md) after the card is removed.
-The image must still be available for staging. Replaying the approval reuses the draft,
-private file and relation. The schema and former address remain observations.
+An unknown property stops the read before a report exists. An incomplete
+card produces a blocking report even with `--complete`. A complete card permits
+[approval and replay](import-drafts-rehearsal.md) after the card is removed.
+Replay reuses the draft, private file and relation. The schema and former address remain observations.
+
+The fixture also switches between two valid 68-byte PNGs. Each passes preview
+with its own digest. The card fingerprint covers the JSON bytes. The media
+descriptor binds the separate file by size and SHA-256. Core checks the file
+at preview and verifies the copy it uses for initial staging. After staging,
+retry and apply use the approved private copy. The final relation points to
+the original image even when the source path contains the other PNG.
+See [recovery after a source file changes](import-drafts-rehearsal.md#when-a-source-file-changes).
 
 ### Canonical source data
 
