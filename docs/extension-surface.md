@@ -224,6 +224,34 @@ same distinction applies to documented media disk settings, API configuration,
 password settings, and the deployment starting point.
 [Application and operator contract](versioning-and-upgrades.md)
 
+### Review configuration supplied by the host
+
+Compare the package defaults in `configuration` with `configuration_calls`.
+For example, [offline import profiles](import-drafts-rehearsal.md) use
+`kitsune.imports.offline_wordpress` only when a host provides profiles.
+Searching the defaults alone misses this key. Conversely, the password
+minimum has both a package default and an environment override. Check
+`KITSUNE_PASSWORD_MIN_CHARACTERS` alongside `kitsune.passwords.min_characters`.
+
+Each call records the source path, line, function and literal key for direct
+`config()`, `env()` and `getenv()` calls. It scans package source, top-level
+package configuration files, package database and route directories, skeleton
+configuration and the skeleton directories surveyed for imports. The survey reads
+source without loading the host environment or recording fallback values.
+This query lists the calls that need a closer look.
+
+```sh
+jq '.configuration_calls[] | select(.key == null)' extension-source-survey.json
+```
+
+A null key can mean a computed name, an array of updates, a call that returns
+the configuration repository or an unpacked argument. Follow these calls in
+the source. For example, `ReaderGuard::CONFIG` identifies the reader guard,
+while the media library selects a disk key at runtime. Check repository
+methods, facades and indirect calls separately. An unqualified function may
+resolve to a function in the caller’s namespace. Verify its implementation
+before assigning a compatibility guarantee.
+
 ### Review routes and services after boot
 
 A package on disk can change the route table before an operator enables a

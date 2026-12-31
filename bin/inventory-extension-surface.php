@@ -25,9 +25,11 @@ try {
 
     $symbols = [];
     $commands = [];
+    $calls = [];
     foreach ($paths as $path) {
         $relative = substr($path, strlen($root) + 1);
         $tree = $resolve->traverse($parser->parse(extensionSource($path)) ?? []);
+        array_push($calls, ...extensionConfigurationCalls($finder, $tree, $relative));
         foreach ($finder->findInstanceOf($tree, Node\Stmt\ClassLike::class) as $class) {
             if ($class->namespacedName === null) {
                 continue;
@@ -75,11 +77,25 @@ try {
 
     $configuration = [];
     foreach (glob($root.'/packages/*/config/*.php') ?: [] as $path) {
-        foreach ($parser->parse(extensionSource($path)) ?? [] as $statement) {
-            if ($statement instanceof Node\Stmt\Return_ && $statement->expr instanceof Node\Expr\Array_) {
-                extensionConfigKeys($statement->expr, pathinfo($path, PATHINFO_FILENAME), $configuration);
+        $tree = $resolve->traverse($parser->parse(extensionSource($path)) ?? []);
+        array_push($calls, ...extensionConfigurationCalls($finder, $tree, substr($path, strlen($root) + 1)));
+        foreach ($tree as $node) {
+            foreach ($node instanceof Node\Stmt\Namespace_ ? $node->stmts : [$node] as $statement) {
+                if ($statement instanceof Node\Stmt\Return_ && $statement->expr instanceof Node\Expr\Array_) {
+                    extensionConfigKeys($statement->expr, pathinfo($path, PATHINFO_FILENAME), $configuration);
+                }
             }
         }
+    }
+
+    $additionalPaths = extensionPhpPaths([
+        $root.'/skeleton/config',
+        ...(glob($root.'/packages/*/database', GLOB_ONLYDIR) ?: []),
+        ...(glob($root.'/packages/*/routes', GLOB_ONLYDIR) ?: []),
+    ]);
+    foreach ($additionalPaths as $path) {
+        $tree = $resolve->traverse($parser->parse(extensionSource($path)) ?? []);
+        array_push($calls, ...extensionConfigurationCalls($finder, $tree, substr($path, strlen($root) + 1)));
     }
 
     $imports = [];
@@ -97,6 +113,9 @@ try {
         }
 
         $source = $parser->parse(extensionSource($path)) ?? [];
+        if (str_starts_with($relative, 'skeleton/')) {
+            array_push($calls, ...extensionConfigurationCalls($finder, $resolve->traverse($source), $relative));
+        }
         $declarations = [
             ...$finder->findInstanceOf($source, Node\Stmt\Use_::class),
             ...$finder->findInstanceOf($source, Node\Stmt\GroupUse::class),
@@ -119,12 +138,50 @@ try {
     sort($configuration);
     echo json_encode([
         'symbols' => $symbols, 'commands' => $commands, 'configuration' => $configuration,
+        'configuration_calls' => $calls,
         'core_imports' => $imports,
     ],
         JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR).PHP_EOL;
 } catch (Throwable $error) {
     fwrite(STDERR, 'Extension inventory refused: '.$error->getMessage().PHP_EOL);
     exit(1);
+}
+
+/**
+ * @param  array<Node>  $tree
+ * @return list<array{path: string, line: int, function: string, key: ?string}>
+ */
+function extensionConfigurationCalls(NodeFinder $finder, array $tree, string $path): array
+{
+    $calls = [];
+    foreach ($finder->findInstanceOf($tree, Node\Expr\FuncCall::class) as $call) {
+        if (! $call->name instanceof Node\Name || $call->isFirstClassCallable()) {
+            continue;
+        }
+
+        $function = $call->name->toLowerString();
+        if (! in_array($function, ['config', 'env', 'getenv'], true)) {
+            continue;
+        }
+
+        // A named default can precede the key. Never copy defaults or render expressions.
+        $parameter = $function === 'getenv' ? 'name' : 'key';
+        $key = null;
+        foreach ($call->getArgs() as $index => $argument) {
+            if ($argument->unpack) {
+                continue;
+            }
+            $isKey = $argument->name === null ? $index === 0 : $argument->name->toString() === $parameter;
+            if ($isKey && $argument->value instanceof Node\Scalar\String_) {
+                $key = $argument->value->value;
+                break;
+            }
+        }
+
+        $calls[] = ['path' => $path, 'line' => $call->getStartLine(), 'function' => $function, 'key' => $key];
+    }
+
+    return $calls;
 }
 
 /**
