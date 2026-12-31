@@ -253,6 +253,8 @@ foreach ($app->make('router')->getRoutes() as $route) {
         'constraints' => $route->wheres,
         'action' => $route->getActionName(),
         'middleware' => $route->middleware(),
+        'excluded' => $route->excludedMiddleware(),
+        'resolved' => $app->make('router')->gatherRouteMiddleware($route),
     ];
 }
 $keys = [];
@@ -290,8 +292,21 @@ exit "$status"
 The console boot covers matching binding and deferred service keys plus two
 known instance keys. Check HTTP-only registrations, new
 `instance()` calls, aliases, lifetimes and request-time registrations separately.
-The route comparison covers declared middleware. Exercise authorization with
-real requests and review controller middleware and closure bodies separately.
+Compare all three middleware fields. A group can keep its name while its
+members change order. That changes only the resolved list. A route can
+also exclude middleware that the group does not yet contain. That change
+appears only in the exclusions and can affect a later package upgrade.
+
+Gathering middleware can instantiate controllers. The resolved list shows
+the router’s ordered stack after group expansion and exclusions. Review
+global HTTP middleware and closure bodies separately, and exercise
+authorization with real requests.
+
+On [0c073b1a](https://github.com/adamgreenwell/kitsune/commit/0c073b1a1d3f456638d28209d0126f4140980de0),
+all eight profiles kept the same route order, exclusions and resolved
+middleware across the three cache states. Each Commerce profile had
+54 routes with exclusions. Where the Site API was registered, all twelve
+routes resolved Site selection before Site API authentication.
 
 On [712ff09c](https://github.com/adamgreenwell/kitsune/commit/712ff09c152335adad166046a8ea79cf17538b96)
 with Laravel 13.50.0 and Filament 5.12.7, the development skeleton had 76
