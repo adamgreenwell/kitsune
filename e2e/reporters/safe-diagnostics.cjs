@@ -64,17 +64,49 @@ function staffSetup(attachments = []) {
     }
 }
 
+function completedBoundary(result, variant) {
+    const evidence = boundary(result.attachments);
+    return evidence?.variant === variant && evidence.stage === 'complete' && evidence.page === 'reader-account'
+        && evidence.component_ready && evidence.panel_redirects?.length === 3 && evidence.panel_redirects.every(Boolean)
+        && evidence.rejection_visible && evidence.reader_account_accessible;
+}
+
 class SafeDiagnostics {
     constructor(options = {}) {
         this.outputDir = options.outputDir || path.join(ROOT, 'playwright-diagnostics');
         this.attempts = [];
+        this.variants = new Map();
+        this.coverage = {
+            normal: { selected: 0, first_passes: 0 },
+            'delayed-password': { selected: 0, first_passes: 0 },
+        };
         this.total = 0;
         this.omitted = 0;
     }
 
+    // Record the selected variants before tests can add runtime annotations.
+    onBegin(_config, suite) {
+        for (const test of suite.allTests()) {
+            if (path.resolve(test.location.file) !== path.join(ROOT, 'e2e/readers.spec.js')) continue;
+            const annotations = test.annotations.filter(({ type }) => type === 'reader-staff-boundary');
+            if (annotations.length !== 1 || !VARIANTS.has(annotations[0].description)) continue;
+            const variant = annotations[0].description;
+            this.variants.set(test.id, variant);
+            const counts = this.coverage[variant];
+            counts.selected = integer(counts.selected + 1, 1000000);
+        }
+    }
+
     onTestEnd(test, result) {
         this.total = integer(this.total + 1, 1000000);
-        if (result.status === 'passed' && result.retry === 0) return;
+        if (result.status === 'passed' && result.retry === 0) {
+            const variant = this.variants.get(test.id);
+            if (variant && completedBoundary(result, variant)) {
+                const counts = this.coverage[variant];
+                counts.first_passes = integer(counts.first_passes + 1, 1000000);
+            }
+            return;
+        }
         if (this.attempts.length >= 128) { this.omitted++; return; }
         const relative = path.relative(ROOT, test.location.file).replaceAll(path.sep, '/');
         const row = {
@@ -94,7 +126,11 @@ class SafeDiagnostics {
     }
 
     onEnd(result) {
-        const report = { version: 1, status: STATUSES.has(result.status) ? result.status : 'unknown', total_attempts: this.total, omitted: this.omitted, attempts: this.attempts };
+        const report = {
+            version: 1, status: STATUSES.has(result.status) ? result.status : 'unknown',
+            total_attempts: this.total, reader_staff: this.coverage,
+            omitted: this.omitted, attempts: this.attempts,
+        };
         let text = JSON.stringify(report, null, 2) + '\n';
         while (Buffer.byteLength(text) > 65536 && report.attempts.length) {
             report.attempts.pop(); report.omitted++;
