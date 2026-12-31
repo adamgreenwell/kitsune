@@ -54,6 +54,7 @@ use Kitsune\Core\Models\FieldStorage;
 use Kitsune\Core\Models\ImportActionReceipt;
 use Kitsune\Core\Models\ImportExecution;
 use Kitsune\Core\Models\ImportMapping;
+use Kitsune\Core\Models\ImportMediaReservation;
 use Kitsune\Core\Models\ImportSource;
 use Kitsune\Core\Models\Org;
 use Kitsune\Core\Models\Site;
@@ -224,7 +225,10 @@ it('previews and replays a host-registered migration adapter with private media'
     try {
         $path = $root.'/source.fixture';
         $approvalPath = $root.'/approval.json';
-        $image = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXWQAAAAASUVORK5CYII=', true);
+        // White and black 1x1 PNGs with valid chunk checksums and equal byte counts.
+        $image = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGP4/x8AAwAB//wl3FEAAAAASUVORK5CYII=', true);
+        $replacement = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNg+A8AAQIBAEK+vGgAAAAASUVORK5CYII=', true);
+        expect($replacement)->not->toBe($image)->and(strlen($replacement))->toBe(strlen($image));
         $card = [
             'id' => '0042', 'title' => 'Fixture device', 'slug' => 'fixture-device', 'image_id' => '17',
             'size' => strlen($image), 'sha256' => hash('sha256', $image), 'complete' => true,
@@ -271,10 +275,28 @@ it('previews and replays a host-registered migration adapter with private media'
             ->and(ImportSource::count())->toBe(0)->and(Entry::count())->toBe(0)->and($disk->allFiles())->toBe([]);
 
         file_put_contents($path, $source);
+        file_put_contents($root.'/photo.png', $replacement);
+        [$held, $changed] = $run('preview', $input);
+        $mismatch = ImportPlan::restore($changed);
+        expect($held)->toBe(1)->and($mismatch->complete)->toBeFalse()
+            ->and($mismatch->findings)->toBe([['position' => 2, 'code' => 'unavailable-media-asset']])
+            ->and(ImportSource::count())->toBe(0)->and(Entry::count())->toBe(0)->and($disk->allFiles())->toBe([]);
+
+        // The replacement is admissible under its own digest.
+        file_put_contents($path, json_encode(array_replace($card, ['sha256' => hash('sha256', $replacement)]), JSON_THROW_ON_ERROR));
+        [$status, $other] = $run('preview', $input);
+        $alternative = ImportPlan::restore($other);
+        expect($status)->toBe(0)->and($alternative->complete)->toBeTrue()
+            ->and($alternative->media[0]->sha256)->toBe(hash('sha256', $replacement))
+            ->and(ImportSource::count())->toBe(0)->and(Entry::count())->toBe(0)->and($disk->allFiles())->toBe([]);
+
+        file_put_contents($path, $source);
+        file_put_contents($root.'/photo.png', $image);
         [$status, $bytes] = $run('preview', $input);
         unlink($path);
         $plan = ImportPlan::restore($bytes);
-        expect($status)->toBe(0)->and($opens)->toBe(3)->and($plan->complete)->toBeTrue()
+        expect($status)->toBe(0)->and($opens)->toBe(5)->and($plan->complete)->toBeTrue()
+            ->and($plan->media[0]->sha256)->toBe(hash('sha256', $image))
             ->and($plan->sourceAddress)->toBeNull()
             ->and(json_decode($bytes, true, flags: JSON_THROW_ON_ERROR)['snapshot_sha256'])->toBe(hash('sha256', $source))
             ->and($plan->coverage)->toBe(['content', 'media', 'schema', 'former_addresses'])
@@ -285,9 +307,30 @@ it('previews and replays a host-registered migration adapter with private media'
         file_put_contents($approvalPath, $bytes);
         $approval = ['--approval' => $plan->digest()];
         expect($run('digest', []))->toBe([0, $plan->digest().PHP_EOL]);
-        expect($run('stage-media', $approval + ['--media-root' => $root])[0])->toBe(0);
+        $stage = $approval + ['--media-root' => $root];
+        file_put_contents($root.'/photo.png', $replacement);
+        [$refused, $reason] = $run('stage-media', $stage);
+        [$status, $progress] = $run('status', $approval);
+        $pending = json_decode($progress, true, flags: JSON_THROW_ON_ERROR);
+        $reservation = ImportMediaReservation::query()->sole();
+        expect($reservation->staged)->toBeFalse()->and($reservation->path)->not->toBeNull()
+            ->and($reservation->content_sha256)->toBe($card['sha256'])->and($disk->allFiles())->toBe([]);
+        [$premature, $message] = $run('apply', $approval);
+        expect($refused)->toBe(1)->and($reason)->toContain('differs from the approved bytes')
+            ->and($status)->toBe(0)->and($pending['state'])->toBe('active')
+            ->and($pending['media'][0]['outcome'])->toBe('pending')
+            ->and($premature)->toBe(1)->and($message)->toContain('Stage the approved media')
+            ->and(Entry::count())->toBe(0)->and(ImportMapping::count())->toBe(0)->and($disk->allFiles())->toBe([]);
+
+        file_put_contents($root.'/photo.png', $image);
+        $staged = $run('stage-media', $stage);
+        file_put_contents($root.'/photo.png', $replacement);
+        expect($staged[0])->toBe(0)->and($run('stage-media', $stage))->toBe($staged)
+            ->and(ImportExecution::count())->toBe(1)->and(ImportMediaReservation::query()->sole()->id)->toBe($reservation->id)
+            ->and($reservation->fresh()->staged)->toBeTrue()->and($disk->allFiles())->toBe([$reservation->path])
+            ->and($disk->get($reservation->path))->toBe($image);
         $applied = $run('apply', $approval);
-        expect($applied[0])->toBe(0)->and($run('apply', $approval))->toBe($applied)->and($opens)->toBe(3);
+        expect($applied[0])->toBe(0)->and($run('apply', $approval))->toBe($applied)->and($opens)->toBe(5);
         [$status, $redirectOutput] = $run('plan-redirects', $approval);
         expect($status)->toBe(1)->and($redirectOutput)->toContain('confirmed source URL');
         $entry = Entry::where('slug', 'fixture-device')->sole();
