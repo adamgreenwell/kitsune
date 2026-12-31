@@ -152,6 +152,15 @@ A separate test checks the runtime defaults on the listed first-party methods.
 Keep that check in sync when adding a default. The list tracks the proposal
 while the v1.2 selection remains open.
 
+The same suite checks the proposed properties against the first-party runtime.
+For example, a theme can receive a null `ThemeView::$entry`, and the class makes
+its properties readonly. Review changes to either guarantee. For blueprints,
+review both the names and backing values of `OnCollision` cases. A new case
+can break an exhaustive `match`, and a renamed value can change the recorded
+declaration. The four proposed scope attributes target classes only
+and cannot repeat.
+These checks leave the standalone source survey free of package execution.
+
 Review the visible members of each candidate interface and trait even when
 their signatures use only PHP scalar types. Adding a required method to
 `ThemeViewSelection`, for example, would break every existing implementation.

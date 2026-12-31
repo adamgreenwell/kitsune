@@ -9,6 +9,10 @@
 declare(strict_types=1);
 
 use Kitsune\Core\Blueprints\OnCollision;
+use Kitsune\Core\Tenancy\Attributes\OrgScoped;
+use Kitsune\Core\Tenancy\Attributes\OrgScopedThroughPivot;
+use Kitsune\Core\Tenancy\Attributes\SiteScoped;
+use Kitsune\Core\Tenancy\Attributes\Unscoped;
 use Symfony\Component\Process\Process;
 
 function extensionSourceSurvey(): array
@@ -158,6 +162,71 @@ it('reviews the members a candidate interface or trait puts on consumers', funct
         'Kitsune\Core\Tenancy\Concerns\EnforcesScope::newEloquentBuilder' => ['method', 'public', null],
         'Kitsune\Core\Tenancy\Concerns\EnforcesScope::withoutScopeBecause' => ['method', 'public', null],
         'Kitsune\Core\Themes\ThemeViewSelection::forRender' => ['method', 'public', 'method'],
+    ]);
+});
+
+it('reviews the types and mutability of proposed extension properties', function (): void {
+    $properties = [
+        'Kitsune\Core\Blueprints\Declarations\EntryTypeDeclaration::$fields' => 'array',
+        'Kitsune\Core\Themes\ThemeView::$direction' => 'string',
+        'Kitsune\Core\Themes\ThemeView::$entry' => '?array',
+        'Kitsune\Core\Themes\ThemeView::$homePath' => 'string',
+        'Kitsune\Core\Themes\ThemeView::$hostData' => 'array',
+        'Kitsune\Core\Themes\ThemeView::$locale' => 'string',
+        'Kitsune\Core\Themes\ThemeView::$siteName' => 'string',
+    ];
+    $selected = array_keys(proposedExtensionKinds(), 'property', true);
+    sort($selected);
+    expect($selected)->toBe(array_keys($properties));
+
+    // A readonly class makes every property readonly, even when a promoted
+    // parameter has no readonly keyword. Check the effective runtime flags.
+    foreach ($properties as $name => $type) {
+        [$owner, $member] = explode('::$', $name);
+        $property = new ReflectionProperty($owner, $member);
+        expect($property->getDeclaringClass()->getName())->toBe($owner)
+            ->and($property->isPublic())->toBeTrue()
+            ->and($property->isStatic())->toBeFalse()
+            ->and($property->isReadOnly())->toBeTrue()
+            ->and((string) $property->getType())->toBe($type);
+    }
+});
+
+it('reviews proposed blueprint cases and the values stored for them', function (): void {
+    $exports = proposedExtensionKinds();
+    expect(array_keys($exports, 'enum', true))->toBe([OnCollision::class]);
+
+    $cases = [];
+    foreach (OnCollision::cases() as $case) {
+        $cases[OnCollision::class.'::'.$case->name] = $case->value;
+    }
+    ksort($cases);
+    $selected = array_keys($exports, 'enum_case', true);
+    sort($selected);
+    expect($cases)->toBe([
+        OnCollision::class.'::Fail' => 'fail',
+        OnCollision::class.'::Skip' => 'skip',
+    ])->and($selected)->toBe(array_keys($cases));
+});
+
+it('reviews where the proposed scope attributes can be applied', function (): void {
+    $targets = [];
+    foreach (array_keys(proposedExtensionKinds(), 'class', true) as $name) {
+        $attributes = (new ReflectionClass($name))->getAttributes(Attribute::class);
+        if ($attributes === []) {
+            continue;
+        }
+
+        expect($attributes)->toHaveCount(1);
+        $targets[$name] = $attributes[0]->newInstance()->flags;
+    }
+
+    ksort($targets);
+    expect($targets)->toBe([
+        OrgScoped::class => Attribute::TARGET_CLASS,
+        OrgScopedThroughPivot::class => Attribute::TARGET_CLASS,
+        SiteScoped::class => Attribute::TARGET_CLASS,
+        Unscoped::class => Attribute::TARGET_CLASS,
     ]);
 });
 
