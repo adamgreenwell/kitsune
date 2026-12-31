@@ -17,12 +17,9 @@ use Kitsune\Core\Http\Middleware\SetSiteLocale;
 use Kitsune\Core\Readers\ReaderRoutes;
 
 /*
- * The public placeholder. The admin is Kitsune's first release and lives under the panel's
- * own path; a public site that renders entries is theming, which ADR-011 moved to v1.1.
- * `WelcomeController` says so on the page, and links to the admin.
- *
- * It also earns its place by being something a browser can actually assert on (ADR-024): it
- * reports that the framework boots and that kitsune/core is installed and resolvable.
+ * The stock placeholder appears when no theme renders the homepage. Only local and testing
+ * environments include the admin link and runtime details. The browser smoke test (ADR-024)
+ * uses those details to verify that the framework boots and kitsune/core resolves.
  */
 /*
  * ⚠️ `SetSiteLocale` RUNS HERE TOO, even though `/` addresses no site. Review found the gap:

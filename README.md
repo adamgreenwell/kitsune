@@ -234,10 +234,12 @@ way and writing nothing ([ADR-039](docs/decision-log.md)). Seed receipts also re
 changed type or entered trash. Reverse never deletes that content or unlocks its fields; data-free seed bookkeeping
 goes only with a successful ordinary schema reverse.
 
-⚠️ **The public side is a placeholder, and that is the plan rather than a gap.** `http://127.0.0.1:8000/` and a
-site's own path, such as `/publisher`, render one page that says so and links to the admin — nothing public renders
-an entry yet; a reader's account pages are the only other public pages. Kitsune's first release is the admin; a
-public site that renders entries is theming, which ADR-011 in the [decision log](docs/decision-log.md) moved to v1.1.
+**The default public page is a placeholder.** On a fresh install, editors work in the admin.
+Open `/admin/login` directly unless the host has changed the panel path. Only the `local` and
+`testing` environments show a panel link and runtime details on the stock welcome page.
+Use `APP_ENV=production` and `APP_DEBUG=false` for a public deployment. Control access to the
+admin separately. A Site with a [selected Blade theme](docs/blade-themes.md) uses its own
+templates. Public theming remains provisional through v1.1.
 
 ### Running the tests
 
