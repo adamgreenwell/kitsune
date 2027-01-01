@@ -73,6 +73,14 @@ class PluginReview(unittest.TestCase):
         self.assertEqual(report["issues"], [])
         self.assertEqual(report["review"], [])
 
+    def test_manifest_must_include_the_shared_template_scope(self):
+        manifest = json.loads(self.files["composer.json"])
+        manifest["extra"]["kitsune"]["scoping"] = ["site"]
+        self.files["composer.json"] = json.dumps(manifest).encode()
+        report = self.inspect(1)
+        self.assertIn(("src/NoteTemplate.php", "model-scope-outside-manifest"),
+                      [(issue["file"], issue["rule"]) for issue in report["issues"]])
+
     def test_missing_enforcement(self):
         path = "src/Note.php"
         self.files[path] = self.files[path].replace(b"use EnforcesScope;", b"")

@@ -35,14 +35,27 @@ when the extension supports that behavior.
 
 ## Run the example
 
-The example models a Site-scoped learning note with its own table and module
-manifest. [NoteRules](examples/scope-notes/src/NoteRules.php) uses the scoped
+The example module declares both `org` and `site` in its Composer manifest.
+Each Site owns its learning notes. All Sites in one Org share note templates.
+
+| Operation | Owning Site | Sibling Site | Site in another Org |
+| --- | --- | --- | --- |
+| Select the note | Yes | No | No |
+| Reuse the note slug | No | Yes | Yes |
+| Select the template | Yes | Yes | No |
+| Reuse the template slug | No | No | Yes |
+
+[NoteRules](examples/scope-notes/src/NoteRules.php) uses the scoped
 validation factories. A duplicate slug fails on the owning Site. A sibling Site
 and a Site in another Org can each reuse it. Only the owning Site can validate
 the original note ID. The [example tests](examples/scope-notes/tests/NoteScopeTest.php)
 also check that an Org alone or a missing context cannot select the note.
-Validate after establishing the active Site and check permission before acting
-on a selection.
+[NoteTemplateRules](examples/scope-notes/src/NoteTemplateRules.php) uses the
+same rules with an Org-scoped model. The tests use `assertOrgIsolation()` for
+both the lookup and the selection. They also update a template through a fresh
+query from a sibling Site and verify that a foreign Org cannot update it.
+The template table enforces uniqueness on `(org_id, slug)` and the note table
+uses `(site_id, slug)`. Check permission separately before acting on a selection.
 
 From a trusted Kitsune checkout with development dependencies installed,
 
