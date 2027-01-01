@@ -153,6 +153,35 @@ it('does not publish author packages before the stable v1.2 floor', function (st
     ['v1.2.0-RC.1', 'plugin-guidelines'],
 ]);
 
+it('refuses an absent, malformed or premature minimum for author packages even with a reviewed pair', function (string $package, string|false $minimum): void {
+    $mirror = $this->dir.'/'.$package.'.git';
+    splitGit($this->dir, 'init', '--quiet', '--bare', '--initial-branch=main', $mirror);
+    $manifest = json_encode(['name' => 'kitsune/'.$package, 'require' => ['kitsune/core' => '1.1.9']], JSON_THROW_ON_ERROR);
+    $release = splitCommit($this->source, 'packages/'.$package.'/composer.json', $manifest, 'Prepare an early author package');
+
+    $run = splitPublish($this->source, $mirror, 'v1.1.9', $release, $package, [
+        'MIN_TAG' => $minimum,
+        'REVIEWED_SDK_TAG' => 'v1.1.9',
+        'REVIEWED_CORE_REQUIREMENT' => '1.1.9',
+    ]);
+
+    expect(splitGit($mirror, 'for-each-ref'))->toBe('')
+        ->and($run->getExitCode())->toBe(1)
+        ->and($run->getErrorOutput())->toContain('MIN_TAG');
+})->with(['plugin-sdk', 'plugin-guidelines'])->with([false, '', 'v0.9.0', 'v1.1.9', 'v1.2.0-RC.1', 'v1.02.0']);
+
+it('respects a later configured minimum for author packages', function (string $minimum): void {
+    $mirror = $this->dir.'/plugin-guidelines.git';
+    splitGit($this->dir, 'init', '--quiet', '--bare', '--initial-branch=main', $mirror);
+    $release = splitCommit($this->source, 'packages/plugin-guidelines/composer.json', '{"name":"kitsune/plugin-guidelines"}', 'Add guidelines');
+
+    $run = splitPublish($this->source, $mirror, 'v1.2.0', $release, 'plugin-guidelines', ['MIN_TAG' => $minimum]);
+
+    expect($run->isSuccessful())->toBeTrue($run->getErrorOutput())
+        ->and($run->getOutput())->toContain('publication starts at '.$minimum)
+        ->and(splitGit($mirror, 'for-each-ref'))->toBe('');
+})->with(['v1.10.0', 'v18446744073709551616.0.0']);
+
 it('accepts later release versions above the author floor', function (string $tag): void {
     $guidelinesMirror = $this->dir.'/plugin-guidelines.git';
     splitGit($this->dir, 'init', '--quiet', '--bare', '--initial-branch=main', $guidelinesMirror);

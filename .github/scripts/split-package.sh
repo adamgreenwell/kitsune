@@ -12,7 +12,7 @@
 #   SOURCE_SHA   the monorepo commit that tag points at
 #   PREFIX       the package's directory, e.g. packages/core
 #   REMOTE       where the mirror lives: a URL carrying the token in CI, a path in the tests
-#   MIN_TAG      optional first stable tag for this package (author packages start at v1.2.0)
+#   MIN_TAG      first stable tag (required for plugin-sdk and plugin-guidelines, v1.2.0 or later)
 #   REVIEWED_SDK_TAG           SDK release tag covered by the reviewed pair
 #   REVIEWED_CORE_REQUIREMENT  exact stable Core requirement covered by the reviewed pair
 #   MAIN_REF     this clone's view of the monorepo's main branch, e.g. origin/main
@@ -72,22 +72,41 @@ else
   exit 1
 fi
 
-if [[ -n "$MIN_TAG" ]]; then
-  if [[ ! "$MIN_TAG" =~ ^v${number}\.${number}\.${number}$ ]]; then
-    echo "Refusing to publish: MIN_TAG must be a stable vX.Y.Z release." >&2
+# Both arguments have validated decimal components without leading zeros. Compare lengths
+# then digits so a version component cannot wrap around in shell arithmetic.
+before_stable() {
+  local LC_ALL=C version=${1#v} i
+  local -a candidate minimum
+  IFS=. read -r -a candidate <<< "${version%%-*}"
+  IFS=. read -r -a minimum <<< "${2#v}"
+  for i in 0 1 2; do
+    if (( ${#candidate[i]} != ${#minimum[i]} )); then
+      (( ${#candidate[i]} < ${#minimum[i]} ))
+      return
+    fi
+    if [[ "${candidate[i]}" != "${minimum[i]}" ]]; then
+      [[ "${candidate[i]}" < "${minimum[i]}" ]]
+      return
+    fi
+  done
+  [[ "$version" == *-* ]]
+}
+
+if [[ -n "$MIN_TAG" && ! "$MIN_TAG" =~ ^v${number}\.${number}\.${number}$ ]]; then
+  echo "Refusing to publish: MIN_TAG must be a stable vX.Y.Z release." >&2
+  exit 1
+fi
+
+if [[ "$package" == plugin-sdk || "$package" == plugin-guidelines ]]; then
+  if [[ -z "$MIN_TAG" ]] || before_stable "$MIN_TAG" v1.2.0; then
+    echo "Refusing to publish $package: set MIN_TAG to v1.2.0 or later." >&2
     exit 1
   fi
+fi
 
-  tag_version=${TAG#v}
-  tag_version=${tag_version%%-*}
-  IFS=. read -r tag_major tag_minor tag_patch <<< "$tag_version"
-  floor_version=${MIN_TAG#v}
-  IFS=. read -r floor_major floor_minor floor_patch <<< "$floor_version"
-  if (( tag_major < floor_major || (tag_major == floor_major && tag_minor < floor_minor) || (tag_major == floor_major && tag_minor == floor_minor && tag_patch < floor_patch) )) \
-    || [[ "$TAG" == "$MIN_TAG"-* ]]; then
-    echo "Skipping $PREFIX at $TAG: publication starts at $MIN_TAG."
-    exit 0
-  fi
+if [[ -n "$MIN_TAG" ]] && before_stable "$TAG" "$MIN_TAG"; then
+  echo "Skipping $PREFIX at $TAG: publication starts at $MIN_TAG."
+  exit 0
 fi
 
 if [[ "$package" == plugin-sdk && "$TAG" != "$REVIEWED_SDK_TAG" ]]; then
