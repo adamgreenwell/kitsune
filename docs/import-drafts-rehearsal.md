@@ -55,6 +55,12 @@ php artisan kitsune:import-drafts apply review.json --org=demo --site=catalogue 
 php artisan kitsune:import-drafts status review.json --org=demo --site=catalogue --approval="$approved_digest"
 ```
 
+Report commands use the source, format, type mappings, completeness decision and media inventory
+from the saved preview. If you supply `--source` with a draft report, it must match the saved source key exactly.
+Omit `--format`, `--type`, `--complete` and `--media-manifest`
+when working from a report. To change these inputs, preview again and review the new digest.
+Only `preview` and `stage-media` accept `--media-root`. Apply uses the staged copy.
+
 Use `--complete` when the input covers the intended import. Review the planned actions and findings
 before approving the digest. `summarize` reads either a complete or a held report for the selected
 Site. It counts planned draft actions, media descriptors, blocking findings, and source notices.
