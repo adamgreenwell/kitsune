@@ -11606,6 +11606,38 @@ image 4,728 pixels wide. We have no viewer decode time for that file.
 After revocation the same signed-in session received HTTP 403 for both
 the list and a previously accessible preview. We removed the test account.
 
+**Checking the browser memory API locally, 2027-01-01 (#219).** A before/after
+reading from `performance.measureUserAgentSpecificMemory()` cannot establish
+the page peak during a private preview. The [API estimates application memory](https://developer.mozilla.org/en-US/docs/Web/API/Performance/measureUserAgentSpecificMemory).
+For the 64 MiB PNG the median estimate changed by less than 0.11 MiB for
+both roles, while the isolated browser container grew by over 250 MiB at peak.
+
+| Trial | Owner API change (MiB) | Viewer API change (MiB) | Owner container peak increase (MiB) | Viewer container peak increase (MiB) |
+|---|---:|---:|---:|---:|
+| Idle | −0.026 | −0.110 | 5.41 | 5.99 |
+| 4,000,000-byte JPEG | 0.099 | 0.137 | 42.03 | 32.90 |
+| 64 MiB PNG | 0.103 | 0.050 | 259.57 | 257.40 |
+
+Each cell is the median of three trials per role and file, including idle
+controls. We rotated the order across three rounds. The first round and
+the two repeats ran in separate containers. Each trial used a
+fresh Chromium 159.0.8154.6 browser against the local DAM fixture at `d75890fe`.
+The browser applied same-origin opener and require-corp embedder policies to
+its copy of the Assets document to enable cross-origin isolation. Stage was
+unchanged. Each press fetched one private original. Idle trials fetched none.
+
+After the first API reading, we sampled the browser container’s
+`memory.current` at a target interval of 5 ms (largest observed gap 61 ms).
+We took the median of the first half-second as each trial’s baseline.
+We requested the second reading two seconds after decode and two animation
+frames, or 2.9 seconds after baseline for idle controls. Sampling continued
+until the reading returned, so the observation windows varied in length.
+
+The peak increase is the highest sample after baseline minus that trial’s
+baseline. This includes other browser processes and the measurement harness.
+Sampling can miss brief peaks.
+Keep the two measures separate and retain manual loading.
+
 **Still owed.** Measure whole-page memory on Stage for the 4 MB JPEG
 and 64 MiB PNG. The browser did not expose `measureUserAgentSpecificMemory()`
 during the viewer run. Keep automatic loading off pending review.
