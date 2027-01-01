@@ -30,7 +30,11 @@ a Site-scoped `Note` model. Its `NoteRules` class checks a new slug with
 `Rule::scopedUnique(Note::class, 'slug')` and a selected note ID with
 `Rule::scopedExists(Note::class, 'id')`. Use `bail` and check the input type before
 the database rule. Test that another Site can reuse the slug but cannot select
-the original note. Authorize the operation separately.
+the original note. For a shared resource, follow the example’s Org-scoped
+`NoteTemplate` and `NoteTemplateRules`. A sibling Site can select that template
+and cannot reuse its slug. A foreign Org can reuse the slug and cannot select
+the template. Use the SDK’s `assertOrgIsolation()` for the lookup and selection.
+Authorize the operation separately.
 
 Bare Laravel `unique` and `exists` rules use table queries that miss
 Eloquent scope. This applies to validation strings, Laravel’s rule builders, and
