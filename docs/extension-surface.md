@@ -130,9 +130,22 @@ direct interfaces in `implements` and directly used `traits`. For backed enums,
 `backing_type` records `int` or `string`. Other declarations report `null`.
 Adding a parent interface to `ThemeViewSelection` can require new methods
 from existing themes even when `forRender()` stays unchanged. The proposal
-test checks these declarations against the review list. Follow each named
-dependency to review inherited members, nested traits and trait adaptations
-separately. The survey parses source without loading these dependencies.
+test checks these declarations against the review list. The survey parses
+source without loading the surveyed packages.
+
+Review `trait_adaptations` alongside `traits`. Each `insteadof` rule names the
+chosen trait and method and lists the excluded traits in `instead_of`.
+An `as` rule records the optional `alias` and `modifier`. A null
+`trait` means the source omitted the qualifier. A null `alias` means the
+rule changes the original method. Follow parent classes, interfaces and
+nested traits separately to review inherited members. The survey records
+direct rules in source order.
+
+For example, Commerce's `OrderAllocation` uses both `EnforcesScope` and
+`ReadsOrderRows`. The rule selects `ReadsOrderRows::newEloquentBuilder()`.
+The inventory test checks the reviewed rules, then loads each listed
+first-party model to verify which method PHP selects. These internal choices need
+review before the freeze. They grant no new extension guarantees.
 
 Check `static` before calling a method on the class. For example,
 `Rule::scopedUnique()` is static and its `defaulted_parameters` are `ignoreId`,
