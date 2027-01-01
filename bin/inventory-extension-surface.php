@@ -9,6 +9,7 @@
 declare(strict_types=1);
 
 use Kitsune\Release\ExtensionContract;
+use PhpParser\Modifiers;
 use PhpParser\Node;
 use PhpParser\NodeFinder;
 use PhpParser\NodeTraverser;
@@ -282,7 +283,11 @@ function extensionInternal(Node $node): bool
     return preg_match('~(?:^/\*\*|^\h*\*)\h*@internal(?=\s|\*/|$)|^(?:/\*\*|\h*\*)[^\r\n]*[.!?]\h+@internal\h*(?:\*/)?$~m', $node->getDocComment()?->getText() ?? '') === 1;
 }
 
-/** @return array{modifiers:list<string>, extends:list<string>, implements:list<string>, traits:list<string>, backing_type:?string} */
+/**
+ * @return array{modifiers:list<string>, extends:list<string>, implements:list<string>, traits:list<string>,
+ *     trait_adaptations:list<array{trait:?string, method:string, instead_of?:list<string>, alias?:?string, modifier?:?string}>,
+ *     backing_type:?string}
+ */
 function extensionDeclaration(Node\Stmt\ClassLike $symbol): array
 {
     $modifiers = [];
@@ -307,20 +312,32 @@ function extensionDeclaration(Node\Stmt\ClassLike $symbol): array
     $interfaces = $symbol instanceof Node\Stmt\Class_ || $symbol instanceof Node\Stmt\Enum_
         ? $symbol->implements
         : [];
+    $name = static fn (Node\Name $type): string => $type->toString();
     $traits = [];
+    $adaptations = [];
     foreach ($symbol->getTraitUses() as $use) {
         foreach ($use->traits as $trait) {
             $traits[] = $trait->toString();
         }
+        foreach ($use->adaptations as $rule) {
+            $source = ['trait' => $rule->trait?->toString(), 'method' => $rule->method->toString()];
+            if ($rule instanceof Node\Stmt\TraitUseAdaptation\Precedence) {
+                $adaptations[] = $source + ['instead_of' => array_map($name, $rule->insteadof)];
+            } elseif ($rule instanceof Node\Stmt\TraitUseAdaptation\Alias) {
+                $adaptations[] = $source + [
+                    'alias' => $rule->newName?->toString(),
+                    'modifier' => $rule->newModifier === null ? null : Modifiers::toString($rule->newModifier),
+                ];
+            }
+        }
     }
-
-    $name = static fn (Node\Name $type): string => $type->toString();
 
     return [
         'modifiers' => $modifiers,
         'extends' => array_map($name, $parents),
         'implements' => array_map($name, $interfaces),
         'traits' => $traits,
+        'trait_adaptations' => $adaptations,
         'backing_type' => $symbol instanceof Node\Stmt\Enum_ ? $symbol->scalarType?->toString() : null,
     ];
 }

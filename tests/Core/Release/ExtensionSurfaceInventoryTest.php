@@ -298,7 +298,7 @@ it('reviews inheritance and composition even when declared methods stay unchange
         $declarations[$name] = $symbol['declaration'];
     }
 
-    $plain = ['modifiers' => [], 'extends' => [], 'implements' => [], 'traits' => [], 'backing_type' => null];
+    $plain = ['modifiers' => [], 'extends' => [], 'implements' => [], 'traits' => [], 'trait_adaptations' => [], 'backing_type' => null];
     $final = array_replace($plain, ['modifiers' => ['final']]);
     $value = array_replace($plain, ['modifiers' => ['final', 'readonly']]);
     ksort($declarations);
@@ -360,7 +360,7 @@ enum Option implements Reader { use Helpers; }
 enum Status: int { case Ready = 1; }
 PHP);
     $symbols = $report['symbols'];
-    $plain = ['modifiers' => [], 'extends' => [], 'implements' => [], 'traits' => [], 'backing_type' => null];
+    $plain = ['modifiers' => [], 'extends' => [], 'implements' => [], 'traits' => [], 'trait_adaptations' => [], 'backing_type' => null];
     expect($symbols['Example\Combined']['declaration'])->toBe(array_replace($plain, [
         'extends' => ['Other\Reader', 'Other\Writer'],
     ]))->and($symbols['Example\Helpers']['declaration'])->toBe(array_replace($plain, [
@@ -370,6 +370,7 @@ PHP);
         'extends' => ['Other\Base'],
         'implements' => ['Example\Combined', 'Countable'],
         'traits' => ['Example\Helpers', 'Other\Support', 'Example\Extra'],
+        'trait_adaptations' => [],
         'backing_type' => null,
     ])->and($symbols['Example\Concrete']['declaration'])->toBe(array_replace($plain, [
         'modifiers' => ['final'],
@@ -379,6 +380,74 @@ PHP);
     ]))->and($symbols['Example\Status']['declaration'])->toBe(array_replace($plain, [
         'backing_type' => 'int',
     ]));
+});
+
+it('records resolved trait precedence and aliases in source order separately from declared members', function (): void {
+    $report = surveyExtensionFixture(<<<'PHP'
+        <?php
+        namespace Sample;
+        use External\{Source as Primary, Other as Secondary};
+
+        trait Adapter {
+            use Primary, Secondary, LocalReader {
+                Primary::read insteadof Secondary, LocalReader;
+                Secondary::read as protected fallback;
+                describe as private;
+                Primary::write as final;
+                reset as resetReader;
+            }
+        }
+        PHP);
+
+    $adapter = $report['symbols']['Sample\Adapter'];
+    expect($adapter['members'])->toBeEmpty()
+        ->and($adapter['declaration']['trait_adaptations'])->toBe([
+            ['trait' => 'External\Source', 'method' => 'read', 'instead_of' => ['External\Other', 'Sample\LocalReader']],
+            ['trait' => 'External\Other', 'method' => 'read', 'alias' => 'fallback', 'modifier' => 'protected'],
+            ['trait' => null, 'method' => 'describe', 'alias' => null, 'modifier' => 'private'],
+            ['trait' => 'External\Source', 'method' => 'write', 'alias' => null, 'modifier' => 'final'],
+            ['trait' => null, 'method' => 'reset', 'alias' => 'resetReader', 'modifier' => null],
+        ]);
+});
+
+it('requires review when a package changes which trait supplies the scoped builder', function (): void {
+    $choices = [];
+    foreach (extensionSourceSurvey()['symbols'] as $owner => $symbol) {
+        foreach ($symbol['declaration']['trait_adaptations'] as $rule) {
+            if (strcasecmp($rule['method'], 'newEloquentBuilder') === 0
+                || strcasecmp($rule['alias'] ?? '', 'newEloquentBuilder') === 0) {
+                $choices[$owner][] = $rule;
+            }
+        }
+    }
+
+    $expected = [];
+    foreach ([
+        'Kitsune\Commerce\Persistence\ReadsOrderRows' => [
+            'AccessAdjustmentEffect', 'AccessAdjustmentWork', 'AccessEffect', 'AccessReview', 'AccessReviewWork',
+            'AccessWork', 'CheckoutAttempt', 'FinancialObservation', 'FinancialRefund', 'FinancialWork',
+            'Order', 'OrderAccessToken', 'OrderAllocation', 'OrderClaim', 'OrderLine', 'OrderPrivacyWork',
+            'PaymentReceipt', 'PrivacyDelivery', 'PrivacyHold', 'PrivacyTransition', 'RefundAttempt', 'RefundObligation',
+        ],
+        'Kitsune\Commerce\Privacy\ReadsRetentionRows' => ['RetentionPolicy', 'RetentionPolicyActivation'],
+    ] as $trait => $models) {
+        foreach ($models as $model) {
+            $expected['Kitsune\\Commerce\\Models\\'.$model][] = [
+                'trait' => $trait,
+                'method' => 'newEloquentBuilder',
+                'instead_of' => ['Kitsune\Core\Tenancy\Concerns\EnforcesScope'],
+            ];
+        }
+    }
+    expect($choices)->toBe($expected);
+
+    // A model can also override the selected trait method with a declaration of its own.
+    foreach ($expected as $model => [$rule]) {
+        $actual = new ReflectionMethod($model, 'newEloquentBuilder');
+        $source = new ReflectionMethod($rule['trait'], 'newEloquentBuilder');
+        expect([$actual->getFileName(), $actual->getStartLine()])
+            ->toBe([$source->getFileName(), $source->getStartLine()], $model);
+    }
 });
 
 it('reviews the members a candidate interface or trait puts on consumers', function (): void {
