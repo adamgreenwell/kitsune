@@ -3876,6 +3876,48 @@ used the second 503 to model a lost acknowledgement after commit. It rolled back
 committed the second and recognized the third as a repeat, recording four receipts and four effects.
 The Kitsune receiver still needs concurrency, out-of-order state and end-to-end tests.
 
+**Concurrent receipt rehearsal, 2027-01-01 ([#234](https://github.com/adamgreenwell/kitsune/issues/234)).**
+A private prototype checked the four event shapes from the v1.7.6 payload builder with
+synthetic records and a local signing key. The test supplied the Site, link and credential
+generation. No HTTP endpoint, stored credentials or provider account participated.
+
+The prototype started a fresh transaction and locked the active link before reading
+receipts. It checked the Site, Org, provider Site and credential generation under that lock.
+The receipt carried the delivery UUID, sequence, event and a digest of the verified
+bytes. A second delivery claiming the same link and sequence with a different UUID
+received a conflict response. The ticket reference advanced only on a higher sequence.
+This depends on one provider endpoint per link and its immutable sequence stream.
+
+| Database | Isolation | Same-link trials | Other link timed out with fresh receipt tables | Other link timed out after deleting and reinserting keys |
+|---|---|---:|---:|---:|
+| PostgreSQL 17.12 | Read committed | 16 | 0/8 | 0/8 |
+| MySQL 8.4.7 | InnoDB repeatable read | 16 | 0/8 | 5/8 |
+| MariaDB 11.4.14 | InnoDB repeatable read, snapshot isolation off | 16 | 0/8 | 8/8 |
+
+On PHP 8.4 and 8.5, each engine ran four schedules with both table histories.
+The first worker paused after writing the receipt and ticket reference. A second
+worker used a short lock timeout to force a retry. The database lock views confirmed that the
+first connection blocked the retry. The first process stayed alive until the second
+finished. Database triggers counted committed changes to references.
+
+- After commit, an identical delivery received a duplicate acknowledgement without a second write.
+- A database constraint failure rolled back both writes. The waiting worker committed once.
+- A competing UUID claiming the same sequence received a conflict after the original committed.
+- A late creation at sequence three received a receipt and left the ticket closed at sequence four.
+
+While those workers contended, a different Site link attempted a delivery with a
+one-second lock timeout. All 13 timeouts occurred on receipt insertion after the
+fixture had deleted rows and reused keys. Each retry after release committed once,
+and a repeat produced no additional write. The fixture deliberately reused identifiers
+to test contention. Live link identifiers must remain immutable. A link lock cannot
+guarantee that another link will avoid a storage timeout. Keep the retryable response
+for that case and retain the original delivery identity on retry.
+
+These results cover the tested isolation levels and transaction order. SQLite used
+a separate immediate write transaction and serialized writers database-wide.
+The integrated receiver still needs tests with real link resolution, credential
+rotation, provider retries and recovery before activation.
+
 The [v1.7.6 visitor verifier](https://github.com/adamgreenwell/wayfindr/blob/v1.7.6/apps/server/app/Support/Visitors/VisitorIdentityVerification.php)
 and [integration routes](https://github.com/adamgreenwell/wayfindr/blob/v1.7.6/apps/server/routes/api.php)
 are unchanged from v1.7.2. The identity and privacy requirements above still block identified chat.
