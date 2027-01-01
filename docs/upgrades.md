@@ -440,7 +440,9 @@ package in the target manifest and staged Composer inventory. After core migrati
 run through the existing module upgrade command. The phase checks the new receipt versions and
 preserves each module's installed timestamp and enabled setting. A change to the module's installed files
 requires a changed Composer version so the target can defer that module's provider until its
-upgrade finishes. A lower module version or a switch between development and versioned module receipts
+upgrade finishes. Versioned modules must advance in SemVer order. For example, on the test
+channel, `1.0.0-1` precedes `1.0.0-alpha`, and changing only the build metadata after `+`
+does not advance a version. A lower module version or a switch between development and versioned module receipts
 requires a separately qualified transition. Earlier development bundles that record `dev-main` with a commit-specific signed
 version require an installer-specific transition before using this path with installed modules.
 

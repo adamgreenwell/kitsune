@@ -123,6 +123,18 @@ function stableSelfHostManifest(string $version, string $source, string $archive
         selfHostManifest($version, $source, $archive, $contents));
 }
 
+it('orders stable releases without truncating large numeric components', function (): void {
+    $release = fn (string $version): Manifest => Manifest::parse(stableSelfHostManifest(
+        $version, str_repeat('a', 40), 'app.tar.gz', 'bytes',
+    ));
+    $older = $release('v1.99999999999999999999.9');
+    $newer = $release('v1.100000000000000000000.0');
+
+    expect(fn () => $newer->requireUpgradeTarget($older))
+        ->toThrow(InvalidArgumentException::class, 'newer target version');
+    $older->requireUpgradeTarget($newer);
+});
+
 it('keeps valid stable plans distinct from installed archive and Docker image checks', function (): void {
     require_once dirname(__DIR__, 3).'/bin/release/SelfHostUpgradePlan.php';
     $origin = Manifest::parse(stableSelfHostManifest('v1.1.9+old', str_repeat('a', 40), 'app.tar.gz', 'bytes'));

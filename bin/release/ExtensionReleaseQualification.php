@@ -25,7 +25,7 @@ final readonly class ExtensionReleaseQualification
         $candidateVersion = $candidate->extensionContractVersion();
         $publishedVersion = $published?->extensionContractVersion();
         if ($published !== null) {
-            if ($publishedVersion === null || $candidateVersion === null || ! version_compare($publishedVersion, $candidateVersion, '<')) {
+            if ($publishedVersion === null || $candidateVersion === null || ReleaseVersion::compare($publishedVersion, $candidateVersion) >= 0) {
                 throw new InvalidArgumentException('Expected an earlier published stable extension contract version.');
             }
             $publishedMajor = explode('.', $publishedVersion, 2)[0];
