@@ -276,6 +276,29 @@ class Site extends Model implements RefusesCascadingDeletes, RequiresModelSave
         });
     }
 
+    /** @param array<array-key, mixed> $sites */
+    private static function validateAddressBatch(array $sites): void
+    {
+        if (! array_is_list($sites)) {
+            throw new InvalidArgumentException('A Site address batch must be a list of Sites.');
+        }
+
+        $seen = [];
+        foreach ($sites as $site) {
+            if (! $site instanceof self) {
+                throw new InvalidArgumentException('A Site address batch must be a list of Sites.');
+            }
+
+            // New Sites have no row ID yet. The list keeps each object alive for this check.
+            $id = spl_object_id($site);
+            if (isset($seen[$id])) {
+                throw new InvalidArgumentException('A Site may appear only once in an address batch.');
+            }
+
+            $seen[$id] = true;
+        }
+    }
+
     /**
      * @internal Candidate for the v1.2 extension contract.
      *
@@ -292,6 +315,7 @@ class Site extends Model implements RefusesCascadingDeletes, RequiresModelSave
             return [];
         }
 
+        self::validateAddressBatch($sites);
         $connection = $sites[0]->getConnection();
         if ($connection->transactionLevel() !== 0) {
             throw new RuntimeException('A Site address batch must start its own transaction.');

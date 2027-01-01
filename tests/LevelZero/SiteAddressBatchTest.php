@@ -115,6 +115,35 @@ it('refuses another Org, another connection, and duplicate rows before acquiring
         ->and(DB::table('site_host_claims')->pluck('canonical_host')->all())->toBe(['first.test']);
 });
 
+it('rejects malformed address batches before taking locks or notifying observers', function (string $shape): void {
+    $first = addressBatchSite('first', 'https://first.test');
+    $second = addressBatchSite('second', 'https://second.test');
+    $batch = match ($shape) {
+        'keyed' => ['first' => $first],
+        'sparse' => [0 => $first, 2 => $second],
+        'wrong first item' => [null, $first],
+        'wrong later item' => [$first, new stdClass],
+        'repeated new Site' => [$first, $first],
+    };
+
+    $queries = [];
+    DB::listen(function (QueryExecuted $query) use (&$queries): void {
+        $queries[] = $query->sql;
+    });
+    $saves = [];
+    Site::saving(function (Site $site) use (&$saves): void {
+        $saves[] = $site->handle;
+    });
+
+    expect(fn () => Site::saveAllInHostOrder($batch))->toThrow(InvalidArgumentException::class)
+        ->and($queries)->toBe([])
+        ->and($saves)->toBe([])
+        ->and(DB::transactionLevel())->toBe(0);
+
+    Site::saveAllInHostOrder([$first, $second]);
+    expect($saves)->toBe(['first', 'second']);
+})->with(['keyed', 'sparse', 'wrong first item', 'wrong later item', 'repeated new Site']);
+
 it('refuses an observer changing the prepared address or adding another Site write', function (string $observer): void {
     $site = addressBatchSite('original', 'https://original.test');
     $site->save();
