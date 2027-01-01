@@ -221,7 +221,21 @@ jobs:
             commerce-lifecycle) args+=(tests/CommerceLifecycle) ;;
             *) echo "Unknown MySQL test selection: $MYSQL_SUITE" >&2; exit 1 ;;
           esac
-          vendor/bin/pest --colors=always "${args[@]}"
+          vendor/bin/pest --colors=always --log-junit "$RUNNER_TEMP/tests.xml" "${args[@]}"
+
+      # Keep case identities even when Pest shortens several dataset names to the same line.
+      # Only the derived results leave the runner. Raw JUnit can include fixture values.
+      - name: Record commerce cases
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          php .github/scripts/commerce-evidence.php record "$RUNNER_TEMP/tests.xml" "${{ matrix.engine }}" "${{ matrix.suite }}" \
+            > "$RUNNER_TEMP/cases.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: commerce-${{ github.run_attempt }}-${{ matrix.php }}-${{ matrix.engine }}-${{ matrix.suite }}
+          path: ${{ runner.temp }}/cases.json
+          if-no-files-found: error
+          retention-days: 7
 
   # The ordinary engine services use setting 0. #263's setting-1 custody boundary must execute,
   # not silently skip. These two small jobs initialize their own disposable folding servers.
