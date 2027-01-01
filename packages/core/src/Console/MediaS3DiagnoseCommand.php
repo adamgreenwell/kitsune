@@ -104,6 +104,13 @@ final class MediaS3DiagnoseCommand extends Command
                 'write ACL' => ($base['options']['ACL'] ?? null) === 'bucket-owner-full-control' ? 'pass' : 'fail',
             ];
             if ($role === 'public') {
+                $checks['public object URL'] = S3BucketChecks::publicLink(
+                    static fn (string $path): string => $adapter->url($path),
+                    static fn (string $name, string $key): string => $client->getObjectUrl($name, $key),
+                    $bucket,
+                    $region,
+                    $prefix,
+                );
                 $checks['public cache-control'] = ($base['options']['CacheControl'] ?? null) === 'no-store' ? 'pass' : 'fail';
             }
 

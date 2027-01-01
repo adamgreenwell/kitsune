@@ -54,6 +54,12 @@ It reads bucket metadata without changing buckets or objects. If a read is denie
 resolve it before proceeding. Inspect the effective access policy and read headers from a stored object
 separately. Local-only installs exit successfully with a skip and need no adapter. For the rehearsal,
 confirm that the output includes the expected private or public bucket check table.
+
+The public object URL check compares Laravel’s link for a sample media path with the SDK’s unsigned HTTPS
+URL for the bucket and expected key. In `us-east-1` the global and regional bucket hosts match each other.
+A CDN or custom domain falls outside this direct profile. If the check fails, compare the URL, region and root. Including the
+root in both the URL and the disk configuration doubles it in the link. The check generates URLs locally
+without printing them or requesting an object. It cannot verify delivery or the configured endpoint’s identity.
 [AWS S3 operation permissions](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-with-s3-policy-actions.html)
 
 With disposable files and accounts on the intended provider path, record these checks separately from the diagnostic.

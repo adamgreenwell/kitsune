@@ -17,6 +17,48 @@ use Throwable;
 final class S3BucketChecks
 {
     /**
+     * Compare a generated media link with the SDK's unsigned URL for the expected key.
+     * Neither callback needs an object to exist. Keep URLs and SDK errors out of command output.
+     *
+     * @param  callable(string): string  $link
+     * @param  callable(string, string): string  $objectUrl
+     */
+    public static function publicLink(callable $link, callable $objectUrl, string $bucket, string $region, string $prefix): string
+    {
+        try {
+            $actual = $link('media/check');
+            $expected = $objectUrl($bucket, $prefix.'check');
+        } catch (Throwable) {
+            return 'unknown';
+        }
+
+        if (! str_starts_with($expected, 'https://')) {
+            return 'fail';
+        }
+
+        // Laravel concatenates a configured URL and the raw disk path. Encode spaces and UTF-8
+        // bytes as a browser would, without decoding delimiters or treating a plus as a space.
+        $actual = preg_replace_callback('/[ \x80-\xff]+/', static fn (array $match): string => rawurlencode($match[0]), $actual);
+        if ($actual === null) {
+            return 'unknown';
+        }
+
+        return self::canonicalHost($actual, $bucket, $region) === self::canonicalHost($expected, $bucket, $region)
+            ? 'pass' : 'fail';
+    }
+
+    private static function canonicalHost(string $url, string $bucket, string $region): string
+    {
+        // In us-east-1 either side can use the global host, depending on the SDK endpoint setting.
+        $global = "https://{$bucket}.s3.amazonaws.com/";
+        if ($region === 'us-east-1' && str_starts_with($url, $global)) {
+            return "https://{$bucket}.s3.us-east-1.amazonaws.com/".substr($url, strlen($global));
+        }
+
+        return $url;
+    }
+
+    /**
      * @param  callable(string): (array<string, mixed>|ArrayAccess<string, mixed>)  $read
      * @return array<string, string>
      */
