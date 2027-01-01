@@ -20,6 +20,27 @@ gh workflow run ci.yml --ref main -f "expected_sha=$candidate_sha"
 If the ref moved before dispatch, the scope job fails before starting the matrix. Record the successful
 run and its commit in the [release acceptance issue](https://github.com/adamgreenwell/kitsune/issues/220).
 
+### Compare commerce cases across engines
+
+Within seven days of a successful full run, download its ten commerce reports into a new directory.
+Use the reviewed commit, run ID and attempt number. For a PR the checkout is the tested merge commit.
+For a release use the dispatched candidate itself.
+
+```sh
+reports=$(mktemp -d)
+gh run download "$run_id" --pattern "commerce-$attempt-*" --dir "$reports"
+php .github/scripts/commerce-evidence.php compare "$reports" "$candidate_sha" "$run_id" "$attempt"
+```
+
+Each report lists pass or skip against SHA-256 of the JUnit class, one NUL byte and the full case name,
+including its dataset. The console shortens those names. Raw XML stays on the runner. The comparison
+combines the two MySQL jobs, requires the same cases across all engines and both PHP versions, and checks
+that every case passed on at least one engine per PHP version. If a partial rerun mixed attempts, run
+the full matrix again for acceptance. Keep the reports and comparison with the release evidence.
+
+Check required engine-specific results separately. A pass on SQLite cannot establish server-side locking,
+and fixture tests do not establish payment provider behavior or authorize live transactions.
+
 ## Signature and trust root
 
 The candidate format uses detached **RSA PKCS#1 v1.5 with SHA-256**, with a 3072–8192-bit RSA key.
