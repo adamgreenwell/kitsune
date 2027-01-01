@@ -263,8 +263,8 @@ final readonly class ImportJournal
 
         // Inspect the reader's own data before JSON normalization can round a
         // float or replace an object with the result of a custom serializer.
-        if (! self::stableValues($draft['values'] ?? [])) {
-            throw new InvalidArgumentException('Draft fields require plain JSON values and stable numbers.');
+        if (($problem = self::fieldValueProblem($draft['values'] ?? [])) !== null) {
+            throw new InvalidArgumentException($problem);
         }
 
         $action = ImportPlan::draft((object) ($draft + ['expected_revision_id' => null]));
@@ -280,17 +280,25 @@ final readonly class ImportJournal
         return $action;
     }
 
-    private static function stableValues(mixed $value, int $depth = 0): bool
+    private static function fieldValueProblem(mixed $value, int $depth = 0): ?string
     {
+        // PostgreSQL casts the entire values document to jsonb for a generated
+        // column. A NUL anywhere can break a write, even in an unindexed field.
+        if (is_string($value) && str_contains($value, "\0")) {
+            return 'A draft field contains a NUL byte. Correct the source and review a new import preview.';
+        }
+
         if (is_float($value)) {
             // Decimal validation casts to string. Report encoding uses a separate
             // precision setting. Neither conversion may change the supplied value.
-            return is_finite($value) && (float) (string) $value === $value
-                && (float) json_encode($value, JSON_THROW_ON_ERROR) === $value;
+            if (! is_finite($value) || (float) (string) $value !== $value
+                || (float) json_encode($value, JSON_THROW_ON_ERROR) !== $value) {
+                return 'A draft number changes on this host. Check PHP precision and review a new import preview.';
+            }
         }
 
         if (is_scalar($value) || $value === null) {
-            return true;
+            return null;
         }
 
         // Bound cyclic reader data before descending. The report decoder has
@@ -299,16 +307,19 @@ final readonly class ImportJournal
             $value = get_object_vars($value);
         }
         if (! is_array($value) || $depth >= 512) {
-            return false;
+            return 'Draft fields require plain JSON values within the report nesting limit.';
         }
 
-        foreach ($value as $child) {
-            if (! self::stableValues($child, $depth + 1)) {
-                return false;
+        foreach ($value as $key => $child) {
+            if (is_string($key) && str_contains($key, "\0")) {
+                return 'A draft field key contains a NUL byte. Correct the source and review a new import preview.';
+            }
+            if (($problem = self::fieldValueProblem($child, $depth + 1)) !== null) {
+                return $problem;
             }
         }
 
-        return true;
+        return null;
     }
 
     /**
@@ -466,8 +477,8 @@ final readonly class ImportJournal
             if (str_contains($action['title'], "\0")) {
                 throw new DomainException('A draft title contains a NUL byte. Correct the source and review a new import preview.');
             }
-            if (! self::stableValues($action['values'] ?? [])) {
-                throw new DomainException('A draft number changes on this host. Check PHP precision and review a new import preview.');
+            if (($problem = self::fieldValueProblem($action['values'] ?? [])) !== null) {
+                throw new DomainException($problem);
             }
         }
     }

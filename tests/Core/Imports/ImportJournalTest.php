@@ -59,6 +59,7 @@ use Kitsune\Core\Models\ImportSource;
 use Kitsune\Core\Models\Org;
 use Kitsune\Core\Models\Site;
 use Kitsune\Core\Models\SiteEntryRedirect;
+use Kitsune\Core\Schema\SchemaManager;
 use Kitsune\Core\Tenancy\Context;
 use Kitsune\Core\Tests\Fixtures\CatalogueFixtureReader;
 use Kitsune\Core\Themes\PublicThemePage;
@@ -705,6 +706,9 @@ it('holds invalid reader rows without losing neighbouring drafts', function (arr
         ->and(ImportSource::count())->toBe(0)->and(ImportExecution::count())->toBe(0)->and(Entry::count())->toBe(0);
 })->with([
     'source identity' => [['source_id' => "bad\xff"]],
+    'nested field with a NUL byte' => [['values' => (object) ['description' => ["A\0B"]]]],
+    'field key starting with a NUL byte' => [['values' => (object) ["\0a\0b" => 'value']]],
+    'field key with a NUL byte' => [['values' => (object) ["bad\0key" => 'value']]],
     'title with a NUL byte' => [['title' => "First\0Last"]],
     'title' => [['title' => "bad\xff"]],
     'field value' => [['values' => (object) ['description' => "bad\xff"]]],
@@ -980,6 +984,60 @@ function draftImportReport(Site $site, EntryType $type, array $records, bool $co
         'findings' => $complete ? [] : [['position' => 0, 'code' => 'source-incomplete']],
     ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 }
+
+it('holds a NUL byte in a draft field before an indexed write', function (): void {
+    $storage = FieldStorage::create([
+        'handle' => 'summary', 'type' => 'text', 'settings' => ['maxLength' => 64], 'pii_class' => 'none', 'cardinality' => 1,
+    ]);
+    Field::create(['entry_type_id' => $this->type->id, 'field_storage_id' => $storage->id, 'label' => 'Summary']);
+    // Exercise the jsonb cast on PostgreSQL. DDL would commit the test transaction on MySQL.
+    if (DB::connection()->getDriverName() === 'pgsql') {
+        $indexed = FieldStorage::create([
+            'handle' => 'sku', 'type' => 'text', 'settings' => ['maxLength' => 64],
+            'pii_class' => 'none', 'cardinality' => 1, 'is_indexed' => true,
+        ]);
+        Field::create(['entry_type_id' => $this->type->id, 'field_storage_id' => $indexed->id, 'label' => 'SKU']);
+        app(SchemaManager::class)->index($indexed);
+    }
+
+    $row = ['source_type' => 'item', 'entry_type' => 'item', 'title' => 'Fixture device'];
+    $rows = [
+        $row + ['source_id' => '1', 'slug' => 'first', 'values' => ['summary' => 'A\u0000B']],
+        $row + ['source_id' => '2', 'slug' => 'second', 'values' => ['summary' => "A\0B"]],
+    ];
+    $preview = fn (array $input): ImportPlan => app(StructuredDraftInput::class)->preview(
+        'json', 'catalogue', json_encode($input, JSON_THROW_ON_ERROR), ['item' => $this->type->id], true,
+    );
+    $plan = $preview($rows);
+    expect($plan->complete)->toBeFalse()
+        ->and($plan->findings)->toBe([['position' => 2, 'code' => 'invalid-record']])
+        ->and(array_column($plan->records, 'source_id'))->toBe(['1'])
+        ->and(fn () => $this->journal->apply($plan->report(), $plan->digest()))->toThrow(DomainException::class, 'incomplete report')
+        ->and(ImportSource::count())->toBe(0)->and(Entry::count())->toBe(0);
+
+    $valid = $preview([$rows[0]]);
+    $this->journal->apply($valid->report(), $valid->digest());
+    expect(Entry::query()->sole()->values['summary'])->toBe('A\u0000B');
+});
+
+it('refuses a NUL byte in a later approved field before writing earlier records', function (): void {
+    $first = journalFixtureDraft($this->type) + ['expected_revision_id' => null];
+    $second = journalFixtureDraft($this->type, 'second', sourceId: '43') + [
+        'expected_revision_id' => null, 'values' => (object) ['summary' => ['valid', "A\0B"]],
+    ];
+    $report = draftImportReport($this->home, $this->type, [$first, $second]);
+    $digest = ImportPlan::restore($report)->digest();
+    $withMedia = json_decode($report, false, flags: JSON_THROW_ON_ERROR);
+    $withMedia->media = [(new ImportMediaAsset('image', '1', 'file.png', 'file.png', 1, hash('sha256', 'x')))->descriptor()];
+    $mediaReport = json_encode($withMedia, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    $mediaDigest = ImportPlan::restore($mediaReport)->digest();
+
+    expect($this->journal->executionReport($report, $digest)['state'])->toBe('not-started')
+        ->and(fn () => $this->journal->apply($report, $digest))->toThrow(DomainException::class, 'NUL byte')
+        ->and(fn () => $this->journal->stageMedia($mediaReport, $mediaDigest, '/unused'))->toThrow(DomainException::class, 'NUL byte')
+        ->and(ImportMediaReservation::count())->toBe(0)
+        ->and(Entry::count())->toBe(0)->and(ImportExecution::count())->toBe(0)->and(ImportSource::count())->toBe(0);
+});
 
 it('keeps old reports with a NUL byte in a title readable but refuses writes before starting', function (): void {
     $first = journalFixtureDraft($this->type) + ['expected_revision_id' => null];
