@@ -744,11 +744,31 @@ it('refuses malformed adapter diagnostics before a report can be approved', func
     'omitted notices' => [['blockers' => []]],
     'null blockers' => [['blockers' => null, 'notices' => []]],
     'sparse notices' => [['blockers' => [], 'notices' => [2 => ['position' => 0, 'code' => 'fixture-limit']]]],
+    'scalar blocker' => [['blockers' => ['fixture-fatal-row'], 'notices' => []]],
+    'null notice' => [['blockers' => [], 'notices' => [null]]],
+    'object notice' => [['blockers' => [], 'notices' => [(object) ['position' => 0, 'code' => 'fixture-limit']]]],
+    'non-UTF-8 notice identity' => [['blockers' => [], 'notices' => [['position' => 1, 'code' => 'fixture-limit', 'source_id' => "bad\xff"]]]],
+    'row finding with a second identity' => [['blockers' => [], 'notices' => [], 'row_blockers' => [1 => [['code' => 'fixture-fatal-row', 'source_id' => 'other']]]]],
     'null row map' => [['blockers' => [], 'notices' => [], 'row_blockers' => null]],
     'null row findings' => [['blockers' => [], 'notices' => [], 'row_blockers' => [1 => null]]],
     'single finding instead of list' => [['blockers' => [], 'notices' => [], 'row_blockers' => [1 => ['code' => 'fixture-fatal-row']]]],
     'row finding overriding its position' => [['blockers' => [], 'notices' => [], 'row_blockers' => [1 => [['position' => 0, 'code' => 'fixture-fatal-row']]]]],
 ]);
+
+it('keeps a source notice with its original identity and byte offset through approval and replay', function (): void {
+    $notice = ['position' => 1, 'code' => 'fixture-limit', 'source_id' => '0042', 'field' => 'title', 'source_byte_offset' => 0];
+    [$status, $output] = previewJournalReader(['blockers' => [], 'notices' => [$notice]]);
+
+    expect($status)->toBe(0)->and(ImportSource::count())->toBe(0)
+        ->and(ImportExecution::count())->toBe(0)->and(Entry::count())->toBe(0);
+
+    $plan = ImportPlan::restore($output);
+    expect($plan->sourceNotices)->toBe([$notice])->and($plan->report())->toBe($output);
+
+    $this->journal->apply($output, $plan->digest());
+    $this->journal->apply($output, $plan->digest());
+    expect(Entry::count())->toBe(1)->and(ImportExecution::count())->toBe(1);
+});
 
 it('keeps declared adapter blockers and notices regardless of group order', function (): void {
     [$status, $output] = previewJournalReader([
