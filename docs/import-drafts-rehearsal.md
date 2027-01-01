@@ -181,7 +181,10 @@ Use plain `stdClass` objects, arrays, scalars and null. Convert object wrappers 
 custom serializers to those types in the reader. When a reader supplies PHP floats, each value must survive conversion to the string
 used for validation and the JSON number written to the report. This includes values
 in lists. Preserve the original numeric text until the reader has checked its precision.
-Draft titles cannot contain a NUL byte (U+0000). PostgreSQL can truncate the title at that byte.
+Keep NUL bytes (U+0000) out of draft titles, field values and field keys, including nested
+values. PostgreSQL can truncate a title at that byte. A generated column can also fail when
+PostgreSQL converts the entire field document to `jsonb`, even if another field is indexed.
+The literal six characters `\u0000` in decoded text are safe to store.
 A row that breaks these rules gets an `invalid-record` finding at its one-based position.
 If the reader already reported row blockers for that position, the preview keeps those
 findings and skips the row.
@@ -194,7 +197,7 @@ against the original source before retrying. A completed apply still returns its
 receipt when only `precision` changes. Changing `serialize_precision` can prevent
 even status from reading a report whose canonical JSON would change.
 
-For an older approval with an affected title, check status and review any committed drafts.
+For an older approval with an affected title or field, check status and review any committed drafts.
 Abandon an open or active execution and purge staged media as described above.
 Correct the source and review a new preview before staging media or applying drafts.
 
