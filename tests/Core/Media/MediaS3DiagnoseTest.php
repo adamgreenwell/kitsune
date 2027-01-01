@@ -100,3 +100,18 @@ it('matches a regional SDK URL to the same global bucket key without decoding de
     'encoded path separator' => ['été photos%2Fsite', 'fail'],
     'fragment' => ['été photos#site', 'fail'],
 ]);
+
+it('compares object path segments with exactly one round of percent decoding', function (string $path, string $result): void {
+    $link = static fn (string $file): string => "https://assets.example/{$path}/{$file}";
+    $object = static fn (): string => 'https://assets.example/photos%28archive%29/%2B/media/check';
+
+    expect(S3BucketChecks::publicLink($link, $object, 'assets', 'us-west-2', 'photos(archive)/+/media/'))->toBe($result);
+})->with([
+    'literal parentheses' => ['photos(archive)/%2B', 'pass'],
+    'lowercase hex and encoded letter' => ['%70hotos%28archive%29/%2b', 'pass'],
+    'encoded separator' => ['photos(archive)%2F%2B', 'fail'],
+    'double encoding' => ['photos%2528archive%2529/%2B', 'fail'],
+    'literal plus' => ['photos(archive)/+', 'fail'],
+    'query' => ['photos(archive)?/%2B', 'fail'],
+    'fragment' => ['photos(archive)#/%2B', 'fail'],
+]);

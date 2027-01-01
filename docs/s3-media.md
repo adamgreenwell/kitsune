@@ -57,6 +57,8 @@ confirm that the output includes the expected private or public bucket check tab
 
 The public object URL check compares Laravel’s link for a sample media path with the SDK’s unsigned HTTPS
 URL for the bucket and expected key. In `us-east-1` the global and regional bucket hosts match each other.
+The check compares each path segment after one round of percent decoding. An encoded slash stays inside
+its segment. A literal plus in a key requires `%2B` in the generated link.
 A CDN or custom domain falls outside this direct profile. If the check fails, compare the URL, region and root. Including the
 root in both the URL and the disk configuration doubles it in the link. The check generates URLs locally
 without printing them or requesting an object. It cannot verify delivery or the configured endpoint’s identity.

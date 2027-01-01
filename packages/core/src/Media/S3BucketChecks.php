@@ -32,30 +32,38 @@ final class S3BucketChecks
             return 'unknown';
         }
 
-        if (! str_starts_with($expected, 'https://')) {
-            return 'fail';
-        }
+        $target = self::objectTarget($expected, $bucket, $region);
 
-        // Laravel concatenates a configured URL and the raw disk path. Encode spaces and UTF-8
-        // bytes as a browser would, without decoding delimiters or treating a plus as a space.
-        $actual = preg_replace_callback('/[ \x80-\xff]+/', static fn (array $match): string => rawurlencode($match[0]), $actual);
-        if ($actual === null) {
-            return 'unknown';
-        }
-
-        return self::canonicalHost($actual, $bucket, $region) === self::canonicalHost($expected, $bucket, $region)
-            ? 'pass' : 'fail';
+        return $target !== null && self::objectTarget($actual, $bucket, $region) === $target ? 'pass' : 'fail';
     }
 
-    private static function canonicalHost(string $url, string $bucket, string $region): string
+    /** @return array{string, list<string>}|null */
+    private static function objectTarget(string $url, string $bucket, string $region): ?array
     {
-        // In us-east-1 either side can use the global host, depending on the SDK endpoint setting.
-        $global = "https://{$bucket}.s3.amazonaws.com/";
-        if ($region === 'us-east-1' && str_starts_with($url, $global)) {
-            return "https://{$bucket}.s3.us-east-1.amazonaws.com/".substr($url, strlen($global));
+        // A direct link has no query or fragment. Require %2B for a literal plus in a key.
+        if (! str_starts_with($url, 'https://') || strpbrk($url, "?#+\\\r\n\t") !== false) {
+            return null;
         }
 
-        return $url;
+        $parts = explode('/', substr($url, strlen('https://')), 2);
+        if ($parts[0] === '' || ! isset($parts[1])) {
+            return null;
+        }
+
+        [$host, $path] = $parts;
+        // In us-east-1 either side can use the global host, depending on the SDK endpoint setting.
+        if ($region === 'us-east-1' && $host === "{$bucket}.s3.amazonaws.com") {
+            $host = "{$bucket}.s3.us-east-1.amazonaws.com";
+        }
+
+        // Laravel can leave parentheses and UTF-8 literal where the SDK encodes them.
+        // Split first so an encoded slash never becomes a path separator.
+        $segments = array_map('rawurldecode', explode('/', $path));
+        if (in_array('.', $segments, true) || in_array('..', $segments, true)) {
+            return null;
+        }
+
+        return [$host, $segments];
     }
 
     /**
