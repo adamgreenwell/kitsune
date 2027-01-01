@@ -71,6 +71,11 @@ it('checks the generated public media link against the bucket and complete key',
 })->with([
     'matching root and scoped prefix' => ['https://assets.s3.amazonaws.com', 'us-east-1', 'pass'],
     'regional link with global SDK host' => ['https://assets.s3.us-east-1.amazonaws.com', 'us-east-1', 'pass'],
+    'uppercase bucket host' => ['https://ASSETS.s3.amazonaws.com', 'us-east-1', 'pass'],
+    'explicit HTTPS port' => ['https://assets.s3.amazonaws.com:443', 'us-east-1', 'pass'],
+    'regional origin with mixed case and default port' => ['HTTPS://Assets.s3.us-east-1.amazonaws.com:443', 'us-east-1', 'pass'],
+    'nonstandard port' => ['https://assets.s3.amazonaws.com:444', 'us-east-1', 'fail'],
+    'user information' => ['https://user@assets.s3.amazonaws.com', 'us-east-1', 'fail'],
     'different region' => ['https://assets.s3.us-east-1.amazonaws.com', 'us-west-2', 'fail'],
     'wrong bucket' => ['https://other.s3.amazonaws.com', 'us-east-1', 'fail'],
     'repeated root' => ['https://assets.s3.amazonaws.com/kitsune', 'us-east-1', 'fail'],
@@ -107,6 +112,7 @@ it('compares object path segments with exactly one round of percent decoding', f
 
     expect(S3BucketChecks::publicLink($link, $object, 'assets', 'us-west-2', 'photos(archive)/+/media/'))->toBe($result);
 })->with([
+    'different key case' => ['Photos(archive)/%2B', 'fail'],
     'literal parentheses' => ['photos(archive)/%2B', 'pass'],
     'lowercase hex and encoded letter' => ['%70hotos%28archive%29/%2b', 'pass'],
     'encoded separator' => ['photos(archive)%2F%2B', 'fail'],

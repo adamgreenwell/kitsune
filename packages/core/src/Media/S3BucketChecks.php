@@ -41,7 +41,7 @@ final class S3BucketChecks
     private static function objectTarget(string $url, string $bucket, string $region): ?array
     {
         // A direct link has no query or fragment. Require %2B for a literal plus in a key.
-        if (! str_starts_with($url, 'https://') || strpbrk($url, "?#+\\\r\n\t") !== false) {
+        if (strncasecmp($url, 'https://', strlen('https://')) !== 0 || strpbrk($url, "?#+\\\r\n\t") !== false) {
             return null;
         }
 
@@ -51,6 +51,16 @@ final class S3BucketChecks
         }
 
         [$host, $path] = $parts;
+        if (str_contains($host, '@')) {
+            return null;
+        }
+
+        // Only the HTTPS origin is case insensitive. Keep the object key byte-exact.
+        $host = strtolower($host);
+        if (str_ends_with($host, ':443')) {
+            $host = substr($host, 0, -4);
+        }
+
         // In us-east-1 either side can use the global host, depending on the SDK endpoint setting.
         if ($region === 'us-east-1' && $host === "{$bucket}.s3.amazonaws.com") {
             $host = "{$bucket}.s3.us-east-1.amazonaws.com";
