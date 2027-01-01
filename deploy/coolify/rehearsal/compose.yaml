@@ -4,7 +4,7 @@
 services:
   origin-certificates:
     build: .
-    image: kitsune-rehearsal:d146e9e682d1-filament-5.12.5-livewire-4.4.14-lock-99a9bfc11375
+    image: kitsune-rehearsal:d146e9e682d1-filament-5.12.5-livewire-4.4.14-lock-73a48708f4be
     user: root
     entrypoint: /usr/local/bin/kitsune-rehearsal-origin-init
     network_mode: none
@@ -17,7 +17,7 @@ services:
       - origin-public:/published
   app:
     build: .
-    image: kitsune-rehearsal:d146e9e682d1-filament-5.12.5-livewire-4.4.14-lock-99a9bfc11375
+    image: kitsune-rehearsal:d146e9e682d1-filament-5.12.5-livewire-4.4.14-lock-73a48708f4be
     network_mode: none
     restart: unless-stopped
     depends_on:
