@@ -117,6 +117,54 @@ function selfHostManifest(string $version, string $source, string $archive, stri
         ."package\tkitsune/core\tdev-$source\t$source\t".str_repeat('c', 64)."\tsplit\n";
 }
 
+function stableSelfHostManifest(string $version, string $source, string $archive, string $contents): string
+{
+    return str_replace(["channel\ttest\n", "dev-$source\t"], ["channel\tstable\n", "1.0.0\t"],
+        selfHostManifest($version, $source, $archive, $contents));
+}
+
+it('keeps valid stable plans distinct from installed archive and Docker image checks', function (): void {
+    require_once dirname(__DIR__, 3).'/bin/release/SelfHostUpgradePlan.php';
+    $origin = Manifest::parse(stableSelfHostManifest('v1.1.9+old', str_repeat('a', 40), 'app.tar.gz', 'bytes'));
+    $target = Manifest::parse(stableSelfHostManifest('v1.1.10', str_repeat('b', 40), 'app.tar.gz', 'bytes'));
+    $this->fixtureStorage->write('app.tar.gz', 'bytes', new Config);
+    $plan = fn (string $mode, Manifest $next): array => SelfHostUpgradePlan::build([
+        'mode' => $mode, 'state' => 'installed', 'version' => $origin->version,
+        'source' => $origin->source, 'archive_sha256' => hash('sha256', 'bytes'),
+    ], $origin, $next, $this->fixtureRoot.'/app.tar.gz', 'linux-arm64');
+
+    expect($plan('native', $origin)['decision'])->toBe('already_at_target')
+        ->and($plan('native', $target)['decision'])->toBe('transition_requires_admission')
+        ->and($plan('docker', $origin)['decision'])->toBe('docker_image_identity_required')
+        ->and($plan('docker', $target)['decision'])->toBe('docker_image_identity_required');
+});
+
+it('rejects impossible release pairs during both planning and admission', function (string $mode, string $version, string $reason): void {
+    require_once dirname(__DIR__, 3).'/bin/release/SelfHostUpgradePlan.php';
+    require_once dirname(__DIR__, 3).'/bin/release/SelfHostUpgradeAdmission.php';
+    $origin = Manifest::parse(stableSelfHostManifest('v1.1.0+old', str_repeat('a', 40), 'old.tar.gz', 'old'));
+    $source = str_repeat('b', 40);
+    $target = Manifest::parse($version === 'test'
+        ? selfHostManifest('v1.2.0-test', $source, 'next.tar.gz', 'new')
+        : stableSelfHostManifest($version, $source, 'next.tar.gz', 'new'));
+    $this->fixtureStorage->write('next.tar.gz', 'new', new Config);
+    $receipt = [
+        'mode' => $mode, 'state' => 'installed', 'version' => $origin->version,
+        'source' => $origin->source, 'archive_sha256' => hash('sha256', 'old'),
+    ];
+    $digest = hash('sha256', 'new');
+
+    expect(fn () => SelfHostUpgradePlan::build($receipt, $origin, $target, $this->fixtureRoot.'/next.tar.gz', 'linux-arm64'))
+        ->toThrow(InvalidArgumentException::class, $reason)
+        ->and(fn () => SelfHostUpgradeAdmission::request($origin, $target, $mode, 'linux-arm64',
+            $digest, $digest, $digest, $digest, $digest, $this->fixtureRoot.'/absent.sqlite'))
+        ->toThrow(InvalidArgumentException::class, $reason);
+})->with(['native', 'docker'])->with([
+    'downgrade' => ['v1.0.9', 'newer target version'],
+    'metadata only' => ['v1.1.0+new', 'newer target version'],
+    'channel change' => ['test', 'one channel'],
+]);
+
 it('authenticates the exact requested release files, reports their identities and keeps unknown transitions closed', function (): void {
     require_once dirname(__DIR__, 3).'/bin/release/Signature.php';
     $script = dirname(__DIR__, 3).'/bin/self-host-upgrade.php';
@@ -166,6 +214,18 @@ it('authenticates the exact requested release files, reports their identities an
     expect($plan([2 => '--platform=linux-amd64']))->toBe(1)
         ->and($plan([10 => "--target-signature=$root/origin.sig"]))->toBe(1)
         ->and($plan([4 => '--fingerprint='.str_repeat('0', 64)]))->toBe(1);
+
+    $stable = stableSelfHostManifest('v1.0.1', $targetSource, 'new.tar.gz', 'new archive');
+    openssl_sign($stable, $signature, $private, OPENSSL_ALGO_SHA256);
+    $storage->write('stable.manifest', $stable, $config);
+    $storage->write('stable.sig', $signature, $config);
+    $mixed = new Process([PHP_BINARY, $script, 'plan', ...array_replace($options, [
+        9 => "--target-manifest=$root/stable.manifest", 10 => "--target-signature=$root/stable.sig",
+        11 => '--target-version=v1.0.1', 12 => '--target-channel=stable',
+    ])]);
+    expect($mixed->run())->toBe(1)
+        ->and($mixed->getErrorOutput())->toContain('one channel')
+        ->and($mixed->getOutput())->toBe('');
 
     $storage->write('new.tar.gz', 'bad archive', $config);
     expect($plan())->toBe(1)
@@ -401,6 +461,10 @@ it('matches native receipts by version, source, platform and archive digest', fu
         expect(SelfHostUpgradePlan::build(array_replace($record, [$field => $value]), $origin, $target, $archive, 'linux-arm64')['decision'])
             ->toBe('origin_receipt_mismatch');
     }
+
+    unset($record['archive_sha256']);
+    expect(SelfHostUpgradePlan::build($record, $origin, $origin, $archive, 'linux-arm64')['decision'])
+        ->toBe('installation_needs_inspection');
 });
 
 it('distinguishes runtime rebuilds from one commit even when the archive name and size match', function (): void {

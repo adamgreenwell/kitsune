@@ -59,13 +59,16 @@ final class SelfHostUpgradePlan
                 && ! self::listsArchive($origin, $installation['archive_sha256'], $platform))) {
             return $result + ['decision' => 'origin_receipt_mismatch'];
         }
-        if ($installation['mode'] === 'docker') {
-            // A legacy volume records the commit alone. A precise receipt also binds the archive and manifest,
-            // but neither receipt proves which local image actually ran against the volume.
-            return $result + ['decision' => 'docker_image_identity_required'];
+        if ($origin->bytes() !== $target->bytes()) {
+            $origin->requireUpgradeTarget($target);
+        } elseif ($installation['mode'] === 'native') {
+            return $result + ['decision' => ($installation['archive_sha256'] ?? null) === $targetArtifact['sha256']
+                ? 'already_at_target'
+                : 'installation_needs_inspection'];
         }
-        if ($origin->bytes() === $target->bytes() && $installation['archive_sha256'] === $targetArtifact['sha256']) {
-            return $result + ['decision' => 'already_at_target'];
+        if ($installation['mode'] === 'docker') {
+            // Neither a legacy nor a precise volume receipt proves which local image actually ran.
+            return $result + ['decision' => 'docker_image_identity_required'];
         }
 
         return $result + [

@@ -116,6 +116,19 @@ final readonly class Manifest
         return new self($headers['version'], $headers['channel'], $headers['source'], $headers['tree'], $artifacts, $packages, $raw);
     }
 
+    public function requireUpgradeTarget(self $target): void
+    {
+        if ($this->channel !== $target->channel || $this->bytes() === $target->bytes()) {
+            throw new InvalidArgumentException('Choose distinct releases in one channel.');
+        }
+
+        $current = explode('+', $this->version, 2)[0];
+        $next = explode('+', $target->version, 2)[0];
+        if ($this->channel === 'stable' && version_compare(substr($next, 1), substr($current, 1), '<=')) {
+            throw new InvalidArgumentException('A stable transition requires a newer target version.');
+        }
+    }
+
     public function extensionContractVersion(): ?string
     {
         $version = explode('+', substr($this->version, 1), 2)[0];

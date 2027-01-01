@@ -102,7 +102,10 @@ php bin/self-host-upgrade.php plan --mode=native --installation=/opt/kitsune --s
 The plan verifies the signed release identities and the target archive's platform, size and digest. It
 reports current receipt identity and any missing verification. Exit status 0 means the native receipt
 already identifies the selected release archive. Status 2 means inspection or transition evidence is
-still required. Status 1 means the input or release verification failed.
+still required. Status 1 means the input, release verification or proposed transition failed.
+Keep both releases on the same channel. A different stable manifest must have a newer
+version, ignoring build metadata after `+`. The planner refuses a downgrade or a metadata-only
+change before requesting rehearsal evidence or Docker image identification.
 
 Admission and execution are separate from this check. The plan reads neither the live SQLite ledger
 nor the contents of the persisted configuration. It grants no permission to migrate or switch the

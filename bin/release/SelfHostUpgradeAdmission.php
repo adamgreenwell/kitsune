@@ -171,16 +171,11 @@ final readonly class SelfHostUpgradeAdmission
 
     private static function requireTransition(Manifest $origin, Manifest $target, string $mode, string $platform): void
     {
-        if (! in_array($mode, ['native', 'docker'], true) || ! in_array($platform, ['linux-amd64', 'linux-arm64'], true)
-            || $origin->channel !== $target->channel || $origin->bytes() === $target->bytes()) {
-            throw new InvalidArgumentException('Choose distinct releases in one channel and a supported mode and platform.');
+        if (! in_array($mode, ['native', 'docker'], true) || ! in_array($platform, ['linux-amd64', 'linux-arm64'], true)) {
+            throw new InvalidArgumentException('Choose a supported mode and platform.');
         }
 
-        $current = explode('+', $origin->version, 2)[0];
-        $next = explode('+', $target->version, 2)[0];
-        if ($origin->channel === 'stable' && version_compare(substr($next, 1), substr($current, 1), '<=')) {
-            throw new InvalidArgumentException('A stable transition requires a newer target version.');
-        }
+        $origin->requireUpgradeTarget($target);
     }
 
     private static function requireTargetArchive(Manifest $target, string $digest, string $platform): void
