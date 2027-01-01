@@ -21,9 +21,23 @@ before running the Composer command. Use a new unpacked candidate so the install
 release remains reproducible. The [runtime build guide](release-artifacts.md#build-the-self-host-runtime-archive)
 describes the source commit recorded by the builder.
 
-Set `api.staff_provider` in the host's `config/kitsune.php` to the staff provider from
-`config/auth.php`. The skeleton's provider is `users`. Use the provider whose staff table owns both
-membership pivots. The migration supports the skeleton membership layout and host staff models using
+Set `api.staff_provider` in the host's `config/kitsune.php`. A fresh skeleton uses Laravel's
+default `users` provider and may have no `config/` directory. Create the directory with
+`mkdir -p config` if needed. For a new file, use the following contents.
+
+```php
+<?php
+
+return [
+    'api' => [
+        'staff_provider' => 'users',
+    ],
+];
+```
+
+If the file already exists, merge the setting into the existing array. On a customized host,
+choose the provider from `auth.providers` whose staff table owns both membership pivots.
+The migration supports the skeleton membership layout and host staff models using
 integer, ULID or UUID identifiers with matching membership column types. A host with different
 membership tables must supply the equivalent foreign keys.
 
@@ -37,6 +51,30 @@ routes or configuration, rebuild those caches after changing the API setup.
 
 A host that uses Sanctum only for Kitsune may set `sanctum.routes` to `false` to omit Sanctum's SPA
 cookie route.
+
+## Verify activation before issuing a token
+
+After rebuilding any caches, check the application routes.
+
+```sh
+php artisan route:list --path=api/v1/schema
+```
+
+Look for both `api/v1/schema` and `{apiSite}/api/v1/schema` pointing to
+`ContentSchemaController`. If either is missing, check the Sanctum install, the provider
+setting and the routing callback above.
+
+Next, send an anonymous GET to the selected Site. Replace the example URL with its canonical
+address, including the full Site prefix. Leave out the prefix for a Site at the host root.
+
+```sh
+curl -i -H 'Accept: application/json' https://example.test/news/fr/api/v1/schema
+```
+
+Expect HTTP 401 with a JSON response. When the API routes are absent, the public fallback
+can answer a prefixed request with HTTP 200 and an HTML page. A successful status alone
+does not confirm API access. After issuing a token, repeat the request with authorization
+and check the [schema response](#discover-a-sites-fields).
 
 ## Issue and revoke
 

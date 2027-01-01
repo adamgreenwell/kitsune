@@ -425,6 +425,22 @@ staff provider together added the twelve unnamed Site API routes, six at
 the root and six under a Site prefix. All eight profiles exposed the same
 22 service keys. Treat these counts as review evidence for that build.
 
+On [8f64eeb8](https://github.com/adamgreenwell/kitsune/commit/8f64eeb85c5f1f086ae5a8499b30a3a20ead4dd7),
+we repeated all eight profiles with SQLite and sent requests through Laravel’s
+HTTP kernel before caching, after caching and after clearing both caches.
+The route order, middleware and service keys stayed the same within each profile.
+With Sanctum and the staff provider configured, all six API operations returned
+JSON 401 to anonymous requests at the root, a one-segment prefix and a nested prefix.
+Without either prerequisite, the public fallback could return HTML 200 for the
+same prefixed schema URL. [Check activation](api-tokens.md#verify-activation-before-issuing-a-token)
+before testing a token.
+
+With and without Commerce, a token limited to viewing articles listed only
+the article type. Reusing the schema ETag returned 304 on the issuing Site,
+401 on a sibling Site and 401 in another Org. After revocation the issuing
+Site also returned 401. These checks used synthetic staff accounts on PHP 8.6.0,
+Laravel 13.50.0 and, where installed, Sanctum 4.5.0.
+
 Keep the documented Site API paths and methods in the HTTP review. Leave
 generated names, Commerce route names and panel navigation names internal.
 Review `BlueprintRegistrar::register()` for boot-time use independently of
