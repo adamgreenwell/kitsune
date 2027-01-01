@@ -325,12 +325,23 @@ final readonly class ImportJournal
             return false;
         }
 
+        // ImportPlan expects arrays. Reject malformed reader output before a type
+        // or encoding error can send the operator looking for a nonexistent report.
+        foreach (['blockers', 'notices'] as $group) {
+            foreach ($diagnostics[$group] as $finding) {
+                if (! is_array($finding) || (array_key_exists('source_id', $finding)
+                    && (! is_string($finding['source_id']) || ! mb_check_encoding($finding['source_id'], 'UTF-8')))) {
+                    return false;
+                }
+            }
+        }
+
         foreach ($diagnostics['row_blockers'] ?? [] as $blockers) {
             if (! is_array($blockers) || ! array_is_list($blockers)) {
                 return false;
             }
             foreach ($blockers as $blocker) {
-                if (! is_array($blocker) || array_key_exists('position', $blocker)) {
+                if (! is_array($blocker) || ! in_array(array_keys($blocker), [['code'], ['code', 'field']], true)) {
                     return false;
                 }
             }
