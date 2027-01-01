@@ -17,6 +17,66 @@ use Throwable;
 final class S3BucketChecks
 {
     /**
+     * Compare a generated media link with the SDK's unsigned URL for the expected key.
+     * Neither callback needs an object to exist. Keep URLs and SDK errors out of command output.
+     *
+     * @param  callable(string): string  $link
+     * @param  callable(string, string): string  $objectUrl
+     */
+    public static function publicLink(callable $link, callable $objectUrl, string $bucket, string $region, string $prefix): string
+    {
+        try {
+            $actual = $link('media/check');
+            $expected = $objectUrl($bucket, $prefix.'check');
+        } catch (Throwable) {
+            return 'unknown';
+        }
+
+        $target = self::objectTarget($expected, $bucket, $region);
+
+        return $target !== null && self::objectTarget($actual, $bucket, $region) === $target ? 'pass' : 'fail';
+    }
+
+    /** @return array{string, list<string>}|null */
+    private static function objectTarget(string $url, string $bucket, string $region): ?array
+    {
+        // A direct link has no query or fragment. Require %2B for a literal plus in a key.
+        if (strncasecmp($url, 'https://', strlen('https://')) !== 0 || strpbrk($url, "?#+\\\r\n\t") !== false) {
+            return null;
+        }
+
+        $parts = explode('/', substr($url, strlen('https://')), 2);
+        if ($parts[0] === '' || ! isset($parts[1])) {
+            return null;
+        }
+
+        [$host, $path] = $parts;
+        if (str_contains($host, '@')) {
+            return null;
+        }
+
+        // Only the HTTPS origin is case insensitive. Keep the object key byte-exact.
+        $host = strtolower($host);
+        if (str_ends_with($host, ':443')) {
+            $host = substr($host, 0, -4);
+        }
+
+        // In us-east-1 either side can use the global host, depending on the SDK endpoint setting.
+        if ($region === 'us-east-1' && $host === "{$bucket}.s3.amazonaws.com") {
+            $host = "{$bucket}.s3.us-east-1.amazonaws.com";
+        }
+
+        // Laravel can leave parentheses and UTF-8 literal where the SDK encodes them.
+        // Split first so an encoded slash never becomes a path separator.
+        $segments = array_map('rawurldecode', explode('/', $path));
+        if (in_array('.', $segments, true) || in_array('..', $segments, true)) {
+            return null;
+        }
+
+        return [$host, $segments];
+    }
+
+    /**
      * @param  callable(string): (array<string, mixed>|ArrayAccess<string, mixed>)  $read
      * @return array<string, string>
      */
