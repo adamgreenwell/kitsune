@@ -13,7 +13,6 @@ namespace Kitsune\Commerce\Console;
 use Illuminate\Console\Command;
 use Kitsune\Commerce\Models\RetentionPolicy;
 use Kitsune\Commerce\Privacy\OrderPrivacy;
-use Kitsune\Core\Models\Org;
 use Kitsune\Core\Tenancy\Context;
 use RuntimeException;
 use Throwable;
@@ -42,10 +41,9 @@ final class RetentionCommand extends Command
 
                 return self::FAILURE;
             }
-            // Org is global: the exact operator-supplied slug establishes the scope for this one batch.
-            $org = Org::query()->useWritePdo()->where('slug', $slug)->first();
+            $org = ConsoleOrg::exact($slug);
             $connection = (new RetentionPolicy)->getConnection();
-            if ($org === null || ! $connection->table('modules')->useWritePdo()->where('handle', 'kitsune/commerce')->exists()) {
+            if (! $connection->table('modules')->useWritePdo()->where('handle', 'kitsune/commerce')->exists()) {
                 throw new RuntimeException;
             }
             $context->forget()->setOrg($org);

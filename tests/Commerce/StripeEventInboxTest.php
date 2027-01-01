@@ -359,3 +359,12 @@ it('admits the thousandth event and refuses the next without breaking history or
     $order = DB::table('commerce_orders')->where('id', $this->attempt->order_id)->sole();
     expect($this->inbox->projection(DB::connection(), $this->org->getKey(), $order))->toHaveCount(1000);
 });
+
+it('requires the exact stored Org slug before pruning expired inbox records', function (): void {
+    Artisan::registerCommand(app(StripePruneCommand::class));
+    $this->inbox->capture($this->org->getKey(), $this->event, $this->raw, CarbonImmutable::now('UTC'));
+    CarbonImmutable::setTestNow(CarbonImmutable::now('UTC')->addDays(8));
+    $this->artisan('kitsune:stripe-prune', ['--org' => strtoupper($this->org->slug)])->assertFailed();
+    expect(DB::table(StripeEventInbox::TABLE)->value('raw_payload'))->toBe($this->raw)
+        ->and(app(Context::class)->siteId())->toBe($this->site->getKey());
+});

@@ -127,3 +127,11 @@ it('discovers cold export without runtime boot and rechecks a removed receipt on
         ConsoleApplication::forgetBootstrappers();
     }
 });
+
+it('requires the exact stored spelling of both commerce export selectors', function (string $selector): void {
+    $before = app(Context::class)->site();
+    $options = ['--org' => $this->org->slug, '--site' => $this->site->handle];
+    $options[$selector] = strtoupper($options[$selector]);
+    [$status, $data] = commerceExportCommand($options);
+    expect($status)->toBe(1)->and($data)->toBe('')->and(app(Context::class)->site())->toBe($before);
+})->with(['--org', '--site']);

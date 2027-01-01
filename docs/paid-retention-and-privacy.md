@@ -150,7 +150,9 @@ records need review. Receipts for successful erasures remain available. In maint
 Seven-day raw webhook expiry remains separate from invoice retention. Local deletion/minimization does not prove
 provider-side or operator backup deletion. Preview with
 `php artisan kitsune:commerce-retention --org=<slug> --limit=100`; add `--apply` to perform eligible work. The
-limit must be 1 through 1000.
+limit must be 1 through 1000. Copy the Org slug exactly, including case and accents. This also applies
+to commerce exports, Stripe replay and pruning, and payment reconciliation. An export’s optional Site
+handle follows the same rule, even when the database normally ignores case.
 
 Full local `composer ci` passed 9,795 tests / 51,595 assertions, with 47 explicit driver/condition skips;
 configured PHPStan and Pint passed. Skeleton Pint and `git diff --check` passed. The focused native owner
