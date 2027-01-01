@@ -68,6 +68,21 @@ it('plans only installed package upgrades and verifies versions, timestamps, and
             ->toThrow(RuntimeException::class, 'changed package files');
         unlink($changedFile);
 
+        $prerelease = static fn (string $version): Manifest => moduleUpgradeManifest([
+            'kitsune/person' => ['1.0.0', 'bundled'], 'kitsune/commerce' => [$version, 'bundled'],
+        ]);
+        $alpha = $prerelease('1.0.0-alpha');
+        $numeric = $prerelease('1.0.0-1');
+        $db->exec("UPDATE modules SET version = '1.0.0-alpha' WHERE handle = 'kitsune/commerce'");
+        $writeInventory('1.0.0-1');
+        expect(fn () => SelfHostModuleUpgrade::plan($database, $alpha, $numeric, $originApp, $targetApp))
+            ->toThrow(RuntimeException::class, 'forward version transition');
+        $db->exec("UPDATE modules SET version = '1.0.0-1' WHERE handle = 'kitsune/commerce'");
+        $writeInventory('1.0.0-alpha');
+        expect(SelfHostModuleUpgrade::plan($database, $numeric, $alpha, $originApp, $targetApp)['upgrades'])
+            ->toBe(['kitsune/commerce']);
+        $db->exec("UPDATE modules SET version = '1.0.0' WHERE handle = 'kitsune/commerce'");
+
         $writeInventory('0.9.0');
         $downgrade = moduleUpgradeManifest(['kitsune/person' => ['1.0.0', 'bundled'], 'kitsune/commerce' => ['0.9.0', 'bundled']]);
         expect(fn () => SelfHostModuleUpgrade::plan($database, $origin, $downgrade, $originApp, $targetApp))

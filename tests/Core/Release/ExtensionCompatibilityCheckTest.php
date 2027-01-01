@@ -410,6 +410,17 @@ it('retains the published type spelling even when PHP already loaded the class',
     'property' => [3, 'Kitsune\CompatibilityFixture\document::$heading'],
 ]);
 
+it('refuses an earlier inventory even when the minor numbers exceed integer range', function (): void {
+    $published = $this->published;
+    $published['release'] = '1.100000000000000000000.0';
+    $candidate = $published;
+    $candidate['release'] = '1.99999999999999999999.9';
+
+    $report = runExtensionCompatibilityFixture($this->dir, $published, $candidate);
+    expect($report->getExitCode())->toBe(1)
+        ->and($report->getErrorOutput())->toContain('earlier release');
+});
+
 it('keeps the first deprecation release and both consumers through later same-major upgrades', function (string $release): void {
     $published = $this->candidate;
     copy($this->dir.'/candidate/replacement.php', $this->dir.'/published/replacement.php');

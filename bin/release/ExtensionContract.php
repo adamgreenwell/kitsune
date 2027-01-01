@@ -20,6 +20,8 @@ use ReflectionMethod;
 use ReflectionProperty;
 use stdClass;
 
+require_once __DIR__.'/ReleaseVersion.php';
+
 /**
  * @phpstan-type Export array{name:string, kind:string, probe:string, sha256:string, status:string, since:?string, replacement:?string, migration_guide:?string}
  */
@@ -79,7 +81,7 @@ final readonly class ExtensionContract
         }
 
         if ($status === 'deprecated') {
-            if (! self::isRelease($since) || version_compare($since, $release, '>')
+            if (! self::isRelease($since) || ReleaseVersion::compare($since, $release) > 0
                 || ! is_string($replacement) || trim($replacement) === ''
                 || ! is_string($guide) || trim($guide) === '') {
                 throw new InvalidArgumentException('A deprecation needs its first release, replacement, and migration guide.');
@@ -100,7 +102,7 @@ final readonly class ExtensionContract
     private static function isRelease(mixed $release): bool
     {
         return is_string($release) && preg_match('/\A(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\z/', $release) === 1
-            && version_compare($release, '1.2.0', '>=');
+            && ReleaseVersion::compare($release, '1.2.0') >= 0;
     }
 
     private static function validNameForKind(string $name, string $kind): bool
@@ -138,7 +140,7 @@ final readonly class ExtensionContract
 
     public function retain(self $baseline): void
     {
-        if (version_compare($this->release, $baseline->release, '<')) {
+        if (ReleaseVersion::compare($this->release, $baseline->release) < 0) {
             throw new InvalidArgumentException('The extension inventory cannot move to an earlier release.');
         }
 

@@ -59,7 +59,7 @@ final class SelfHostModuleUpgrade
 
             $fromDev = str_starts_with($from, 'dev-');
             $toDev = str_starts_with($to, 'dev-');
-            if ($fromDev !== $toDev || (! $fromDev && ! version_compare(explode('+', $to, 2)[0], explode('+', $from, 2)[0], '>'))) {
+            if ($fromDev !== $toDev || (! $fromDev && ReleaseVersion::compare($to, $from) <= 0)) {
                 throw new RuntimeException("The installed module $handle has no supported forward version transition.");
             }
 

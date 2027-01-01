@@ -12,6 +12,8 @@ namespace Kitsune\Release;
 
 use InvalidArgumentException;
 
+require_once __DIR__.'/ReleaseVersion.php';
+
 /**
  * An ASCII, tab-separated signed record, also readable by the pre-PHP bootstrap.
  * No escaping, comments, optional headers, URL values or executable expressions.
@@ -122,9 +124,7 @@ final readonly class Manifest
             throw new InvalidArgumentException('Choose distinct releases in one channel.');
         }
 
-        $current = explode('+', $this->version, 2)[0];
-        $next = explode('+', $target->version, 2)[0];
-        if ($this->channel === 'stable' && version_compare(substr($next, 1), substr($current, 1), '<=')) {
+        if ($this->channel === 'stable' && ReleaseVersion::compare(substr($target->version, 1), substr($this->version, 1)) <= 0) {
             throw new InvalidArgumentException('A stable transition requires a newer target version.');
         }
     }
@@ -133,7 +133,7 @@ final readonly class Manifest
     {
         $version = explode('+', substr($this->version, 1), 2)[0];
 
-        return $this->channel === 'stable' && version_compare($version, '1.2.0', '>=') ? $version : null;
+        return $this->channel === 'stable' && ReleaseVersion::compare($version, '1.2.0') >= 0 ? $version : null;
     }
 
     public static function validVersion(string $version): bool
