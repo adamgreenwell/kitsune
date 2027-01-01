@@ -111,6 +111,7 @@ try {
     );
     $origin = $manifest('origin');
     $target = $manifest('target');
+    $origin->requireUpgradeTarget($target);
     $expectedOrigin = implode("\n", ['kitsune-docker-installed-v2', $origin->version, $origin->source,
         $originArchive, hash('sha256', $origin->bytes()), '']);
     SelfHostDockerUpgrade::requireRelease($expectedOrigin, $origin, $platform, archiveDigest: $originArchive);
