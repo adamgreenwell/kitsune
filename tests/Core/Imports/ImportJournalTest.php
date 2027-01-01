@@ -1813,6 +1813,40 @@ it('keeps the legacy primary-read guard through reconnects and nested calls', fu
     }
 });
 
+it('refuses conflicting source options on an approved import before starting any writes', function (array $options): void {
+    $plan = $this->journal->preview('catalogue', 'json', hash('sha256', 'snapshot'), [journalFixtureDraft($this->type)], true);
+    $kernel = app(Kernel::class);
+    $kernel->registerCommand(app(ImportDraftsCommand::class));
+    $path = tempnam(sys_get_temp_dir(), 'kitsune-report-options-');
+    if ($path === false) {
+        throw new RuntimeException('Could not allocate fixture input.');
+    }
+
+    try {
+        file_put_contents($path, $plan->report());
+        $apply = [
+            'action' => 'apply', 'path' => $path, '--org' => 'home', '--site' => 'home', '--approval' => $plan->digest(),
+        ];
+        $output = new BufferedOutput;
+        expect($kernel->call('kitsune:import-drafts', $apply + $options, $output))->toBe(1)
+            ->and($output->fetch())->toContain((string) array_key_first($options))->not->toContain('private-marker')
+            ->and(ImportSource::count())->toBe(0)
+            ->and(ImportExecution::count())->toBe(0)
+            ->and(Entry::count())->toBe(0)
+            ->and($kernel->call('kitsune:import-drafts', $apply + ['--source' => 'catalogue']))->toBe(0)
+            ->and(Entry::count())->toBe(1);
+    } finally {
+        unlink($path);
+    }
+})->with([
+    'source' => [['--source' => 'private-marker']],
+    'reader' => [['--format' => 'csv']],
+    'mapping' => [['--type' => ['stock=private-marker']]],
+    'completeness' => [['--complete' => true]],
+    'inventory' => [['--media-manifest' => 'private-marker.json']],
+    'media directory' => [['--media-root' => '/private-marker']],
+]);
+
 it('explains a stale approval without changing the imported draft', function (): void {
     $draft = journalFixtureDraft($this->type);
     $first = $this->journal->preview('catalogue', 'json', hash('sha256', 'first snapshot'), [$draft], true);

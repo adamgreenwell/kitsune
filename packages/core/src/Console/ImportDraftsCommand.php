@@ -65,7 +65,7 @@ final class ImportDraftsCommand extends Command
         {path : Local draft input, WordPress export, reviewed ACF report or exact approval report}
         {--org= : Destination Org slug}
         {--site= : Destination Site handle}
-        {--source= : Stable source identity for preview or WordPress address inventory}
+        {--source= : Stable source identity for preview or address inventory, or an exact check against a draft report}
         {--format= : csv, json, wxr, wordpress-database, wordpress-direct, wordpress-wxr or a host-registered adapter handle}
         {--confirm-source-url= : Confirm the URL reported by a registered migration adapter}
         {--wordpress-blog= : Confirmed blog address for raw WordPress preview or address inventory}
@@ -150,6 +150,7 @@ final class ImportDraftsCommand extends Command
                 throw new InvalidArgumentException('Confirm a valid source URL when previewing with a registered migration adapter.');
             }
 
+            $this->checkSourceOptions($action);
             if ($action === 'preview') {
                 $media = $this->mediaManifest();
                 $format = $this->requiredOption('format');
@@ -224,25 +225,29 @@ final class ImportDraftsCommand extends Command
             }
 
             $bytes = $this->readInput();
-            if ($action === 'summarize') {
+            if ($this->option('source') !== null || $action === 'summarize' || $action === 'digest') {
                 $plan = ImportPlan::restore($bytes);
                 if ($plan->orgId !== $site->org_id || $plan->siteId !== $site->id) {
                     throw new DomainException('The import report does not belong to the selected Org and Site.');
                 }
-                $this->output->writeln(json_encode($plan->summary(), JSON_THROW_ON_ERROR), OutputInterface::OUTPUT_RAW);
-
-                return self::SUCCESS;
-            }
-
-            if ($action === 'digest') {
-                $plan = ImportPlan::restore($bytes);
-                if ($plan->orgId !== $site->org_id || $plan->siteId !== $site->id || ! $plan->complete) {
-                    throw new DomainException('Only a complete report for the selected Site can be approved.');
+                if ($this->option('source') !== null && $plan->sourceKey !== $this->option('source')) {
+                    throw new DomainException('The selected --source must match the import report.');
                 }
+                if ($action === 'summarize') {
+                    $this->output->writeln(json_encode($plan->summary(), JSON_THROW_ON_ERROR), OutputInterface::OUTPUT_RAW);
 
-                $this->line($plan->digest());
+                    return self::SUCCESS;
+                }
+                if ($action === 'digest') {
+                    if (! $plan->complete) {
+                        throw new DomainException('Only a complete report for the selected Site can be approved.');
+                    }
 
-                return self::SUCCESS;
+                    $this->line($plan->digest());
+
+                    return self::SUCCESS;
+                }
+                unset($plan);
             }
 
             if ($action === 'redirect-digest') {
@@ -312,6 +317,30 @@ final class ImportDraftsCommand extends Command
             return self::FAILURE;
         } finally {
             $context->setSite($previousSite)->setOrg($previousOrg);
+        }
+    }
+
+    private function checkSourceOptions(string $action): void
+    {
+        if ($action === 'preview') {
+            return;
+        }
+
+        $unused = ['format', 'complete', 'media-manifest'];
+        if ($action !== 'wordpress-addresses') {
+            $unused[] = 'type';
+        }
+        if ($action === 'redirect-digest') {
+            $unused[] = 'source';
+        }
+        if ($action !== 'stage-media') {
+            $unused[] = 'media-root';
+        }
+
+        foreach ($unused as $option) {
+            if ($this->option($option) !== $this->getDefinition()->getOption($option)->getDefault()) {
+                throw new InvalidArgumentException("Remove --{$option} from {$action}. Preview again to change the source inputs.");
+            }
         }
     }
 
