@@ -2,6 +2,7 @@
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const AxeBuilder = require('@axe-core/playwright').default;
+const { expectEarlyEscape } = require('./modal-focus');
 const { menuItem } = require('./menu');
 const { seed, state, remove } = require('./media-reader-bulk-fixture');
 
@@ -11,7 +12,7 @@ const selection = (page) => page.locator('.fi-ta-selection-indicator');
 const perPage = (page) => page.locator('.fi-ta select[wire\\:model\\.live="tableRecordsPerPage"]').filter({ visible: true }).first();
 const modal = (page) => page.locator('.fi-modal-window').filter({ has: page.getByRole('button', { name: 'Offer', exact: true }) }).last();
 
-async function choose(page, fixture, count) {
+async function selectFiles(page, fixture, count) {
     const response = await page.goto(`/admin/${fixture.slug}/c/image`);
     expect(response.status()).toBe(200);
     const searched = page.waitForResponse((r) => r.url().includes('/livewire') && (r.request().postData() || '').includes(fixture.slug));
@@ -24,6 +25,10 @@ async function choose(page, fixture, count) {
     await expect(page.locator('.fi-ta-record')).toHaveCount(count);
     await page.locator('.fi-ta-page-checkbox').filter({ visible: true }).first().check();
     await expect(selection(page)).toContainText(`${count} records selected`);
+}
+
+async function choose(page, fixture, count) {
+    await selectFiles(page, fixture, count);
     await page.getByRole('button', { name: /bulk actions/i }).click();
     await menuItem(page, 'Offer selected to readers').click();
     await expect(modal(page)).toBeVisible();
@@ -151,3 +156,15 @@ test('measures fifty audited offers and makes every result reachable at 320 pixe
     await expect(notice(page)).toBeHidden();
     expect(pageErrors).toEqual([]);
 });
+
+for (const timing of ['during', 'after']) {
+    test(`early Escape from Offer selected to readers ${timing} menu dismissal preserves the selection and reader access`, async ({ page }) => {
+        const fixture = owned = seed(4, true);
+        const before = state(fixture);
+        await selectFiles(page, fixture, 4);
+        const trigger = page.getByRole('button', { name: /bulk actions/i });
+        await expectEarlyEscape(page, trigger, { item: menuItem(page, 'Offer selected to readers'), timing });
+        await expect(selection(page)).toContainText('4 records selected');
+        expect(state(fixture)).toEqual(before);
+    });
+}

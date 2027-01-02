@@ -438,6 +438,14 @@ From the edit page, try [Share with every site](../e2e/media-sharing.spec.js) or
 Check that Tab continues from each opening button and that visibility and access from a second Site
 stay the same.
 
+With a disposable image selected, open **Bulk actions** by keyboard. Try [Make selected public or
+private](../e2e/media-visibility.spec.js), [Offer selected to readers](../e2e/media-reader-bulk.spec.js)
+and [Delete selected](../e2e/media-bulk-removal.spec.js). In the trash, try **Restore selected** and
+**Delete selected forever**. Press Escape as each dialog appears, without confirming. Check that
+focus returns to **Bulk actions**, Tab moves on normally and the menu can reopen. The selection,
+file access and trash state should stay unchanged. The browser tests cover both a menu still fading
+when the dialog opens and one that has already closed.
+
 In the [field builder](../e2e/entity-type-builder.spec.js), try early Escape from **New field**,
 **Edit** and **Delete** on a disposable field. Leave deletion unconfirmed. Check that focus
 returns to the action you used and Tab follows the same path as before.

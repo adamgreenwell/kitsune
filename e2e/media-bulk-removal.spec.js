@@ -2,6 +2,7 @@
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { test, expect } = require('@playwright/test');
+const { expectEarlyEscape } = require('./modal-focus');
 const { menuItem } = require('./menu');
 
 /*
@@ -326,3 +327,24 @@ test('selects every article the list holds, refuses more than fifty, and deletes
     await expect(page.locator('.fi-no-notification')).toHaveCount(1);
     expect(trashedLike(words)).toBe(0);
 });
+
+for (const action of ['Delete selected', 'Restore selected', 'Delete selected forever']) {
+    for (const timing of ['during', 'after']) {
+        test(`early Escape from ${action} ${timing} menu dismissal leaves the selected file in place`, async ({ page }) => {
+            const title = `${PROBE} dismissal`;
+            const trashed = action !== 'Delete selected';
+            const [filePath] = storedPngs([title], trashed);
+            await listed(page, title, trashed ? 0 : 1);
+            if (trashed) await showTrash(page, '0');
+            const box = card(page, title).getByRole('checkbox');
+            await box.check();
+            const trigger = page.getByRole('button', { name: /bulk actions/i });
+            await expectEarlyEscape(page, trigger, { item: menuItem(page, action), timing });
+            await expect(box).toBeChecked();
+            expect(whereIs(title)).toBe(trashed ? 'trashed' : 'live');
+            const response = await status(page, filePath);
+            if (trashed) expect(response).not.toBe(200);
+            else expect(response).toBe(200);
+        });
+    }
+}
