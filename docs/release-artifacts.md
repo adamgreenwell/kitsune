@@ -143,6 +143,11 @@ It embeds the resulting `composer.lock` and reports both its SHA-256 and the arc
 contains neither local configuration, an SQLite database, nor generated application logs. Installer
 qualification must verify the extracted archive on the supported hosts.
 
+Use a connected builder for the first resolution. Composer can finish resolving packages even when its
+advisory lookup fails. The builder separately runs `composer --no-plugins audit --locked --no-dev --abandoned=report`
+on the application lock before installing dependencies. A failed audit, including a service failure, stops
+the build. Review abandoned packages separately. The monorepo development lock covers a different installation.
+
 For a release replay, retain the embedded lock as a build input alongside the commit and toolchain.
 Supply it as the fourth argument and compare the archive's hash before listing it in the build plan.
 A lock produced before commit-specific versions were pinned must be regenerated for a new candidate.
@@ -152,6 +157,16 @@ tar -xOzf "$output_archive" ./composer.lock > "$saved_runtime_lock"
 bin/build-runtime-bundle.sh "$source_checkout" "$exact_source_commit" "$replay_archive" "$saved_runtime_lock"
 cmp "$output_archive" "$replay_archive"
 ```
+
+For an offline replay, supply that previously audited lock, make the required packages available in
+the Composer cache and set `COMPOSER_DISABLE_NETWORK=1`. This mode checks the lock and reproduces the
+archive without refreshing advisory data. Before release, replay the same lock on a connected builder
+and confirm the audit passes and the archives match. If dependencies must change, resolve and qualify a
+new archive before signing.
+
+The build log records `runtime_audit=passed` for a successful audit under the application’s Composer
+policy or `runtime_audit=offline-replay` when the audit was skipped. A lock alone does not prove that
+a previous audit passed.
 
 ## Build and offline signing
 
