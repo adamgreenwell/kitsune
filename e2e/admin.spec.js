@@ -4,6 +4,7 @@ const { execFileSync } = require('node:child_process');
 const { randomBytes } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const { expectEarlyEscape } = require('./modal-focus');
 const { selectTrigger, openSelect } = require('./select-control');
 
 /*
@@ -87,7 +88,9 @@ test.describe('admin', () => {
 
         const handle = 'menu-spec-' + randomBytes(5).toString('hex');
         const name = 'Local navigation ' + handle;
-        await page.getByRole('button', { name: 'Create menu' }).click();
+        const createMenu = page.getByRole('button', { name: 'Create menu' });
+        await expectEarlyEscape(page, createMenu);
+        await createMenu.press('Enter');
         const modal = page.getByRole('dialog');
         await modal.getByRole('textbox', { name: /^Name/ }).fill(name);
         await modal.getByLabel('Theme handle').fill(handle);
@@ -99,12 +102,19 @@ test.describe('admin', () => {
 
         const row = page.getByRole('row', { name: new RegExp(name) });
         await expect(row).toBeVisible();
-        await row.getByRole('button', { name: 'Edit' }).click();
+        // Wait for the previous dialog to return focus before measuring the next Tab stop.
+        await expect(createMenu).toBeFocused();
+        const editMenu = row.getByRole('button', { name: 'Edit' });
+        await expectEarlyEscape(page, editMenu);
+        await editMenu.press('Enter');
         await expect(modal.getByRole('textbox', { name: /^Label/ })).toHaveValue('Home link');
         await modal.getByRole('textbox', { name: /^Name/ }).fill(name + ' updated');
         await modal.getByRole('button', { name: 'Submit' }).click();
         await expect(page.getByText(name + ' updated', { exact: true })).toBeVisible();
-        await row.getByRole('button', { name: 'Remove' }).click();
+        await expect(editMenu).toBeFocused();
+        const removeMenu = row.getByRole('button', { name: 'Remove' });
+        await expectEarlyEscape(page, removeMenu);
+        await removeMenu.click();
         const confirmation = page.getByRole('alertdialog');
         await expect(confirmation).toContainText(name + ' updated');
         await confirmation.getByRole('button', { name: 'Confirm' }).click();
@@ -201,13 +211,18 @@ test.describe('admin', () => {
             await expect(page.getByRole('heading', { name: 'Redirects', exact: true })).toBeVisible();
             const redirect = page.getByRole('row', { name: new RegExp(oldSlug) });
             await expect(redirect).toBeVisible();
-            await redirect.getByRole('button', { name: 'Remove' }).click();
+            const removeRedirect = redirect.getByRole('button', { name: 'Remove' });
+            await expectEarlyEscape(page, removeRedirect);
+            await removeRedirect.click();
             const modal = page.getByRole('dialog');
             await page.getByRole('alertdialog').getByRole('button', { name: 'Confirm' }).click();
             await expect(redirect).toHaveCount(0);
             expect((await request.get(url(oldSlug), { maxRedirects: 0 })).status()).toBe(404);
 
-            await page.getByRole('button', { name: 'Create redirect' }).click();
+            await expect(page.locator('.fi-modal-window')).toHaveCount(0);
+            const createRedirect = page.getByRole('button', { name: 'Create redirect' });
+            await expectEarlyEscape(page, createRedirect);
+            await createRedirect.click();
             await modal.getByLabel('Former type handle').fill('article');
             await modal.getByLabel('Former slug').fill(oldSlug);
             const search = await openSelect(modal, /^Destination/);

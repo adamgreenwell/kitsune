@@ -418,6 +418,11 @@ For a manual check, use a disposable organisation with an unapplied blueprint. F
 press Enter and then Escape as the review opens. Check that focus returns to the same action and that Tab
 continues to the same next control as before. Leave the confirmation field empty.
 
+In [Site navigation](../e2e/admin.spec.js), try **Create menu**, **Edit** and **Remove** on the Menus
+page, then **Create redirect** and **Remove** on the Redirects page. Use a disposable menu and redirect.
+Press Escape as each dialog opens. Check that focus returns to the button you used and that Tab continues
+to the same control as before. Reload both pages and check that the menu and redirect remain unchanged.
+
 On a disposable Site, try **History** and **Revoke** on a live [entitlement](../e2e/entitlements.spec.js).
 Use Escape without confirming and reload the page to check the grant is still live.
 For a private [reader download](../e2e/reader-downloads.spec.js), dismiss **Offer to readers** on
