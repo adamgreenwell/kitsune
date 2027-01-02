@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { test, expect } = require('@playwright/test');
+const { expectEarlyEscape } = require('./modal-focus');
 const { selectValue, openSelect, callsMethod } = require('./select-control');
 
 /*
@@ -281,12 +282,16 @@ test('an owner changes sharing and only authorised sites can use the private fil
     const ownerFile = `/admin/publisher/media/${id}`;
     const siblingFile = `/admin/publisher-fr/media/${id}`;
     const rival = await browser.newContext({ storageState: RIVAL_STATE });
-    const change = async (label, confirmation, success) => {
-        await page.locator('.fi-header').getByRole('button', { name: label, exact: true }).click();
+    const change = async (label, confirmation, success, previousStatus) => {
+        const opener = page.locator('.fi-header').getByRole('button', { name: label, exact: true });
+        await expectEarlyEscape(page, opener);
+        expect((await page.request.get(siblingFile)).status()).toBe(previousStatus);
+        await opener.click();
         const dialog = page.getByRole('alertdialog', { name: label, exact: true });
         await expect(dialog).toContainText(confirmation);
         await dialog.getByRole('button', { name: label, exact: true }).press('Enter');
         await expect(page.locator('.fi-no-notification').filter({ hasText: success })).toBeVisible();
+        await expect(page.locator('.fi-modal-window')).toHaveCount(0);
     };
 
     try {
@@ -297,14 +302,14 @@ test('an owner changes sharing and only authorised sites can use the private fil
         const bytes = await original.body();
         expect((await page.request.get(siblingFile)).status()).toBe(404);
 
-        await change('Share with every site', 'its direct link stays public', 'File shared with every site');
+        await change('Share with every site', 'its direct link stays public', 'File shared with every site', 404);
         const shared = await page.request.get(siblingFile);
         expect(shared.status()).toBe(200);
         expect(await shared.body()).toEqual(bytes);
         expect((await rival.request.get(`/admin/rival-publisher/media/${rivalFileId}`)).status()).toBe(200);
         expect((await rival.request.get(`/admin/rival-publisher/media/${id}`)).status()).toBe(404);
 
-        await change('Keep to this site', 'their private links and related previews stop working', 'File kept to this site');
+        await change('Keep to this site', 'their private links and related previews stop working', 'File kept to this site', 200);
         expect((await page.request.get(siblingFile)).status()).toBe(404);
         const kept = await page.request.get(ownerFile);
         expect(kept.status()).toBe(200);

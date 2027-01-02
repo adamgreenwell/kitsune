@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { test, expect } = require('@playwright/test');
+const { expectEarlyEscape } = require('./modal-focus');
 const { selectValue, openSelect, callsMethod } = require('./select-control');
 
 /*
@@ -291,6 +292,10 @@ test.describe('uploading through the media list', () => {
     test('offers Upload on a media list, and no create page, where an article list keeps both', async ({ page }) => {
         await page.goto('/admin/publisher/c/image');
         await expect(page.getByRole('button', { name: 'Upload', exact: true })).toBeVisible();
+        const before = mediaHeld();
+        await expectEarlyEscape(page, uploadButton(page));
+        expect(mediaHeld()).toEqual(before);
+        expect(intake()).toEqual([]);
         await expect(page.locator('a[href$="/c/image/create"]')).toHaveCount(0);
         expect((await page.goto('/admin/publisher/c/image/create'))?.status()).toBe(404);
 

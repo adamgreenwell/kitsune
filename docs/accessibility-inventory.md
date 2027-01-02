@@ -429,6 +429,15 @@ For a private [reader download](../e2e/reader-downloads.spec.js), dismiss **Offe
 an unoffered file. On an offered file, dismiss **Change offer** and **Stop offering**. Check that the
 reader requirement stays the same and that Tab continues from the action you dismissed.
 
+On an entry with [revision history](../e2e/revisions.spec.js), press Escape as **Restore** opens.
+Check that focus returns to the same revision and that reloading shows no new version.
+
+On the image list, dismiss [Upload](../e2e/media-upload.spec.js) before selecting files. On a
+disposable image, dismiss [Make public](../e2e/media-visibility.spec.js) or **Make private**.
+From the edit page, try [Share with every site](../e2e/media-sharing.spec.js) or **Keep to this site**.
+Check that Tab continues from each opening button and that visibility and access from a second Site
+stay the same.
+
 In the [field builder](../e2e/entity-type-builder.spec.js), try early Escape from **New field**,
 **Edit** and **Delete** on a disposable field. Leave deletion unconfirmed. Check that focus
 returns to the action you used and Tab follows the same path as before.

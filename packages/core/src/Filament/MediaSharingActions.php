@@ -35,6 +35,7 @@ final class MediaSharingActions
         $label = __('kitsune::media.sharing.'.($share ? 'share' : 'keep'));
 
         return Action::make($share ? 'shareFileWithOrg' : 'keepFileToSite')
+            ->extraModalWindowAttributes(['x-kitsune-modal-dismissal' => ''])
             ->label($label)
             ->authorize(static function (): bool {
                 $user = Permissions::currentUser();

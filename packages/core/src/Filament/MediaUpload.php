@@ -62,6 +62,7 @@ final class MediaUpload
     public static function action(): Action
     {
         return Action::make('upload')
+            ->extraModalWindowAttributes(['x-kitsune-modal-dismissal' => ''])
             ->label(__('kitsune::media.upload.action'))
             ->icon(Heroicon::OutlinedArrowUpTray)
             ->modalHeading(__('kitsune::media.upload.heading'))

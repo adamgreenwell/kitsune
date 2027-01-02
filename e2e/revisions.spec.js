@@ -1,5 +1,7 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { callsMethod } = require('./select-control');
+const { expectEarlyEscape } = require('./modal-focus');
 
 /*
  * Version history, driven the way a person drives it.
@@ -24,10 +26,8 @@ const EDIT = '/admin/publisher/c/article/1/edit';
  */
 async function save(page) {
     await Promise.all([
-        // `livewire`, not `/livewire/`: the endpoint is hash-obfuscated in
-        // this app — `/livewire-d936e517/update` — so the slashed form never
-        // matched and the wait timed out instead of waiting.
-        page.waitForResponse((r) => r.url().includes('livewire') && r.request().method() === 'POST'),
+        // Notifications and lazy History updates also POST while a save is pending.
+        page.waitForResponse(response => callsMethod(response, 'save')),
         page.getByRole('button', { name: 'Save changes' }).click(),
     ]);
 }
@@ -89,7 +89,8 @@ test.describe('revisions', () => {
 
     test('restoring puts the value back IN THE FORM, not only in the database', async ({ page }) => {
         await page.goto(EDIT);
-        await page.getByLabel('Title').fill('Before restore');
+        const earlier = `Before restore ${Date.now()}`;
+        await page.getByLabel('Title').fill(earlier);
         await save(page);
 
         await page.getByLabel('Title').fill('After restore');
@@ -97,13 +98,18 @@ test.describe('revisions', () => {
 
         await openHistory(page);
 
-        // The second row is the "Before restore" version.
-        await page.getByRole('row', { name: /Before restore/ }).getByRole('button', { name: 'Restore' }).first().click();
+        await expect(page.getByLabel('Title')).toHaveValue('After restore');
+        const restore = page.getByRole('row', { name: earlier }).getByRole('button', { name: 'Restore', exact: true });
+        await expectEarlyEscape(page, restore);
+        await openHistory(page);
+        await expect(page.getByLabel('Title')).toHaveValue('After restore');
+
+        await restore.click();
         await page.getByRole('button', { name: 'Confirm' }).click();
 
         // ⚠️ The assertion that matters. Without the redirect the form still
         // held "After restore", and saving would have undone the restore.
-        await expect(page.getByLabel('Title')).toHaveValue('Before restore');
+        await expect(page.getByLabel('Title')).toHaveValue(earlier);
     });
 
     test('keeps the versions that came after the one restored', async ({ page }) => {
