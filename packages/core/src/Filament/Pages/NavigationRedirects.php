@@ -45,6 +45,7 @@ final class NavigationRedirects extends SiteNavigationPage
             ])
             ->headerActions([
                 Action::make('createRedirect')->label(__('kitsune::navigation.new_redirect'))
+                    ->extraModalWindowAttributes(['x-kitsune-modal-dismissal' => ''])
                     ->authorize(self::canAccess(...))
                     ->schema([
                         TextInput::make('type')->label(__('kitsune::navigation.former_type'))->required()->maxLength(64),
@@ -71,6 +72,7 @@ final class NavigationRedirects extends SiteNavigationPage
             ])
             ->recordActions([
                 Action::make('removeRedirect')->label(__('kitsune::navigation.remove'))
+                    ->extraModalWindowAttributes(['x-kitsune-modal-dismissal' => ''])
                     ->authorize(self::canAccess(...))->requiresConfirmation()->color('danger')
                     ->action(fn (SiteEntryRedirect $record) => app(PublicEntryRedirects::class)->remove(self::site(), $record)),
             ]);

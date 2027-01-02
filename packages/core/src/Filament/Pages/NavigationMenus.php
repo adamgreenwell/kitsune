@@ -48,17 +48,20 @@ final class NavigationMenus extends SiteNavigationPage
             ])
             ->headerActions([
                 Action::make('createMenu')->label(__('kitsune::navigation.new_menu'))
+                    ->extraModalWindowAttributes(['x-kitsune-modal-dismissal' => ''])
                     ->authorize(self::canAccess(...))
                     ->schema(self::fields(creating: true))
                     ->action(fn (Action $action, array $data) => self::saveMenu($action, $data)),
             ])
             ->recordActions([
                 Action::make('editMenu')->label(__('kitsune::navigation.edit'))
+                    ->extraModalWindowAttributes(['x-kitsune-modal-dismissal' => ''])
                     ->authorize(self::canAccess(...))
                     ->fillForm(fn (SiteMenu $record): array => $record->only(['name', 'items', 'version']))
                     ->schema(self::fields(creating: false))
                     ->action(fn (Action $action, array $data, SiteMenu $record) => self::saveMenu($action, $data, $record)),
                 Action::make('removeMenu')->label(__('kitsune::navigation.remove'))
+                    ->extraModalWindowAttributes(['x-kitsune-modal-dismissal' => ''])
                     ->authorize(self::canAccess(...))->requiresConfirmation()->color('danger')
                     ->modalDescription(fn (SiteMenu $record): string => __('kitsune::navigation.confirm_menu_removal', ['name' => $record->name]))
                     ->fillForm(fn (SiteMenu $record): array => ['version' => $record->version])
