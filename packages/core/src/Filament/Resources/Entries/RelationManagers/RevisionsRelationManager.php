@@ -99,6 +99,7 @@ class RevisionsRelationManager extends RelationManager
             ->defaultSort('id', 'desc')
             ->recordActions([
                 Action::make('restore')
+                    ->extraModalWindowAttributes(['x-kitsune-modal-dismissal' => ''])
                     ->icon('heroicon-o-arrow-uturn-left')
                     ->requiresConfirmation()
                     ->modalDescription('This adds a new version matching the one you picked. Nothing in the history is removed.')

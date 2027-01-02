@@ -3,6 +3,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { test, expect } = require('@playwright/test');
+const { expectEarlyEscape } = require('./modal-focus');
 const { menuItem } = require('./menu');
 
 /*
@@ -134,6 +135,16 @@ test.describe.configure({ mode: 'serial' });
 test.beforeEach(() => removeFixtures());
 
 test.afterAll(() => removeFixtures());
+
+for (const [action, visibility] of [['Make public', 'private'], ['Make private', 'public']]) {
+    test(`early Escape leaves the file ${visibility} and returns focus to ${action}`, async ({ page }) => {
+        const id = storedPng(`${PROBE} dismissal`, visibility);
+        const before = row(id);
+        await page.goto(`/admin/publisher/c/image/${id}`);
+        await expectEarlyEscape(page, headerAction(page, action));
+        expect(row(id)).toEqual(before);
+    });
+}
 
 /*
  * ADR-033's line, on a user who is not an owner: without `update` or `publish` neither button is there; with `update` the

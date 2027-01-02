@@ -79,6 +79,7 @@ final class MediaVisibilityActions
     public static function makePublic(): Action
     {
         return Action::make('makePublic')
+            ->extraModalWindowAttributes(['x-kitsune-modal-dismissal' => ''])
             ->label(__('kitsune::media.visibility.make_public'))
             ->icon(Heroicon::OutlinedGlobeAlt)
             ->databaseTransaction(false)
@@ -116,6 +117,7 @@ final class MediaVisibilityActions
     public static function makePrivate(): Action
     {
         return Action::make('makePrivate')
+            ->extraModalWindowAttributes(['x-kitsune-modal-dismissal' => ''])
             ->label(__('kitsune::media.visibility.make_private'))
             ->icon(Heroicon::OutlinedLockClosed)
             ->databaseTransaction(false)
