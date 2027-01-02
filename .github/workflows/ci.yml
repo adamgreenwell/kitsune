@@ -67,6 +67,12 @@ jobs:
       # conventions - its entrypoints are copied verbatim from laravel/laravel
       # and reformatting them would diverge from upstream for no benefit.
       - run: vendor/bin/pint --test skeleton --config skeleton/pint.json
+      # Concurrent first boots can replace Testbench's vendor link while a sibling
+      # worker reads composer/installed.json. Prepare it once before parallel analysis.
+      - name: Boot Larastan before starting PHPStan workers
+        run: |
+          php -r 'require "vendor/autoload.php"; require "vendor/larastan/larastan/bootstrap.php";'
+          test vendor/orchestra/testbench-core/laravel/vendor/composer/installed.json -ef vendor/composer/installed.json
       - run: composer stan -- --no-progress
       - name: Rehearse plugin source review with the SDK example
         run: python3 -I .github/scripts/test-plugin-review.py
@@ -88,7 +94,9 @@ jobs:
     # ceiling, so #267 allowed five minutes beyond it. #274's 8,261-test Linux suite has now hit that 15m limit
     # with passing tests near completion; allow another bounded five minutes. Credential fixtures also use real
     # bcrypt at test cost 4 rather than repeatedly paying production cost 12. The service-free contract stays here.
-    timeout-minutes: 45
+    # Run 53217139700 hit 45 minutes after Pest reported 12,177 passes in
+    # 2,689.93 seconds. Keep five minutes for setup, cleanup and timing variation.
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:

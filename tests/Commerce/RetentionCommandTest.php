@@ -69,3 +69,10 @@ it('discovers installed commerce retention maintenance without booting disabled 
         ConsoleApplication::forgetBootstrappers();
     }
 });
+
+it('requires the exact stored Org slug for retention even on case-insensitive databases', function (bool $apply): void {
+    $before = app(Context::class)->site();
+    $this->artisan('kitsune:commerce-retention', ['--org' => strtoupper($this->org->slug), '--apply' => $apply])
+        ->assertFailed();
+    expect(app(Context::class)->site())->toBe($before);
+})->with([false, true]);

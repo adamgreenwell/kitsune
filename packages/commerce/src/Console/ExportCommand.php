@@ -13,7 +13,6 @@ namespace Kitsune\Commerce\Console;
 use Illuminate\Console\Command;
 use Kitsune\Commerce\Exports\ExportCursor;
 use Kitsune\Commerce\Exports\OrderHistoryExport;
-use Kitsune\Core\Models\Org;
 use Kitsune\Core\Models\Site;
 use Kitsune\Core\Tenancy\Context;
 use RuntimeException;
@@ -51,18 +50,15 @@ final class ExportCommand extends Command
                 || ($cursor !== null && (! is_string($cursor) || $cursor === '' || strlen($cursor) > ExportCursor::MAX_BYTES))) {
                 throw new RuntimeException;
             }
-            $org = Org::query()->useWritePdo()->where('slug', $slug)->first() ?? throw new RuntimeException;
+            $org = ConsoleOrg::exact($slug);
             $orgId = $org->getKey();
-            if (! $org->getConnection()->table('orgs')->useWritePdo()->where('id', $orgId)->where('slug', $slug)->exists()) {
-                throw new RuntimeException;
-            }
             $context->forget()->setOrg($org);
             $siteId = null;
             if ($siteHandle !== null) {
                 $site = Site::query()->useWritePdo()->where('org_id', $orgId)->where('handle', $siteHandle)->first()
                     ?? throw new RuntimeException;
                 $siteId = $site->getKey();
-                if (! $site->getConnection()->table('sites')->useWritePdo()->where('id', $siteId)->where('org_id', $orgId)->where('handle', $siteHandle)->exists()) {
+                if ($site->getConnection()->table('sites')->useWritePdo()->where('id', $siteId)->where('org_id', $orgId)->value('handle') !== $siteHandle) {
                     throw new RuntimeException;
                 }
                 $context->setSite($site);

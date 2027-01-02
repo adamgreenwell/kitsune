@@ -12,7 +12,6 @@ namespace Kitsune\Commerce\Console;
 
 use Closure;
 use Illuminate\Console\Command;
-use Kitsune\Core\Models\Org;
 use Kitsune\Core\Tenancy\Context;
 use Throwable;
 
@@ -33,11 +32,7 @@ abstract class StripeInboxCommand extends Command
 
                 return self::FAILURE;
             }
-            // Org is itself Unscoped: this exact operator-supplied slug establishes, rather than bypasses, context.
-            $org = Org::query()->useWritePdo()->where('slug', $slug)->first();
-            if ($org === null) {
-                throw new \RuntimeException;
-            }
+            $org = ConsoleOrg::exact($slug);
             $context->forget()->setOrg($org);
 
             return $work((int) $limit);
