@@ -454,6 +454,7 @@ final class Credentials extends Page
         $line = self::labelOf($slot, $mode);
 
         return Action::make('remove')
+            ->extraModalWindowAttributes(['x-kitsune-modal-dismissal' => ''], merge: true)
             ->label(__('kitsune::credentials.remove.action'))
             ->extraAttributes(['aria-label' => __('kitsune::credentials.aria.remove', ['line' => $line])])
             ->color('danger')
@@ -505,6 +506,7 @@ final class Credentials extends Page
         $live = $to === CredentialMode::Live;
 
         return Action::make($live ? 'switchToLive' : 'switchToTest')
+            ->extraModalWindowAttributes(['x-kitsune-modal-dismissal' => ''], merge: true)
             ->label(__($live ? 'kitsune::credentials.switch.to_live' : 'kitsune::credentials.switch.to_test'))
             ->color($live ? 'danger' : 'gray')
             ->authorize(static fn (): bool => self::canAccess())

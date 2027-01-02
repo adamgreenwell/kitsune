@@ -2,6 +2,7 @@
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { test, expect } = require('@playwright/test');
+const { expectEarlyEscape } = require('./modal-focus');
 const { menuItem } = require('./menu');
 
 /*
@@ -190,3 +191,22 @@ test('puts a restored public file back on the web', async ({ page }) => {
     await expect.poll(async () => (await page.request.get(`/storage/${filePath}`)).status()).toBe(200);
     expect(whereIs(`${PROBE} image`)).toBe('live');
 });
+
+for (const action of ['Delete', 'Restore', 'Delete forever']) {
+    test(`early Escape leaves the article in place after opening ${action}`, async ({ page }) => {
+        const title = `${PROBE} dismissal`;
+        const trashed = action !== 'Delete';
+        article(title, trashed);
+        await page.goto(`/admin/${SITE}/c/article`);
+        await page.locator('.fi-ta').getByPlaceholder('Search').fill(PROBE);
+        const row = record(page, title);
+        if (trashed) {
+            await showTrash(page, '0');
+        } else {
+            await row.getByRole('link', { name: 'Edit', exact: true }).click();
+        }
+        const opener = (trashed ? row : page.locator('.fi-header')).getByRole('button', { name: action, exact: true });
+        await expectEarlyEscape(page, opener);
+        expect(whereIs(title)).toBe(trashed ? 'trashed' : 'live');
+    });
+}
