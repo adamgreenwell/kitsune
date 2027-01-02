@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use JsonException;
 use Kitsune\Core\Console\Concerns\ReadsFromWriter;
+use Kitsune\Core\Console\Concerns\SelectsImportDestination;
 use Kitsune\Core\Fields\StorageStrategy;
 use Kitsune\Core\Fields\Types\RichTextType;
 use Kitsune\Core\Http\Api\EntryFieldContract;
@@ -42,7 +43,6 @@ use Kitsune\Core\Imports\WordPressSourceInput;
 use Kitsune\Core\Imports\WordPressTaxonomyMap;
 use Kitsune\Core\Imports\WordPressWxrExport;
 use Kitsune\Core\Models\EntryType;
-use Kitsune\Core\Models\Org;
 use Kitsune\Core\Models\Site;
 use Kitsune\Core\Tenancy\Context;
 use PDOException;
@@ -59,12 +59,13 @@ use Throwable;
 final class ImportDraftsCommand extends Command
 {
     use ReadsFromWriter;
+    use SelectsImportDestination;
 
     protected $signature = 'kitsune:import-drafts
         {action : preview, summarize, digest, stage-media, apply, status, purge-staged-media, abandon, wordpress-addresses, plan-redirects, redirect-digest or apply-redirects}
         {path : Local draft input, WordPress export, reviewed ACF report or exact approval report}
-        {--org= : Destination Org slug}
-        {--site= : Destination Site handle}
+        {--org= : Exact destination Org slug}
+        {--site= : Exact destination Site handle}
         {--source= : Stable source identity for preview or address inventory, or an exact check against a draft report}
         {--format= : csv, json, wxr, wordpress-database, wordpress-direct, wordpress-wxr or a host-registered adapter handle}
         {--confirm-source-url= : Confirm the URL reported by a registered migration adapter}
@@ -112,13 +113,10 @@ final class ImportDraftsCommand extends Command
                 throw new InvalidArgumentException('Choose preview, summarize, digest, stage-media, apply, status, purge-staged-media, abandon, wordpress-addresses, plan-redirects, redirect-digest or apply-redirects.');
             }
 
-            $org = Org::query()->useWritePdo()->where('slug', $this->requiredOption('org'))->first();
-            $context->forget()->setOrg($org);
-            $site = $org === null ? null : Site::query()->useWritePdo()->where('org_id', $org->id)->where('handle', $this->requiredOption('site'))->first();
+            $site = $this->selectImportDestination($context, $this->requiredOption('org'), $this->requiredOption('site'));
             if ($site === null) {
                 throw new InvalidArgumentException('The selected Site does not exist in that Org.');
             }
-            $context->setSite($site);
 
             $storedSource = (bool) $this->option('stored-wordpress-source');
             if ($storedSource && ($action !== 'preview' || $this->option('format') !== 'wordpress-database'

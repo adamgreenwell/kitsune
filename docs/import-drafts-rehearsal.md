@@ -3,6 +3,10 @@
 Use the [migration rehearsal runbook](migration-rehearsal-runbook.md) for the source and target scope, recovery
 point and operator acceptance that go with this command.
 
+For both `kitsune:import-drafts` and `kitsune:import-source`, copy the destination Org slug and Site handle
+exactly, including capitalization and accents. A database that ignores these differences during lookup
+still requires an exact match in the command.
+
 The internal `kitsune:import-drafts` command is available when the host explicitly registers
 `Kitsune\Core\Console\ImportDraftsCommand`. Use it with a disposable destination and existing
 entry types. Each row supplies `source_type`, a stable string `source_id`, `entry_type`, `title`
