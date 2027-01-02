@@ -11,21 +11,22 @@ declare(strict_types=1);
 namespace Kitsune\Core\Console;
 
 use Illuminate\Console\Command;
+use Kitsune\Core\Console\Concerns\SelectsImportDestination;
 use Kitsune\Core\Imports\ImportSourceConfigurations;
 use Kitsune\Core\Imports\ImportSourceOperator;
 use Kitsune\Core\Imports\ImportSourceRefused;
-use Kitsune\Core\Models\Org;
-use Kitsune\Core\Models\Site;
 use Kitsune\Core\Tenancy\Context;
 use Throwable;
 
 /** Operator-only maintenance for the host-registered offline WordPress source store. @internal */
 final class ImportSourceConfigurationCommand extends Command
 {
+    use SelectsImportDestination;
+
     protected $signature = 'kitsune:import-source
         {action : set, remove, reencrypt or status}
-        {--org= : Destination Org slug}
-        {--site= : Destination Site handle}
+        {--org= : Exact destination Org slug}
+        {--site= : Exact destination Site handle}
         {--source= : Stable source identity}
         {--profile= : Host-admitted offline WordPress profile for set}
         {--stdin : Read one bounded JSON line for set instead of using a hidden prompt}
@@ -57,7 +58,11 @@ final class ImportSourceConfigurationCommand extends Command
                 || ($action !== 'set' && ($this->option('profile') !== null || $this->option('stdin')))) {
                 throw new ImportSourceRefused('Choose set, reencrypt or confirmed remove with the matching options.');
             }
-            $this->destination($context, $action);
+            $site = $this->selectImportDestination($context, $this->required('org'), $this->required('site'), includeTrashedOrg: $action !== 'set');
+            if ($site === null) {
+                throw new ImportSourceRefused('The selected import destination is unavailable.');
+            }
+
             $source = $this->required('source');
             ImportSourceOperator::run($context, $action, $source, function (ImportSourceOperator $operator) use ($action, $source, $configurations): void {
                 if ($action === 'set') {
@@ -86,20 +91,6 @@ final class ImportSourceConfigurationCommand extends Command
             $context->forget();
             $beforeSite !== null ? $context->setSite($beforeSite)->setOrg($beforeOrg) : $context->setOrg($beforeOrg);
         }
-    }
-
-    private function destination(Context $context, string $action): void
-    {
-        $orgs = $action === 'set' ? Org::query() : Org::withTrashed();
-        $org = $orgs->useWritePdo()->where('slug', $this->required('org'))->first();
-        $context->forget()->setOrg($org);
-        $site = $org === null ? null : Site::query()->useWritePdo()->where('org_id', $org->id)
-            ->where('handle', $this->required('site'))->first();
-        if ($site === null) {
-            throw new ImportSourceRefused('The selected import destination is unavailable.');
-        }
-
-        $context->setSite($site)->setOrg($org);
     }
 
     private function required(string $name): string

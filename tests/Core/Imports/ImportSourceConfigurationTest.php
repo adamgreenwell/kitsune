@@ -397,3 +397,16 @@ it('qualifies stored preview and source-free replay with an explicitly supplied 
         unlink($path);
     }
 });
+
+it('requires exact destination spelling for stored source maintenance', function (string $option, string $alias): void {
+    app(Context::class)->setSite($this->foreign);
+    $scope = [$option => $alias];
+    expect(importConfigurationSet($scope)[0])->toBe(1)
+        ->and(DB::table('import_source_configurations')->count())->toBe(0)
+        ->and(importConfigurationSet()[0])->toBe(0);
+    $before = DB::table('import_source_configurations')->sole();
+    expect(importConfigurationCall('reencrypt', importConfigurationScope($scope))[0])->toBe(1)
+        ->and(importConfigurationCall('remove', importConfigurationScope($scope) + ['--force' => true])[0])->toBe(1)
+        ->and(DB::table('import_source_configurations')->sole())->toEqual($before)
+        ->and(app(Context::class)->site())->toBe($this->foreign);
+})->with([['--org', 'HOME'], ['--site', 'HOME'], ['--org', 'homé'], ['--site', 'homé']]);

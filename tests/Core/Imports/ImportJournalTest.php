@@ -4891,3 +4891,30 @@ it('holds cyclic reader values before normalizing draft fields', function (): vo
         ->and($plan->findings)->toBe([['position' => 1, 'code' => 'invalid-record']])
         ->and($plan->records)->toBe([]);
 });
+
+it('requires exact destination spelling before applying an approved report', function (string $option, string $alias): void {
+    $plan = $this->journal->preview('catalogue', 'json', hash('sha256', 'snapshot'), [journalFixtureDraft($this->type)], true);
+    $kernel = app(Kernel::class);
+    $kernel->registerCommand(app(ImportDraftsCommand::class));
+    $path = tempnam(sys_get_temp_dir(), 'kitsune-destination-');
+    if ($path === false) {
+        throw new RuntimeException('Could not allocate fixture input.');
+    }
+
+    try {
+        file_put_contents($path, $plan->report());
+        $apply = [
+            'action' => 'apply', 'path' => $path, '--org' => 'home', '--site' => 'home', '--approval' => $plan->digest(),
+        ];
+        $this->context->setSite($this->foreign);
+        expect($kernel->call('kitsune:import-drafts', [$option => $alias] + $apply))->toBe(1)
+            ->and($this->context->site())->toBe($this->foreign)
+            ->and(DB::table('import_executions')->count())->toBe(0)
+            ->and(DB::table('entries')->count())->toBe(0)
+            ->and($kernel->call('kitsune:import-drafts', $apply))->toBe(0)
+            ->and($this->context->site())->toBe($this->foreign)
+            ->and(DB::table('entries')->sole()->site_id)->toBe($this->home->id);
+    } finally {
+        unlink($path);
+    }
+})->with([['--org', 'HOME'], ['--site', 'HOME'], ['--org', 'homé'], ['--site', 'homé']]);
