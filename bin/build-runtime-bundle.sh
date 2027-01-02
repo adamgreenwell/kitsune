@@ -40,6 +40,12 @@ lock=${4:-}
 if [[ -n "$lock" ]]; then
   [[ -f "$lock" ]] || refuse 'the supplied Composer lock is missing'
 fi
+offline=${COMPOSER_DISABLE_NETWORK:-0}
+case "$offline" in
+  0) ;;
+  1) [[ -n "$lock" ]] || refuse 'offline builds require a previously audited runtime lock' ;;
+  *) refuse 'set COMPOSER_DISABLE_NETWORK to 0 or 1' ;;
+esac
 unset UNZIP UNZIPOPT
 unzip_bin=$(type -P unzip) && unzip_bin=$(realpath -- "$unzip_bin") \
   && unzip_version=$("$unzip_bin" -v) && [[ "${unzip_version%%$'\n'*}" == 'UnZip '*'Info-ZIP'* ]] \
@@ -137,6 +143,17 @@ php -r '
 ' "$path_repository" > "$work/packages"
 [[ -s "$work/packages" ]] || refuse 'the runtime lock contains no Kitsune packages'
 
+# A successful update can still warn that advisory data was unavailable.
+# Only an explicit offline replay may use the previous audit.
+if [[ "$offline" == 1 ]]; then
+  audit_status=offline-replay
+  echo 'Offline replay: verify this exact lock against current advisories before release.' >&2
+else
+  composer --no-plugins audit --locked --no-dev --abandoned=report \
+    || refuse 'the runtime dependency audit did not pass'
+  audit_status=passed
+fi
+
 # Composer can recover from a failed unzip by using ZipArchive, which drops the
 # stored UNIX permissions. Record any failed unzip so a recovered install still fails the build.
 mkdir "$work/bin"
@@ -181,4 +198,5 @@ tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
 cd - >/dev/null
 ln -T -- "$work/application.tar.gz" "$output" || refuse 'could not publish the archive at the requested path'
 printf 'source_commit=%s\ncomposer_lock_sha256=%s\n' "$commit" "$lock_digest"
+printf 'runtime_audit=%s\n' "$audit_status"
 sha256sum -- "$output"
