@@ -38,8 +38,19 @@ combines the two MySQL jobs, requires the same cases across all engines and both
 that every case passed on at least one engine per PHP version. If a partial rerun mixed attempts, run
 the full matrix again for acceptance. Keep the reports and comparison with the release evidence.
 
-Check required engine-specific results separately. A pass on SQLite cannot establish server-side locking,
-and fixture tests do not establish payment provider behavior or authorize live transactions.
+For each PHP version the comparison also requires every [reviewed concurrency case](../.github/scripts/commerce-server-cases.json)
+to pass on PostgreSQL, MariaDB and MySQL. These cover paid stock allocation, free orders, financial
+adjustments and webhook ingress locks. SQLite skips some of these because it lacks server row locks.
+A case missing from every report also fails this check.
+
+When a test or dataset in one of these suites changes, the recorder reports the new ID and source file.
+Review the scenario and update its group using the full JUnit case identity above. Keep the original ID
+unless the reviewed case was renamed or replaced. Changes to Pest's dataset formatting can also change
+IDs. Review new suites separately before adding them. Some concurrency suites deliberately use only SQLite.
+Rerun the full matrix after an inventory change.
+
+Review other engine-specific results separately. Fixture tests do not establish payment provider behavior
+or authorize live transactions.
 
 ## Signature and trust root
 
