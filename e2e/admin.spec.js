@@ -5,6 +5,7 @@ const { randomBytes } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { expectEarlyEscape } = require('./modal-focus');
+const { menuItem } = require('./menu');
 const { selectTrigger, openSelect } = require('./select-control');
 
 /*
@@ -462,3 +463,38 @@ test.describe('isolation, from the attacker side', () => {
         await expect(page.getByText('Confidential')).toHaveCount(0);
     });
 });
+
+// The two owner-only lists configure their own delete actions outside the entry selection helper.
+for (const [resource, label] of [['roles', 'Copy editor'], ['entry-types', 'article']]) {
+    const url = `/admin/${SITE}/${resource}`;
+    const record = page => page.getByRole('row').filter({ has: page.getByText(label, { exact: true }) });
+
+    // Several cells link to the same edit URL. Compare it after reload to verify the same record survived.
+    const editLink = page => record(page).locator(`a[href*="${url}/"][href$="/edit"]`).first();
+
+    test(`early Escape on the ${resource} edit page returns focus to Delete`, async ({ page }) => {
+        await page.goto(url);
+        const edit = editLink(page);
+        const href = await edit.getAttribute('href');
+        await edit.click();
+        await expectEarlyEscape(page, page.locator('.fi-header').getByRole('button', { name: 'Delete', exact: true }));
+        await page.goto(url);
+        await expect(edit).toHaveAttribute('href', href);
+    });
+
+    for (const timing of ['during', 'after']) {
+        test(`early Escape on ${resource} ${timing} menu dismissal keeps the selection`, async ({ page }) => {
+            await page.goto(url);
+            const row = record(page);
+            const edit = editLink(page);
+            const href = await edit.getAttribute('href');
+            const box = row.getByRole('checkbox');
+            await box.check();
+            const trigger = page.getByRole('button', { name: /bulk actions/i });
+            await expectEarlyEscape(page, trigger, { item: menuItem(page, 'Delete selected'), timing });
+            await expect(box).toBeChecked();
+            await page.reload();
+            await expect(edit).toHaveAttribute('href', href);
+        });
+    }
+}

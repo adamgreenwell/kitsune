@@ -30,6 +30,9 @@ class EditRole extends EditRecord
          * by the model rather than by hiding the button (#84) — an org that loses its last owner cannot get
          * one back, and a guard that only exists in a form is bypassed by the API and the console.
          */
-        return [DeleteAction::make()];
+        return [
+            DeleteAction::make()
+                ->extraModalWindowAttributes(['x-kitsune-modal-dismissal' => ''], merge: true),
+        ];
     }
 }

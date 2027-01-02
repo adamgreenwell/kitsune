@@ -446,6 +446,12 @@ focus returns to **Bulk actions**, Tab moves on normally and the menu can reopen
 file access and trash state should stay unchanged. The browser tests cover both a menu still fading
 when the dialog opens and one that has already closed.
 
+As an owner, repeat the [deletion checks](../e2e/admin.spec.js) with a disposable role and an
+organisation-owned entry type. Press Escape as **Delete** opens on each edit page, then as
+**Delete selected** opens from each list. Leave deletion unconfirmed. Check that focus returns
+to **Delete** or **Bulk actions**, Tab moves on normally, the selection stays checked on the list
+and the same record is still available after reloading.
+
 In the [field builder](../e2e/entity-type-builder.spec.js), try early Escape from **New field**,
 **Edit** and **Delete** on a disposable field. Leave deletion unconfirmed. Check that focus
 returns to the action you used and Tab follows the same path as before.

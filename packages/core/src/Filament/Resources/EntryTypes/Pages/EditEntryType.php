@@ -53,7 +53,9 @@ class EditEntryType extends EditRecord
             // means the record is already owned — the test stays anyway,
             // because a guard that depends on a caller having run another
             // guard is the shape this project keeps finding bypassed.
-            DeleteAction::make()->visible(fn (EntryType $record): bool => EntryTypeResource::ownsRecord($record)),
+            DeleteAction::make()
+                ->extraModalWindowAttributes(['x-kitsune-modal-dismissal' => ''], merge: true)
+                ->visible(fn (EntryType $record): bool => EntryTypeResource::ownsRecord($record)),
         ];
     }
 }

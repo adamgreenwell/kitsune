@@ -554,7 +554,13 @@ class RoleResource extends Resource
              *
              * `databaseTransaction()` is Filament's own opt-in for exactly this, and it is off by default.
              */
-            ->toolbarActions([BulkActionGroup::make([DeleteBulkAction::make()->databaseTransaction()])])
+            ->toolbarActions([
+                BulkActionGroup::make([
+                    DeleteBulkAction::make()
+                        ->extraModalWindowAttributes(['x-kitsune-modal-dismissal.bulk' => ''], merge: true)
+                        ->databaseTransaction(),
+                ]),
+            ])
             ->defaultSort('name');
     }
 
