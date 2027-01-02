@@ -265,7 +265,9 @@ class EntryTypeResource extends Resource
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
-                    DeleteBulkAction::make()->authorize(fn (): bool => self::canDeleteAny())
+                    DeleteBulkAction::make()
+                        ->extraModalWindowAttributes(['x-kitsune-modal-dismissal.bulk' => ''], merge: true)
+                        ->authorize(fn (): bool => self::canDeleteAny())
                         ->action(self::deleteSelected(...)),
                 ]),
             ])
