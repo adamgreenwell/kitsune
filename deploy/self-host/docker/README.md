@@ -21,6 +21,10 @@ The resulting image records the application source commit and archive SHA-256. I
 verified manifest and signature at `/usr/local/share/kitsune-release/` for later inspection. Use the
 independently trusted key and fingerprint when verifying those retained copies. The image uses the
 PHP 8.4 official FPM image family and includes the built app, SQLite, nginx and runtime libraries.
+The final build checks that the application user can load the required extensions in PHP CLI and FPM. It also
+checks that PHP build helpers, PEAR, PECL, the Phar command, compilers, Composer and Node tooling
+are absent from the runtime PATH. PHP can still read Phar archives. Build custom extensions in
+the extensions stage and enable them in the final image before these checks.
 The versioned artifact and production trust-root publication are tracked in [#213](https://github.com/adamgreenwell/kitsune/issues/213).
 
 ## Start and create the first owner

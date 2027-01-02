@@ -31,11 +31,15 @@ ARG KITSUNE_ARCHIVE_SHA256
 LABEL org.opencontainers.image.revision="$KITSUNE_SOURCE_SHA" \
       org.kitsunecms.runtime-archive.sha256="$KITSUNE_ARCHIVE_SHA256"
 
+# The PHP base also ships PEAR and extension build files outside the package manager.
+# Restore only the compiled extensions from the matching build stage below.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl libicu72 libzip4 nginx tini util-linux \
     && apt-get purge -y --auto-remove $PHPIZE_DEPS \
-    && unlink /usr/local/bin/phpize \
-    && unlink /usr/local/bin/php-config \
+    && rm -f /usr/local/bin/phpize /usr/local/bin/php-config /usr/local/bin/docker-php-ext-* \
+        /usr/local/bin/docker-php-source /usr/local/bin/pear /usr/local/bin/peardev /usr/local/bin/pecl \
+        /usr/local/bin/phar /usr/local/bin/phar.phar /usr/local/etc/pear.conf \
+    && rm -rf /usr/local/lib/php /usr/local/include/php /usr/src/php /usr/src/php.tar.xz* \
     && rm -rf /var/lib/apt/lists/* \
     && install -d -m 0755 /etc/kitsune \
     && sed '/^[[:space:]]*fastcgi_param[[:space:]][[:space:]]*HTTP_HOST[[:space:]]/d' \
@@ -59,6 +63,19 @@ RUN chmod 0755 /usr/local/share/kitsune-release \
 
 WORKDIR /srv/kitsune
 USER www-data
+RUN set -eu; \
+    for tool in phpize php-config pear peardev pecl phar phar.phar docker-php-source \
+        docker-php-ext-configure docker-php-ext-enable docker-php-ext-install \
+        gcc g++ cc c++ cpp ld as make autoconf pkg-config re2c composer node npm; do \
+        if command -v "$tool" >/dev/null; then echo "Unexpected build tool: $tool" >&2; exit 1; fi; \
+    done; \
+    php-fpm -t; \
+    for sapi in php php-fpm; do \
+        modules=$("$sapi" -m); \
+        for module in intl zip pdo_sqlite sqlite3 sodium Phar 'Zend OPcache'; do \
+            echo "$modules" | grep -Fxq "$module" || { echo "Missing $sapi extension: $module" >&2; exit 1; }; \
+        done; \
+    done
 EXPOSE 8080
 STOPSIGNAL SIGTERM
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s \
