@@ -429,6 +429,15 @@ For a private [reader download](../e2e/reader-downloads.spec.js), dismiss **Offe
 an unoffered file. On an offered file, dismiss **Change offer** and **Stop offering**. Check that the
 reader requirement stays the same and that Tab continues from the action you dismissed.
 
+On a disposable draft, dismiss **Delete** from the edit page. For a separate [trashed draft](../e2e/media-trash.spec.js),
+dismiss **Restore** and **Delete forever** from its row. Check that focus returns to each action,
+Tab moves on normally and the drafts remain in their original lists after reloading.
+
+On an isolated installation with [test credential slots](../e2e/credentials.spec.js), dismiss **Remove**
+for a dummy value and dismiss the offered mode switch. Leave the password blank and never confirm.
+Check focus and Tab from each button, then reload to check the value stays set and the mode stays
+unchanged. Skip this check if there is no disposable test setup.
+
 On an entry with [revision history](../e2e/revisions.spec.js), press Escape as **Restore** opens.
 Check that focus returns to the same revision and that reloading shows no new version.
 

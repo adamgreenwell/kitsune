@@ -509,8 +509,10 @@ class EntryResource extends Resource
             ->recordActions([
                 ViewAction::make()->hidden(static fn (Entry $record): bool => $record->trashed()),
                 EditAction::make()->hidden(static fn (Entry $record): bool => $record->trashed()),
-                RestoreAction::make(),
+                RestoreAction::make()
+                    ->extraModalWindowAttributes(['x-kitsune-modal-dismissal' => ''], merge: true),
                 ForceDeleteAction::make()
+                    ->extraModalWindowAttributes(['x-kitsune-modal-dismissal' => ''], merge: true)
                     ->label(__('kitsune::trash.erase'))
                     ->modalHeading(__('kitsune::trash.erase'))
                     ->modalDescription($warning)

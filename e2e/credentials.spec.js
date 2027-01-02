@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { expectEarlyEscape } = require('./modal-focus');
 const AxeBuilder = require('@axe-core/playwright').default;
 const crypto = require('node:crypto');
 
@@ -221,7 +222,11 @@ test.describe('the credentials page', () => {
         await setValue(page, PAYMENT, 'test', v2);
         await expect(page.locator('.fi-no-notification').filter({ hasText: `Replaced: ${PAYMENT} (test mode)` })).toBeVisible();
 
-        await page.getByRole('button', { name: `Remove ${PAYMENT} (test mode)`, exact: true }).click();
+        const remove = page.getByRole('button', { name: `Remove ${PAYMENT} (test mode)`, exact: true });
+        await expectEarlyEscape(page, remove);
+        await page.reload();
+        await expect(lineOf(page, PAYMENT, 'test').locator('.fi-badge').first()).toHaveText('Set');
+        await remove.click();
         await page.locator('.fi-modal-window').getByRole('button', { name: 'Remove', exact: true }).click();
         await expect(lineOf(page, PAYMENT, 'test').locator('.fi-badge').first()).toHaveText('Removed');
         await expect(lineOf(page, PAYMENT, 'test')).toContainText('Alpha User');
@@ -273,7 +278,11 @@ test.describe('the credentials page', () => {
         await switchTo(page, 'test');
 
         try {
-            await page.getByRole('button', { name: 'Switch to live mode', exact: true }).click();
+            const switchLive = page.getByRole('button', { name: 'Switch to live mode', exact: true });
+            await expectEarlyEscape(page, switchLive);
+            await page.reload();
+            await expect(page.locator('.fi-badge', { hasText: /^\s*Test mode\s*$/ })).toBeVisible();
+            await switchLive.click();
             const confirm = page.locator('.fi-modal-window').filter({ hasText: 'Switch' });
             await expect(confirm).toContainText('Payment operations can move real money. A module may require additional approval.');
             await expect(confirm).toContainText('These have no usable live value yet');
@@ -281,6 +290,9 @@ test.describe('the credentials page', () => {
             await confirm.locator('input[name="current_password"]').fill('password');
             await Promise.all([page.waitForURL(PAGE), confirm.getByRole('button', { name: 'Switch to live mode', exact: true }).click()]);
 
+            await expect(page.locator('.fi-badge', { hasText: /^\s*Live mode\s*$/ })).toBeVisible();
+            await expectEarlyEscape(page, page.getByRole('button', { name: 'Switch to test mode', exact: true }));
+            await page.reload();
             await expect(page.locator('.fi-badge', { hasText: /^\s*Live mode\s*$/ })).toBeVisible();
             await expect(lineOf(page, PAYMENT, 'live')).toContainText('In use');
             await expect(lineOf(page, PAYMENT, 'test')).not.toContainText('In use');

@@ -98,6 +98,13 @@ class EditEntry extends EditRecord
      */
     protected function getHeaderActions(): array
     {
-        return [...MediaVisibilityActions::all(), ...MediaReaderActions::all(), ...MediaSharingActions::all(), DeleteAction::make()->using(MediaDeletionNotice::deleteOne(...))];
+        return [
+            ...MediaVisibilityActions::all(),
+            ...MediaReaderActions::all(),
+            ...MediaSharingActions::all(),
+            DeleteAction::make()
+                ->extraModalWindowAttributes(['x-kitsune-modal-dismissal' => ''], merge: true)
+                ->using(MediaDeletionNotice::deleteOne(...)),
+        ];
     }
 }
