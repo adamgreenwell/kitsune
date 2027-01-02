@@ -8,8 +8,26 @@
 
 declare(strict_types=1);
 
+// Release checks use the reviewed IDs even if a case disappears from every JUnit report.
+$serverCases = json_decode(file_get_contents(__DIR__.'/commerce-server-cases.json'), true, flags: JSON_THROW_ON_ERROR);
+if (! is_array($serverCases) || array_is_list($serverCases)) {
+    throw new RuntimeException('Missing commerce server case groups.');
+}
+$reviewed = [];
+foreach ($serverCases as $group => $ids) {
+    if (! is_array($ids) || ! array_is_list($ids) || $ids === []) {
+        throw new RuntimeException("Missing IDs for {$group}.");
+    }
+    foreach ($ids as $id) {
+        if (! is_string($id) || ! preg_match('/^[a-f0-9]{64}$/D', $id) || isset($reviewed[$id])) {
+            throw new RuntimeException("Invalid or repeated commerce server case in {$group}.");
+        }
+        $reviewed[$id] = true;
+    }
+}
+
 /** Pest prints shortened names in CI. Keep one outcome per complete case, without XML or dataset values. */
-function commerceCases(string $xml, string $engine, string $suite): array
+function commerceCases(string $xml, string $engine, string $suite, array $serverCases): array
 {
     $files = [];
     foreach (['Commerce', 'Core/Commerce', 'CommerceLifecycle'] as $directory) {
@@ -42,6 +60,7 @@ function commerceCases(string $xml, string $engine, string $suite): array
 
     $cases = [];
     $seen = [];
+    $unreviewed = [];
     foreach ($report->xpath('//testcase') as $case) {
         $class = (string) $case['class'];
         $file = $files[$class] ?? null;
@@ -55,12 +74,20 @@ function commerceCases(string $xml, string $engine, string $suite): array
             throw new RuntimeException("Invalid or repeated commerce test in {$file}.");
         }
 
+        if (isset($serverCases[$class]) && ! in_array($id, $serverCases[$class], true)) {
+            $unreviewed[] = "{$file}: {$id}";
+        }
+
         $seen[$file] = true;
         $cases[$id] = isset($case->skipped) ? 'skip' : 'pass';
     }
 
     if ($cases === [] || array_diff($files, array_keys($seen)) !== []) {
         throw new RuntimeException('Missing commerce test suite.');
+    }
+
+    if ($unreviewed !== []) {
+        throw new RuntimeException("Review new commerce server cases:\n".implode("\n", $unreviewed));
     }
 
     ksort($cases);
@@ -76,7 +103,7 @@ if (($argv[1] ?? '') === 'record' && $argc === 5) {
         'run' => getenv('GITHUB_RUN_ID'),
         'attempt' => getenv('GITHUB_RUN_ATTEMPT'),
         'lane' => "{$php}-{$engine}-{$suite}",
-        'cases' => commerceCases($xml, $engine, $suite),
+        'cases' => commerceCases($xml, $engine, $suite, $serverCases),
     ], JSON_THROW_ON_ERROR)."\n";
 
     exit;
@@ -115,6 +142,14 @@ foreach (['8.4', '8.5'] as $php) {
         }
 
         $successes = array_filter($cases, static fn (string $result): bool => $result === 'pass');
+        if ($engine !== 'sqlite') {
+            foreach ($serverCases as $group => $ids) {
+                $missing = array_filter($ids, static fn (string $id): bool => ! isset($successes[$id]));
+                if ($missing !== []) {
+                    throw new RuntimeException("Missing or skipped {$group} on PHP {$php} / {$engine}: ".implode(', ', $missing));
+                }
+            }
+        }
         $passed += $successes;
         printf("PHP %s / %s: %d passed, %d skipped\n", $php, $engine, count($successes), count($cases) - count($successes));
     }
