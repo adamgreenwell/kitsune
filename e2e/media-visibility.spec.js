@@ -467,3 +467,25 @@ test('keeps a restored JPEG changed outside Kitsune off the web, and publishes i
     expect(sha256(bytes)).toBe(published.checksum);
     expect(published.checksum).not.toBe(sha256(photo));
 });
+
+for (const [action, visibility] of [['Make selected public', 'private'], ['Make selected private', 'public']]) {
+    for (const timing of ['during', 'after']) {
+        test(`early Escape from ${action} ${timing} menu dismissal restores Bulk actions`, async ({ page }) => {
+            const title = `${PROBE} dismissal`;
+            const id = storedPng(title, visibility);
+            const before = row(id);
+            await listed(page, title, 1);
+            const box = card(page, title).getByRole('checkbox');
+            await box.check();
+            const trigger = page.getByRole('button', { name: /bulk actions/i });
+            const item = menuItem(page, action);
+            await expectEarlyEscape(page, trigger, { item, timing });
+            await expect(box).toBeChecked();
+            expect(row(id)).toEqual(before);
+            await trigger.press('Enter');
+            await expect(item).toBeVisible();
+            await page.keyboard.press('Escape');
+            await expect(trigger).toBeFocused();
+        });
+    }
+}

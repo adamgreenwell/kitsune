@@ -92,6 +92,7 @@ final class BulkSelection
             // ⚠️ One transaction around a selection would hold every record's lock — on SQLite the write lock — to its end,
             // and put every publication and disposal after it, past the budget; making a file public refuses inside one.
             ->databaseTransaction(false)
+            ->extraModalWindowAttributes(['x-kitsune-modal-dismissal.bulk' => ''], merge: true)
             // The handler's one notification is the only one: handed a query, Filament counts nothing, and would say
             // "Deleted" over a refusal.
             ->successNotification(null)
